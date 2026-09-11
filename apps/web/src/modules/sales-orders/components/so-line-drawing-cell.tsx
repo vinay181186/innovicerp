@@ -2,6 +2,10 @@
 // ~11%-wide table cell. Mirrors items/DrawingUploadField's logic (upload via the
 // shared @/lib/storage helper, view in the shared file-preview modal) but trades
 // the full-width layout for tiny inline controls. Reads companyId from session.
+//
+// The preview is opened in `drawing` mode: the link comes from the server, the
+// look is logged against this SO line, and Download shows only for people who
+// hold the drawing-download tick.
 
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
@@ -12,9 +16,14 @@ import { uploadFile } from '@/lib/storage';
 export function SoLineDrawingCell({
   value,
   onChange,
+  refCode,
 }: {
   value: string | null | undefined;
   onChange: (path: string | undefined) => void;
+  /** What the access log should call this line — the SO code plus line number
+   *  where the form knows them. Optional: on a brand-new SO there is no code
+   *  yet, and the log falls back to the storage path. */
+  refCode?: string;
 }): React.JSX.Element {
   const { data: me } = useSession();
   const [busy, setBusy] = useState(false);
@@ -73,7 +82,13 @@ export function SoLineDrawingCell({
           ✕
         </button>
         {previewOpen ? (
-          <FilePreviewModal storagePath={value} onClose={() => setPreviewOpen(false)} />
+          <FilePreviewModal
+            storagePath={value}
+            kind="drawing"
+            source="so_line"
+            {...(refCode ? { refCode } : {})}
+            onClose={() => setPreviewOpen(false)}
+          />
         ) : null}
       </div>
     );
