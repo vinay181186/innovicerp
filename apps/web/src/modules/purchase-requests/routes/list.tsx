@@ -210,6 +210,7 @@ function PurchaseRequestsListPage(): React.JSX.Element {
     open: openCount,
     approved: approvedCount,
     po_created: poCreatedCount,
+    cancelled: cancelledCount,
   };
 
   const clearFilters = useCallback((): void => {

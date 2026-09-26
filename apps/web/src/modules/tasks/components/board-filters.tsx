@@ -17,6 +17,14 @@ import type {
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_VIEW_LABELS } from '@innovic/shared';
 import { PERSON_LABEL } from './task-table';
 
+const STATUS_OPTIONS: { value: TaskStatus | ''; label: string }[] = [
+  { value: '', label: 'All Status' },
+  { value: 'todo', label: 'To Do' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
 const DUE_OPTIONS: { value: TaskDueFilter | ''; label: string }[] = [
   { value: '', label: 'Due Date: All' },
   { value: 'today', label: 'Today' },
@@ -97,6 +105,7 @@ export function TaskTabs({
 
 export interface BoardFilterValues {
   searchInput: string;
+  status: TaskStatus | '';
   priority: TaskPriority | '';
   person: string;
   assignedBy: string;

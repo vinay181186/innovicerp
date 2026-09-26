@@ -38,7 +38,7 @@ import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon, StatusBadge } from '@/ui/core';
 import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
 import { Select } from '@/ui/forms';
-import { ListFooter, ListHeader, PageState, RowActions } from '@/ui/layout';
+import { ListFooter, ListHeader, PageState } from '@/ui/layout';
 import { useBomMaster, useBomMastersList } from '../api';
 
 const searchSchema = z.object({

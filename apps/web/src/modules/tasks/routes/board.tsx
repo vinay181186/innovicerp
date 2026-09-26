@@ -39,7 +39,6 @@ import { TaskDetailModal } from '../components/task-detail-modal';
 import { TaskFilters, TaskTabs } from '../components/board-filters';
 import { TaskTable, type RowAction } from '../components/task-table';
 import { TodoModal } from '../components/todo-modal';
-import { TASK_STATUS_TONE } from '../lib/format';
 
 const searchSchema = z.object({
   task: z.string().uuid().optional(),
