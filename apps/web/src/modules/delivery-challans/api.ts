@@ -62,7 +62,13 @@ export function useDeliveryChallansList(
 
 /** NCs eligible for a return-to-vendor challan — disposition return_to_vendor,
  *  status disposed, no challan yet (the `pendingRtvChallan` predicate, matching
- *  createNcDc's own guards). Powers the "Against NC" source on +New DC.
+ *  createNcDc's own guards).
+ *
+ *  NO SCREEN READS THIS ANY MORE (ADR-219). It used to power the "Against NC"
+ *  source on +New DC; that picker moved to `useRtvCandidates` below, which is
+ *  the same predicate plus the PO No. / Sent on DC No. / QC-decision-pending
+ *  rows this one cannot see. Kept because the endpoint and the hook are both
+ *  still correct, and deleting it is not part of that change.
  *
  *  Its OWN fetch rather than nc-register's `useNcRegisterList`, on purpose: that
  *  hook's `toQueryString` does not serialise `pendingRtvChallan`, so routing this
@@ -85,7 +91,7 @@ export function useEligibleRtvNcs(enabled = true) {
 
 /** ADR-211 — return-to-vendor NCs behind a JW PO / its DCs: `ready` (QC
  *  disposed Return to Vendor, no challan yet) and `awaiting_decision` (still
- *  pending QC). Powers the "Against JW PO / DC" picker (no PO → every
+ *  pending QC). Powers the "Against NC" picker (ADR-219 — no PO → every
  *  candidate, capped server-side) and the Against PO warning (one PO).
  *  `enabled` false skips the fetch — the Against PO form passes it until a PO
  *  is known. Never cached across visits: QC can dispose an NC at any moment. */

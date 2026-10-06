@@ -273,6 +273,13 @@ function PurchaseOrderDetailPage(): React.JSX.Element {
   // A draft PO is not approved yet — the GRN / DC forms refuse it — so the step
   // shows, disabled, with the reason, instead of opening a dead-end form.
   const nextBlockedByDraft = detail.status === 'draft' && canEdit;
+  // ADR-219 — the zero-value replacement order a return to vendor raises. Its
+  // rejected pieces left on the return challan, so "Create DC" here was a dead
+  // end: the sendable guard refuses every line. Offer the step disabled with
+  // the reason instead, exactly as a draft PO does. Boolean(), never
+  // `=== null`: the web client hands the body back unparsed, so the contract's
+  // default never runs in the browser and an older API returns undefined.
+  const replacementForNc = detail.lines.find((l) => Boolean(l.sourceNcCode))?.sourceNcCode ?? null;
 
   return (
     <div>
@@ -321,7 +328,7 @@ function PurchaseOrderDetailPage(): React.JSX.Element {
                 </button>
               </>
             ) : null}
-            {canIssueOrReceive && canEdit ? (
+            {canIssueOrReceive && canEdit && !replacementForNc ? (
               sendsOut ? (
                 <Link
                   to="/delivery-challans/new"
@@ -339,6 +346,15 @@ function PurchaseOrderDetailPage(): React.JSX.Element {
                   {nextIcon} {nextLabel}
                 </Link>
               )
+            ) : replacementForNc ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled
+                title={`Nothing goes out on this order — it is the replacement for ${replacementForNc}. The rejected pieces left on their return challan; open that challan and press Receive.`}
+              >
+                {nextIcon} {nextLabel}
+              </button>
             ) : nextBlockedByDraft ? (
               <button
                 type="button"

@@ -11,21 +11,26 @@
 //     qty per line, submit via createDeliveryChallan. The item-code guard,
 //     maxSendNow/sendNowIssue warnings and canSubmit are exactly as before; this
 //     path is byte-for-byte the same behaviour, only rendered on one screen.
-//   • Against NC — pick a disposed return-to-vendor NC, its read-only summary
-//     (qty = nc.rejectedQty) and vendor/date/transport fields show below, submit
-//     via useCreateNcDc → POST /nc-register/:id/create-dc. It MUST stay createNcDc
-//     (NOT createDeliveryChallan): only createNcDc sets the NC linkage (ncId,
+//   • Against NC — bad parts going BACK to the vendor. Pick a disposed
+//     return-to-vendor NC, its read-only summary (qty = nc.rejectedQty) and
+//     vendor/date/transport fields show below, submit via useCreateNcDc → POST
+//     /nc-register/:id/create-dc. It MUST stay createNcDc (NOT
+//     createDeliveryChallan): only createNcDc sets the NC linkage (ncId,
 //     jobCardId, rtvSentQty, nc.deliveryChallanId, status→sent_to_vendor) and
 //     holds the one-challan-per-NC double-consumption lock. A DC made the PO way
 //     for an NC would silently break receiving/QC/auto-close (QC-NC-HANDLING-
 //     DESIGN.md §5).
 //
-//   • Against JW PO / DC (ADR-211) — the store knows the JW PO No. or the DC No.
-//     the pieces first went out on, not the NC No. Search by either, pick ONE
-//     return-to-vendor NC behind it, and the SAME Against-NC form opens — so the
-//     save is still useCreateNcDc (one writer, one-challan-per-NC lock). Against
-//     PO also warns when the chosen PO has such pieces waiting, so a return is not
-//     booked as an ordinary send by mistake.
+// TWO sources, not three (ADR-219, owner 2026-10-06). There used to be a third,
+// "Against JW PO / DC" (ADR-211), for the case where the store knows the JW PO
+// No. or the DC No. the pieces first went out on rather than the NC No. It was
+// never a different document: it saved through the same createNcDc and produced
+// the same challan — a second search box pretending to be a second choice, and
+// both pickers already shared ONE SQL predicate (rtvReadyForChallanSql). It is
+// gone, and its ability to search by order / challan number now lives inside
+// Against NC's single search box. Against PO still warns when the chosen PO has
+// pieces waiting to go back, so a return is not booked as an ordinary send by
+// mistake — that warning now offers a switch to Against NC.
 //
 // Switching source unmounts the other side, so its picks and drafts are dropped
 // (no stale state crosses). The document picked within a source is held in that
@@ -77,14 +82,15 @@ import {
   deliveryChallansKeys,
   useCreateDeliveryChallan,
   useDcSendable,
-  useEligibleRtvNcs,
   useRtvCandidates,
 } from '../api';
-import { JwpoDcPickerBody } from '../components/jwpo-dc-rtv-picker';
+import { NcRtvPickerBody } from '../components/nc-rtv-picker';
 
 // poId only. An existing ?poId= link keeps working untouched and preselects the
 // Against-PO source; ?ncId= is dropped because the source is now state, not URL,
-// and nothing links here with it.
+// and nothing links here with it. No source param has ever existed either, so a
+// stale ?source=jwpo_dc from someone's bookmark cannot reach DcSource — this Zod
+// object strips keys it does not declare, and the screen opens on Against PO.
 const newSearchSchema = z.object({
   poId: z.string().uuid().optional(),
 });
@@ -100,7 +106,8 @@ export const deliveryChallanNewRoute = createRoute({
 // One panel, one exit guard for both sources. The "▸ DC AGAINST" selector is
 // state; switching it unmounts the other side so nothing stale crosses over.
 
-type DcSource = 'po' | 'nc' | 'jwpo_dc';
+// Two sources only (ADR-219). 'jwpo_dc' was retired with the third option.
+type DcSource = 'po' | 'nc';
 
 // Button text + icons mirror the GRN unified form's TYPE_META style.
 /** PO status → the words the user reads; the stored codes are unchanged. */
@@ -116,7 +123,6 @@ const PO_STATUS_LABEL: Record<string, string> = {
 const SOURCE_META: Record<DcSource, { label: string }> = {
   po: { label: 'Against PO' },
   nc: { label: 'Against NC' },
-  jwpo_dc: { label: 'Against JW PO / DC' },
 };
 
 /** One row of the Against PO warning — from GET rtv-candidates or from the
@@ -156,13 +162,14 @@ function DeliveryChallanNewPage(): React.JSX.Element {
   // Arriving with ?poId= means the PO source, preselected. Otherwise default to
   // Against PO so the original flow is unchanged.
   const [source, setSource] = useState<DcSource>('po');
-  // The search the Against JW PO / DC picker opens with. Set to the PO No. when
-  // the Against PO warning's "Switch" button brings the user over; blank when
-  // the source is picked from the dropdown.
-  const [jwpoSearch, setJwpoSearch] = useState('');
-  const switchToJwpoDc = useCallback((poCode: string) => {
-    setJwpoSearch(poCode);
-    setSource('jwpo_dc');
+  // The search the Against NC picker opens with. Set to the PO No. when the
+  // Against PO warning's "Switch" button brings the user over — the merged
+  // picker searches by PO No. too, so the row they need is already on screen.
+  // Blank when the source is picked from the dropdown.
+  const [ncSearch, setNcSearch] = useState('');
+  const switchToNc = useCallback((poCode: string) => {
+    setNcSearch(poCode);
+    setSource('nc');
   }, []);
 
   // Save lives in the sticky header, but the save handler belongs to whichever
@@ -202,8 +209,10 @@ function DeliveryChallanNewPage(): React.JSX.Element {
       />
 
       <div className="panel" style={{ padding: 16 }}>
-        {/* ▸ DC AGAINST — a compact dropdown (Against PO / Against NC). State,
-            not navigation; switching unmounts the other side below. */}
+        {/* ▸ DC AGAINST — a compact dropdown with the TWO answers (ADR-219):
+            Against PO = parts going OUT for work, Against NC = bad parts going
+            BACK to the vendor. State, not navigation; switching unmounts the
+            other side below. */}
         <div className="form-grp" style={{ maxWidth: 220, marginBottom: 14 }}>
           <label className="form-label" htmlFor="dc-source">
             DC Against
@@ -213,11 +222,11 @@ function DeliveryChallanNewPage(): React.JSX.Element {
             className="innovic-select"
             value={source}
             onChange={(e) => {
-              setJwpoSearch('');
+              setNcSearch('');
               setSource(e.target.value as DcSource);
             }}
           >
-            {(['po', 'nc', 'jwpo_dc'] as const).map((s) => (
+            {(['po', 'nc'] as const).map((s) => (
               <option key={s} value={s}>
                 {SOURCE_META[s].label}
               </option>
@@ -231,12 +240,10 @@ function DeliveryChallanNewPage(): React.JSX.Element {
             {...(initialPoId ? { initialPoId } : {})}
             exit={exit}
             saveCtl={saveCtl}
-            onSwitchToJwpoDc={switchToJwpoDc}
+            onSwitchToNc={switchToNc}
           />
-        ) : source === 'nc' ? (
-          <NcDcSection exit={exit} saveCtl={saveCtl} />
         ) : (
-          <JwpoDcRtvSection initialSearch={jwpoSearch} exit={exit} saveCtl={saveCtl} />
+          <NcDcSection initialSearch={ncSearch} exit={exit} saveCtl={saveCtl} />
         )}
       </div>
     </div>
@@ -344,12 +351,12 @@ function PoDcSection({
   initialPoId,
   exit,
   saveCtl,
-  onSwitchToJwpoDc,
+  onSwitchToNc,
 }: {
   initialPoId?: string;
   exit: ExitConfirm;
   saveCtl: DcSaveCtl;
-  onSwitchToJwpoDc: (poCode: string) => void;
+  onSwitchToNc: (poCode: string) => void;
 }): React.JSX.Element {
   // The chosen PO. Preselected from ?poId= (the deep link), else null → picker.
   const [poId, setPoId] = useState<string | null>(initialPoId ?? null);
@@ -365,7 +372,7 @@ function PoDcSection({
       onChangePo={() => setPoId(null)}
       exit={exit}
       saveCtl={saveCtl}
-      onSwitchToJwpoDc={onSwitchToJwpoDc}
+      onSwitchToNc={onSwitchToNc}
     />
   );
 }
@@ -375,7 +382,11 @@ function PoDcSection({
 // against an unissued order, and cancelled ones are dead. A PO whose lines have
 // ALL gone out already (dcSentQty >= totalQty) is excluded too: there is nothing
 // left to put on a challan, and offering it only led to a form where every line
-// said "fully sent". The whole eligible set
+// said "fully sent". A REPLACEMENT order is excluded as well (ADR-219): that is
+// the zero-value job-work order a return to vendor raises, marked by a non-null
+// sourceNcCode, and nothing is ever sent against it — the pieces leave on the
+// return challan instead. Offering it is what made IN-JWPO-00007/R1 a dead end.
+// The whole eligible set
 // loads in one fetch and scrolls; the search box filters it client-side across
 // EVERY visible column via the shared matchesSearchTerm helper (universal-search
 // standard) — so typing a vendor, a type or a status finds the row, not only the
@@ -391,6 +402,12 @@ function PoPickerBody({ onSelect }: { onSelect: (poId: string) => void }): React
         poSendsMaterialOut(p.poType) &&
         p.status !== 'draft' &&
         p.status !== 'cancelled' &&
+        // Not a return-to-vendor replacement order. Falsy-tested, not
+        // `=== null`, on purpose: the web client casts the API response
+        // instead of re-parsing it through Zod, so until the backend ships
+        // this field it arrives as undefined — and `undefined === null` would
+        // have emptied the whole picker.
+        !p.sourceNcCode &&
         // Something is still to send. A PO with no lines (totalQty 0) stays
         // listed: the form, not the picker, explains that.
         (p.totalQty === 0 || p.dcSentQty < p.totalQty),
@@ -507,13 +524,13 @@ function PoDcFormBody({
   onChangePo,
   exit,
   saveCtl,
-  onSwitchToJwpoDc,
+  onSwitchToNc,
 }: {
   poId: string;
   onChangePo: () => void;
   exit: ExitConfirm;
   saveCtl: DcSaveCtl;
-  onSwitchToJwpoDc: (poCode: string) => void;
+  onSwitchToNc: (poCode: string) => void;
 }): React.JSX.Element {
   const navigate = useNavigate();
   const { data: po, isLoading: poLoading, isError: poError } = usePurchaseOrder(poId);
@@ -629,7 +646,7 @@ function PoDcFormBody({
   // it errors, so this cannot hang); a failed check does NOT block — the server
   // still refuses with 409 rtv_pending.
   const rtvBlocks = rtv.isLoading || (rtvRows.length > 0 && !rtvConfirmed);
-  // "Switch to Against JW PO / DC" drops this form: ask first if anything was
+  // "Switch to Against NC" drops this form: ask first if anything was
   // typed (the auto-filled DC No. alone does not count).
   const [confirmSwitch, setConfirmSwitch] = useState(false);
 
@@ -783,7 +800,7 @@ function PoDcFormBody({
     transport !== '' ||
     vehicleNo !== '' ||
     lineDrafts.some((l) => l.shipQty !== '' || l.materialText !== '' || l.dcRemarks !== '');
-  const doSwitch = (): void => exit.leave(() => onSwitchToJwpoDc(po.code));
+  const doSwitch = (): void => exit.leave(() => onSwitchToNc(po.code));
   const onSwitchClick = (): void => {
     if (editedForSwitch) setConfirmSwitch(true);
     else doSwitch();
@@ -930,7 +947,7 @@ function PoDcFormBody({
             </ul>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-ghost btn-sm" onClick={onSwitchClick}>
-                Switch to Against JW PO / DC
+                Switch to Against NC
               </button>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <input
@@ -1156,7 +1173,7 @@ function PoDcFormBody({
   );
 }
 
-// ═══ Against NC — the return-to-vendor challan (design §5) ════════════════════
+// ═══ Against NC — the return-to-vendor challan (design §5) ════════════════
 // A SECOND entry point to the exact flow the NC detail page runs. It calls
 // useCreateNcDc (NOT createDeliveryChallan) so the NC linkage and the
 // one-challan-per-NC lock are set. The qty is never asked: the challan line is
@@ -1164,140 +1181,16 @@ function PoDcFormBody({
 // Picker and form share ONE screen: the picker shows until an NC is chosen, then
 // the form body renders in its place. The body is keyed on ncId so its dependent
 // fields (vendor/date/etc.) remount clean when the chosen NC changes.
+//
+// ADR-219 — ONE picker, the rich one (NcRtvPickerBody over GET
+// /delivery-challans/rtv-candidates), whose single search box takes the NC No.,
+// the PO No. or the DC No. the parts first went out on. It replaces the thin
+// list this section used to show (GET /nc-register?pendingRtvChallan=true),
+// which carried neither of those two numbers and hid every deviation still
+// waiting on a QC decision. Nothing is lost by the swap: both endpoints were
+// already built on the one rtvReadyForChallanSql predicate.
 
 function NcDcSection({
-  exit,
-  saveCtl,
-}: {
-  exit: ExitConfirm;
-  saveCtl: DcSaveCtl;
-}): React.JSX.Element {
-  const [ncId, setNcId] = useState<string | null>(null);
-
-  if (ncId === null) {
-    return <NcPickerBody onSelect={setNcId} />;
-  }
-  return (
-    <NcDcFormBody
-      key={ncId}
-      ncId={ncId}
-      onChangeNc={() => setNcId(null)}
-      exit={exit}
-      saveCtl={saveCtl}
-    />
-  );
-}
-
-// Only NCs ready for a return-to-vendor challan are offered — disposition
-// return_to_vendor, status disposed, no challan yet (useEligibleRtvNcs, the
-// pendingRtvChallan predicate). The whole eligible set loads in one fetch and
-// scrolls; the search box filters it client-side across EVERY visible column (NC
-// No, item code, item name) via the shared matchesSearchTerm helper (universal-
-// search standard).
-function NcPickerBody({ onSelect }: { onSelect: (ncId: string) => void }): React.JSX.Element {
-  const [search, setSearch] = useState('');
-  const { data, isLoading, isError } = useEligibleRtvNcs();
-
-  const eligible = useMemo(() => {
-    const items = data?.items ?? [];
-    if (search.trim() === '') return items;
-    return items.filter((n) =>
-      matchesSearchTerm(
-        [n.code, n.itemCode, n.itemCodeText, n.itemName, n.itemNameText, n.rejectedQty],
-        search,
-      ),
-    );
-  }, [data, search]);
-
-  return (
-    <>
-      <div className="form-grp" style={{ maxWidth: 420, marginBottom: 12 }}>
-        <label className="form-label" htmlFor="dc-nc-search">
-          Search this list
-        </label>
-        <input
-          id="dc-nc-search"
-          className="innovic-input"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="NC no, item code, item name…"
-        />
-      </div>
-
-      {isLoading ? (
-        <div className="empty-state">
-          <Loader2 className="inline h-4 w-4 animate-spin" /> Loading NCs…
-        </div>
-      ) : isError ? (
-        <div className="empty-state" style={{ color: 'var(--red2)' }}>
-          Could not load NCs. Try again.
-        </div>
-      ) : eligible.length === 0 ? (
-        <div className="empty-state" style={{ color: 'var(--amber2)' }}>
-          No NC is awaiting a return-to-vendor challan
-          {search.trim() ? ' for this search' : ''}. Dispose an NC as “Return to Vendor” first.
-        </div>
-      ) : (
-        <div className="tbl-wrap">
-          <table className="innovic-table" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>NC No.</th>
-                {/* POL = the CUSTOMER's own PO line number off the SO line
-                    behind the job card this NC was raised on. */}
-                <th style={{ color: 'var(--purple)' }}>POL</th>
-                <th>Item Code · Name</th>
-                <th className="th-num">Qty to Return</th>
-                <th style={{ width: 110 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {eligible.map((n) => (
-                <tr key={n.id}>
-                  <td className="mono fw-700" style={{ color: 'var(--blue)' }}>
-                    {n.code}
-                  </td>
-                  <td className="mono fw-700" style={{ color: 'var(--purple)' }}>
-                    {n.clientPoLineNo ?? '—'}
-                  </td>
-                  <td>
-                    <b className="mono fw-700" style={{ color: 'var(--text)' }}>
-                      {itemCodeWithRev(n.itemCode ?? n.itemCodeText, n.itemRevision)}
-                    </b>
-                    <div className="text2" style={{ fontSize: 11 }}>
-                      {n.itemName ?? n.itemNameText ?? '—'}
-                    </div>
-                  </td>
-                  <td className="mono td-num" style={{ color: 'var(--red2)' }}>
-                    {Number(n.rejectedQty)}
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => onSelect(n.id)}
-                    >
-                      Select
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
-  );
-}
-
-// ═══ Against JW PO / DC — the return-to-vendor challan found by PO / DC No. ═══
-// ADR-211. The store knows the JW PO No. or the DC No. the pieces first went out
-// on, not the NC No. The picker lists the return-to-vendor NCs behind them
-// (GET /delivery-challans/rtv-candidates); picking one opens the EXISTING
-// NcDcFormBody, so the save is still useCreateNcDc — one writer for the RTV qty
-// and the one-challan-per-NC lock (CLAUDE.md §20.1). One challan per NC.
-
-function JwpoDcRtvSection({
   initialSearch,
   exit,
   saveCtl,
@@ -1308,11 +1201,12 @@ function JwpoDcRtvSection({
 }): React.JSX.Element {
   const [ncId, setNcId] = useState<string | null>(null);
   // Held here, not in the picker, so "Choose a different NC" comes back to the
-  // same search.
+  // same search. Seeded with the PO No. when the Against PO warning sent the
+  // user over.
   const [search, setSearch] = useState(initialSearch);
 
   if (ncId === null) {
-    return <JwpoDcPickerBody search={search} onSearchChange={setSearch} onSelect={setNcId} />;
+    return <NcRtvPickerBody search={search} onSearchChange={setSearch} onSelect={setNcId} />;
   }
   return (
     <NcDcFormBody
@@ -1427,10 +1321,10 @@ function NcDcFormBody({
     try {
       // MUST be createNcDc (the NC endpoint), NEVER createDeliveryChallan: only
       // this sets ncId/jobCardId/rtvSentQty + nc.deliveryChallanId, flips the NC
-      // to sent_to_vendor, and holds the one-challan-per-NC lock. It also
-      // invalidates ncRegisterKeys.lists() on success (useInvalidateNcCascade),
-      // which is the same key useEligibleRtvNcs uses — so this NC drops out of
-      // the picker automatically.
+      // to sent_to_vendor, and holds the one-challan-per-NC lock. On success
+      // useInvalidateNcCascade also invalidates deliveryChallansKeys.all, which
+      // the rtv-candidates keys sit under — so this NC drops out of the picker
+      // automatically.
       const created = await createDc.mutateAsync({
         dcDate,
         vendorId,
@@ -1448,7 +1342,7 @@ function NcDcFormBody({
       );
     } catch (e) {
       // 409 — another user / route raised this NC's challan first. Refetch the
-      // Against JW PO / DC candidates so the stale row goes from the picker.
+      // Against-NC candidates so the stale row goes from the picker.
       if (e instanceof ApiError && e.status === 409) {
         void qc.invalidateQueries({ queryKey: deliveryChallansKeys.rtvCandidatesAll() });
       }

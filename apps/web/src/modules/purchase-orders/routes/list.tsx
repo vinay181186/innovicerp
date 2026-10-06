@@ -190,13 +190,24 @@ function PurchaseOrdersListPage(): React.JSX.Element {
           to: `/delivery-challans/new?poId=${encodeURIComponent(po.id)}`,
           hidden: !canCreateDc || !poSendsMaterialOut(po.poType),
           disabledReason:
-            po.status === 'draft'
-              ? 'Not approved yet'
-              : po.status === 'closed'
-                ? 'PO closed'
-                : po.status === 'cancelled'
-                  ? 'PO cancelled'
-                  : undefined,
+            // ADR-219 — greyed, not hidden: this is the zero-value replacement
+            // order a return to vendor raises, and nothing is ever sent against
+            // it (the pieces leave on the return challan). Hiding it would
+            // answer a different question than the one the user asked when they
+            // came looking for it. A bare truthy test, never `=== null`: the
+            // web client returns the body unparsed, so the contract's default
+            // never runs in the browser and this field is undefined until the
+            // API ships it — and `undefined === null` is false, which would
+            // have marked every order a replacement.
+            po.sourceNcCode
+              ? 'Replacement order — nothing to send'
+              : po.status === 'draft'
+                ? 'Not approved yet'
+                : po.status === 'closed'
+                  ? 'PO closed'
+                  : po.status === 'cancelled'
+                    ? 'PO cancelled'
+                    : undefined,
         },
         {
           key: 'assign',
