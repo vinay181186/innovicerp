@@ -11808,3 +11808,86 @@ text** by the owner's decision, `75THK` and all. **Existing documents are left a
   card's RM Item, so the store can issue any item against a Job Card; `plans.material_pr_id` has no
   writer anywhere; and the Plans module never validates grade/size against the masters, while Route
   Cards and Job Cards both do.
+
+## ADR-219: +New DC asks one question, and it has two answers
+
+**Date:** 2026-10-06
+**Status:** Accepted
+
+### Context
+
+A storekeeper picked `IN-JWPO-00007/R1` on +New DC -> Against PO and was refused with:
+
+> Nothing can go out on this line yet. PO IN-JWPO-00007/R1 line is not linked to a JC
+> operation, so the Qty that may be sent cannot be checked. Create the PO from its PR
+> (Purchase Requests -> Create PO), then issue the DC.
+
+That order has no Purchase Request. It is the zero-value replacement order ADR-217 raises
+automatically for a return to vendor, and ADR-217 widened ADR-138 precisely so such an order
+could be raised against the NC instead. The instruction was unfollowable.
+
+Two of our own rules had collided on one row. ADR-217 omits `source_jc_op_id` on purpose -
+`purchase-orders/service.ts` says why: "an op linked to a second PO line would have its sent /
+received quantities counted twice (§20.1 one number, one writer)". ADR-152's outward guard
+(`delivery-challans/cascades.ts`) treats a job-work line with no op link as corruption, because
+that is how a 100-piece challan once went out against an operation that had cleared 30. Both were
+right in isolation; neither knew about the other.
+
+The enabler was a missing field. `sourceNcId` has been on the PO **create** input since ADR-217,
+but never on the **read** schema - so nothing that displays a purchase order could tell a
+replacement order from a working one. The picker therefore offered it (a job-work order with
+balance), and the guard then had to refuse it with a guess.
+
+A second finding, from the same trace: `Against NC` and `Against JW PO / DC` were never two
+different documents. Both save through `createNcDc`, both produce one return challan, and both
+read ONE predicate - `rtvReadyForChallanSql`, whose own header says its readers "must never
+disagree with each other". The third source was a second search box presented as a second choice.
+
+### Decision
+
+1. **+New DC has TWO sources, not three.** `Against PO` = parts going OUT for work.
+   `Against NC` = bad parts going BACK to the vendor. `DcSource = 'po' | 'nc'`; `'jwpo_dc'` is
+   retired. Searching by job-work order number or by the challan the parts first went out on now
+   happens INSIDE `Against NC` - one box, three accepted numbers, all finding the same deviation.
+2. **`Against NC` uses the richer `rtv-candidates` source** and therefore also lists deviations
+   still `awaiting_decision`, which the old thin picker hid completely. Those rows are shown but
+   not selectable, with `Return Challan Status` stating why.
+3. **A replacement order is excluded from `Against PO`.** Nothing is ever sent against it: the
+   rejected pieces leave on the return challan. Exclusion is by the new field, at header grain, so
+   the picker does not load the lines of every order it offers (§20.5).
+4. **The PO read contract exposes the deviation** - `sourceNcId` + `sourceNcCode` per line, and
+   `sourceNcCode` on the list row. Registered in `docs/NAMING.md` as `NC No.`, the mirror of
+   ADR-217's `Replacement PO No.`.
+5. **The refusal carries the line's provenance.** Three cases, three truths: a line answering a
+   deviation says where the pieces went and where to receive them; a line whose PR itself has no
+   operation names the real blocker instead of a PR step that would raise a SECOND equally
+   unlinked order; and a line whose PR DOES name an operation but whose `jc_op_po_lines` row is
+   missing keeps the original sentence, because there re-creating the PO genuinely does fix it.
+
+### Deliberately NOT in this change
+
+**The replacement order still has no quantities of its own.** A return challan's header names the
+replacement order while its single line is booked against the ORIGINAL order's line
+(`createNcDc`: `poLineId = jcOps.outsourcePoLineId`). That split is the deeper fault - it is why
+the picker saw "9 ordered, 0 sent, 9 to go" on an order whose 9 pieces had already gone. Putting
+the line on the replacement order would make the picker exclude it by its own existing filter and
+let the order close by the ordinary status rules, and would retire the blanket
+`dc.nc_id IS NULL` exclusion in `lib/po-line-sent.ts` whose only purpose is to prevent the
+double-count that the split creates.
+
+It is not done here because it moves quantity arithmetic across the whole OSP chain:
+`recalcPoLineReceivedQty` subtracts open return qty from the ORIGINAL line, five places read the
+sent figure, and existing rows (PROD `IN-DC-00002/R1`, TEST `IN-DC-00007/R1`) are wired the old
+way. That needs its own trace and its own approval, not a ride-along on a wording fix.
+
+Also left alone: a full-outsource Plan with no resolved item still raises a job-work PR with no
+operation, whose order is refused on every line (fixed only in its wording here). No such rows
+exist on either database today. Whether those lines should be sendable is a business decision.
+
+### Consequences
+
+- No migration. Nothing is stored; no new writer; §20.1 untouched.
+- `GET /nc-register?pendingRtvChallan=true` is no longer read by this screen. The filter and its
+  predicate stay - other callers and the lock-step rule with `createNcDc` are unaffected.
+- A deep link carrying the retired `jwpo_dc` source degrades to `Against NC` rather than failing.
+- The save path is unchanged: both answers to the question still save exactly as before.

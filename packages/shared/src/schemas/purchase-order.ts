@@ -103,6 +103,17 @@ export const purchaseOrderLineSchema = z.object({
    *  uuid it cannot render, which is exactly why sourceSoLineId / sourceJcOpId
    *  have never been displayable. */
   sourcePrCode: z.string().nullable().default(null),
+  /** ADR-217 — the non-conformance this LINE answers, on a zero-value
+   *  replacement order raised by a return to vendor. The create input has
+   *  carried `sourceNcId` since ADR-217 but the read schema never did, so no
+   *  screen could tell a replacement order from a working one: that is why
+   *  +New DC offered IN-JWPO-00007/R1 as if parts could still be sent on it.
+   *  Null on every ordinary line. */
+  sourceNcId: z.string().uuid().nullable().default(null),
+  /** Live nc_register.code joined when sourceNcId is set — same
+   *  join-the-code pattern as `sourcePrCode` above, for the same reason: a
+   *  uuid is not renderable. */
+  sourceNcCode: z.string().nullable().default(null),
   ramRemark: z.string().nullable(),
   lineRemarks: z.string().nullable(),
   createdAt: z.string(),
@@ -215,6 +226,12 @@ export const purchaseOrderListItemSchema = purchaseOrderSchema.extend({
    *  `dcSentQty >= totalQty` means the PO is fully sent and has nothing left
    *  to put on a new challan. 0 on a buying PO that never ships anything. */
   dcSentQty: z.number().nonnegative().default(0),
+  /** ADR-217 — the deviation this ORDER answers, when it is the zero-value
+   *  replacement a return to vendor raised (any line with source_nc_id). Null
+   *  on an ordinary order. Header grain on purpose: +New DC must be able to
+   *  leave a replacement order out of the "parts going out" picker from the
+   *  list alone, without loading the lines of all 200 rows it offers. */
+  sourceNcCode: z.string().nullable().default(null),
 });
 export type PurchaseOrderListItem = z.infer<typeof purchaseOrderListItemSchema>;
 
