@@ -711,7 +711,8 @@ export async function listPurchaseOrders(
         -- and nothing once the PO is closed / short-closed / cancelled.
         (CASE WHEN po.status IN ('draft', 'open', 'partial', 'qc_pending')
               THEN COALESCE(line_agg.pending_qty, 0) ELSE 0 END)::float8 AS "pendingQty",
-        COALESCE(dc_agg.sent_qty, 0)::float8      AS "dcSentQty"
+        COALESCE(dc_agg.sent_qty, 0)::float8      AS "dcSentQty",
+        nc_agg.code AS "sourceNcCode"
       FROM public.purchase_orders po
       LEFT JOIN public.vendors v ON v.id = po.vendor_id AND v.deleted_at IS NULL
       LEFT JOIN public.users cu ON cu.id = po.created_by
@@ -729,6 +730,40 @@ export async function listPurchaseOrders(
           ON pl.id = ls.purchase_order_line_id AND pl.deleted_at IS NULL
         GROUP BY pl.purchase_order_id
       ) dc_agg ON dc_agg.purchase_order_id = po.id
+      -- ADR-219 — the deviation this ORDER answers, when it is the zero-value
+      -- replacement a return to vendor raised. Header grain so +New DC can
+      -- leave a replacement order out of the "parts going out" picker from the
+      -- list alone, instead of asking per PO for the 200 rows it offers.
+      -- A replacement order has exactly one line, so LIMIT 1 is the whole
+      -- answer; the ORDER BY is what keeps it the SAME line on the day someone
+      -- types a second one onto that order.
+      LEFT JOIN LATERAL (
+        SELECT nc.code
+        FROM public.purchase_order_lines pol
+        JOIN public.nc_register nc
+          ON nc.id = pol.source_nc_id
+          AND nc.company_id = ${companyId}::uuid
+          AND nc.deleted_at IS NULL
+        WHERE pol.purchase_order_id = po.id
+          AND pol.deleted_at IS NULL
+          -- ...and nothing else on this order is sendable. Without this, an
+          -- order carrying ONE deviation line beside ordinary ones would be
+          -- dropped from the +New DC picker wholesale, hiding lines that CAN
+          -- go out. Over-excluding is the one direction this change must not
+          -- fail in: a replacement order wrongly offered only repeats today's
+          -- dead end, while a working order wrongly hidden stops real work.
+          -- No form posts source_nc_id today (only createReplacementPoForNc
+          -- sets it, and it writes exactly one line), so this guards a shape
+          -- the UI cannot yet produce rather than one seen in the data.
+          AND NOT EXISTS (
+            SELECT 1 FROM public.purchase_order_lines other
+             WHERE other.purchase_order_id = po.id
+               AND other.deleted_at IS NULL
+               AND other.source_nc_id IS NULL
+          )
+        ORDER BY pol.line_no
+        LIMIT 1
+      ) nc_agg ON TRUE
       WHERE po.company_id = ${companyId}::uuid
         AND po.deleted_at IS NULL
         ${searchFrag}
@@ -820,6 +855,12 @@ function toListItem(r: Record<string, unknown>): PurchaseOrderListItem {
     receivedQty: Number(r['receivedQty'] ?? 0),
     pendingQty: Number(r['pendingQty'] ?? 0),
     dcSentQty: Number(r['dcSentQty'] ?? 0),
+    // ADR-219 — deliberately NOT registered in sf-columns.ts: the ▾ filters
+    // run against the COUNT query too, and that query joins only v and
+    // line_agg. Offering a filter on this column would make the count query
+    // reference a lateral it does not have. dcSentQty is left out for the
+    // same reason.
+    sourceNcCode: (r['sourceNcCode'] as string | null) ?? null,
   };
 }
 
@@ -871,6 +912,12 @@ export async function getPurchaseOrder(
         // stores none of its own; null on a hand-typed line with no item.
         uom: sql<string | null>`${items.uom}::text`,
         sourcePrCode: purchaseRequests.code,
+        // ADR-219 — NC No. of the deviation this line answers, on the
+        // zero-value replacement order a return to vendor raised. Same
+        // join-the-code pattern as sourcePrCode above: the line stores a uuid
+        // and no screen could render it, which is why +New DC could not tell a
+        // replacement order from a working one.
+        sourceNcCode: ncRegister.code,
       })
       .from(purchaseOrderLines)
       .leftJoin(items, and(eq(items.id, purchaseOrderLines.itemId), isNull(items.deletedAt)))
@@ -900,6 +947,13 @@ export async function getPurchaseOrder(
           eq(purchaseRequests.id, purchaseOrderLines.sourcePrId),
           isNull(purchaseRequests.deletedAt),
         ),
+      )
+      // ADR-219 — the NC behind a replacement line, joined exactly like the PR
+      // above. LEFT and single-row (source_nc_id is one FK), so an ordinary
+      // line comes back untouched with sourceNcCode null.
+      .leftJoin(
+        ncRegister,
+        and(eq(ncRegister.id, purchaseOrderLines.sourceNcId), isNull(ncRegister.deletedAt)),
       )
       .where(and(eq(purchaseOrderLines.purchaseOrderId, id), isNull(purchaseOrderLines.deletedAt)))
       .orderBy(asc(purchaseOrderLines.lineNo));
@@ -936,6 +990,7 @@ export async function getPurchaseOrder(
         r.itemRevision,
         r.clientPoLineNo,
         r.uom,
+        r.sourceNcCode,
       ),
     );
     return {
@@ -1012,6 +1067,10 @@ function toPurchaseOrderLine(
   clientPoLineNo: string | null = null,
   /** items.uom joined on item_id -- detail read only, null elsewhere. */
   uom: string | null = null,
+  /** ADR-219 — NC No. joined from nc_register.code on source_nc_id. Null on
+   *  every ordinary line, and on the write-back paths that return a freshly
+   *  inserted row without the join (the id below still identifies it). */
+  sourceNcCode: string | null = null,
 ): PurchaseOrderLine {
   return {
     id: row.id,
@@ -1033,6 +1092,8 @@ function toPurchaseOrderLine(
     sourceJcOpId: row.sourceJcOpId,
     sourcePrId: row.sourcePrId,
     sourcePrCode,
+    sourceNcId: row.sourceNcId,
+    sourceNcCode,
     ramRemark: row.ramRemark,
     lineRemarks: row.lineRemarks,
     createdAt: tsLike(row.createdAt),
@@ -2262,7 +2323,13 @@ export async function updatePurchaseOrderTx(
     await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, id)).limit(1)
   )[0]!;
   const lineRows = await tx
-    .select({ row: purchaseOrderLines, sourcePrCode: purchaseRequests.code })
+    .select({
+      row: purchaseOrderLines,
+      sourcePrCode: purchaseRequests.code,
+      // ADR-219 — NC No., joined like the PR code beside it so the save's
+      // write-back carries the same provenance the detail read does.
+      sourceNcCode: ncRegister.code,
+    })
     .from(purchaseOrderLines)
     .leftJoin(
       purchaseRequests,
@@ -2270,6 +2337,10 @@ export async function updatePurchaseOrderTx(
         eq(purchaseRequests.id, purchaseOrderLines.sourcePrId),
         isNull(purchaseRequests.deletedAt),
       ),
+    )
+    .leftJoin(
+      ncRegister,
+      and(eq(ncRegister.id, purchaseOrderLines.sourceNcId), isNull(ncRegister.deletedAt)),
     )
     .where(and(eq(purchaseOrderLines.purchaseOrderId, id), isNull(purchaseOrderLines.deletedAt)))
     .orderBy(asc(purchaseOrderLines.lineNo));
@@ -2308,7 +2379,9 @@ export async function updatePurchaseOrderTx(
   return {
     ...toPurchaseOrder(updatedHdr),
     vendorName: null,
-    lines: lineRows.map((r) => toPurchaseOrderLine(r.row, null, r.sourcePrCode)),
+    lines: lineRows.map((r) =>
+      toPurchaseOrderLine(r.row, null, r.sourcePrCode, null, null, null, r.sourceNcCode),
+    ),
   };
 }
 
@@ -3447,7 +3520,13 @@ async function getPurchaseOrderInternal(
   if (!row) throw new NotFoundError('PO not found. It may have been moved to Trash.');
 
   const lineRows = await tx
-    .select({ row: purchaseOrderLines, sourcePrCode: purchaseRequests.code })
+    .select({
+      row: purchaseOrderLines,
+      sourcePrCode: purchaseRequests.code,
+      // ADR-219 — NC No., joined like the PR code beside it so approve /
+      // reject hand back the same provenance the detail read does.
+      sourceNcCode: ncRegister.code,
+    })
     .from(purchaseOrderLines)
     .leftJoin(
       purchaseRequests,
@@ -3455,6 +3534,10 @@ async function getPurchaseOrderInternal(
         eq(purchaseRequests.id, purchaseOrderLines.sourcePrId),
         isNull(purchaseRequests.deletedAt),
       ),
+    )
+    .leftJoin(
+      ncRegister,
+      and(eq(ncRegister.id, purchaseOrderLines.sourceNcId), isNull(ncRegister.deletedAt)),
     )
     .where(
       and(eq(purchaseOrderLines.purchaseOrderId, id), eq(purchaseOrderLines.companyId, companyId)),
@@ -3464,7 +3547,9 @@ async function getPurchaseOrderInternal(
   return {
     ...toPurchaseOrder(row.header),
     vendorName: row.vendorName,
-    lines: lineRows.map((r) => toPurchaseOrderLine(r.row, null, r.sourcePrCode)),
+    lines: lineRows.map((r) =>
+      toPurchaseOrderLine(r.row, null, r.sourcePrCode, null, null, null, r.sourceNcCode),
+    ),
   };
 }
 

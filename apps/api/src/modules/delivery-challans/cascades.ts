@@ -94,9 +94,31 @@ export type OutwardSendable =
     }
   | {
       /** A JOB-WORK line with no operation linked. The check is impossible, so
-       *  nothing may go out until the link is repaired. */
+       *  nothing may go out on the line.
+       *
+       *  `reason` carries the line's provenance because the three ways the
+       *  operation can be absent have three different answers, and the single
+       *  sentence this used to show ("create the PO from its PR") was true for
+       *  only one of them — it sent the holder of a replacement order, which
+       *  has no PR at all, to a screen that could not help. */
       kind: 'job_work_unlinked';
       poCode: string;
+      /** 'nc_replacement' — the line answers a deviation (ADR-217 / ADR-219):
+       *    the order exists so the vendor's rework has a document, and nothing
+       *    is meant to go out on it ever.
+       *  'pr_without_op'  — the line's PR names no operation either, so no
+       *    conversion of that PR can produce a linked line.
+       *  'link_missing'   — the PR DOES name an operation and the
+       *    jc_op_po_lines row is simply absent (the IN-PO-00004 corruption
+       *    this guard was written for); re-creating the PO genuinely fixes it. */
+      reason: 'nc_replacement' | 'pr_without_op' | 'link_missing';
+      /** NC No. of the deviation — reason 'nc_replacement' only. */
+      sourceNcCode: string | null;
+      /** The return challan the rejected pieces left on, read off that NC.
+       *  Null when the NC names none (a return raised before ADR-217). */
+      returnDcCode: string | null;
+      /** PR No. behind the line, for the two reasons that mention a PR. */
+      sourcePrCode: string | null;
     }
   | {
       kind: 'op';
@@ -115,6 +137,7 @@ export type OutwardSendable =
     };
 
 export type OutwardSendableOp = Extract<OutwardSendable, { kind: 'op' }>;
+export type OutwardSendableUnlinked = Extract<OutwardSendable, { kind: 'job_work_unlinked' }>;
 
 export async function loadOutwardSendable(
   tx: DbTransaction,
@@ -163,14 +186,76 @@ export async function loadOutwardSendable(
     // without its op link and EVERY guard below is about to be skipped in
     // silence. That is how a 100-pc challan was raised against an operation that
     // had cleared 30 (IN-JC-26-00008 op 8 / IN-PO-00004).
+    //
+    // The line's provenance comes back with it, so the refusal can name the
+    // ONE thing the reader can actually do. The three source_* reads cost
+    // nothing extra here — this branch already fetches the row, and it only
+    // runs when there is no operation, never on the hot path.
     const poRows = await tx
-      .select({ poType: purchaseOrders.poType, poCode: purchaseOrders.code })
+      .select({
+        poType: purchaseOrders.poType,
+        poCode: purchaseOrders.code,
+        sourceNcId: purchaseOrderLines.sourceNcId,
+        sourcePrId: purchaseOrderLines.sourcePrId,
+        // ADR-219 — NC No. of the deviation the line answers, and the return
+        // challan the rejected pieces left on (nc_register.delivery_challan_id).
+        // Scalar subqueries rather than joins: each is one row per FK, and a
+        // join here would have to be LEFT-chained twice through nc_register to
+        // say the same thing.
+        sourceNcCode: sql<string | null>`(
+          SELECT nc.code FROM public.nc_register nc
+          WHERE nc.id = ${purchaseOrderLines.sourceNcId}
+            AND nc.company_id = ${companyId}::uuid
+            AND nc.deleted_at IS NULL
+        )`,
+        returnDcCode: sql<string | null>`(
+          SELECT dc.code
+          FROM public.nc_register nc
+          JOIN public.delivery_challans dc
+            ON dc.id = nc.delivery_challan_id AND dc.deleted_at IS NULL
+          WHERE nc.id = ${purchaseOrderLines.sourceNcId}
+            AND nc.company_id = ${companyId}::uuid
+            AND nc.deleted_at IS NULL
+        )`,
+        sourcePrCode: sql<string | null>`(
+          SELECT pr.code FROM public.purchase_requests pr
+          WHERE pr.id = ${purchaseOrderLines.sourcePrId}
+            AND pr.company_id = ${companyId}::uuid
+            AND pr.deleted_at IS NULL
+        )`,
+        // Whether the PR behind the line names an operation at all. A PR
+        // raised for a fully outsourced plan names none, so converting it
+        // again cannot produce a linked line -- which is the difference
+        // between repairable and not.
+        prHasOp: sql<boolean>`EXISTS (
+          SELECT 1 FROM public.purchase_requests pr
+          WHERE pr.id = ${purchaseOrderLines.sourcePrId}
+            AND pr.company_id = ${companyId}::uuid
+            AND pr.deleted_at IS NULL
+            AND pr.source_jc_op_id IS NOT NULL
+        )`,
+      })
       .from(purchaseOrderLines)
       .innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.purchaseOrderId))
       .where(eq(purchaseOrderLines.id, purchaseOrderLineId))
       .limit(1);
     const po = poRows[0];
-    if (po?.poType === 'job_work') return { kind: 'job_work_unlinked', poCode: po.poCode };
+    if (po?.poType === 'job_work') {
+      return {
+        kind: 'job_work_unlinked',
+        poCode: po.poCode,
+        // Order matters: an NC-sourced line is a replacement order whatever
+        // else it carries, and ADR-217 gives it no PR at all.
+        reason: po.sourceNcId
+          ? 'nc_replacement'
+          : po.sourcePrId && !po.prHasOp
+            ? 'pr_without_op'
+            : 'link_missing',
+        sourceNcCode: po.sourceNcCode ?? null,
+        returnDcCode: po.returnDcCode ?? null,
+        sourcePrCode: po.sourcePrCode ?? null,
+      };
+    }
     return { kind: 'unlinked' };
   }
 
@@ -239,10 +324,43 @@ export function outwardCapRefusal(s: OutwardSendableOp, qty: number): string {
   );
 }
 
-/** The refusal for a job-work PO line that was never linked to its operation. */
-export function jobWorkUnlinkedRefusal(poCode: string): string {
+/** The refusal for a job-work PO line that has no operation behind it.
+ *
+ *  One sentence used to cover all three provenances: "Create the PO from its
+ *  PR". On a replacement order (ADR-217) that is an instruction the user cannot
+ *  follow — the order has no PR — and on a PR that names no operation it would
+ *  only raise a second order with the same gap. A refusal naming an impossible
+ *  action reads as a broken app, so each case now says what is actually true. */
+export function jobWorkUnlinkedRefusal(s: OutwardSendableUnlinked): string {
+  if (s.reason === 'nc_replacement') {
+    // The rejected pieces already left on the return challan; this order
+    // exists so the vendor's rework has a document, not to send anything.
+    const nc = s.sourceNcCode ? `NC ${s.sourceNcCode}` : 'a rejection';
+    // Name the challan when the NC carries one. A return raised before ADR-217
+    // may not, and "the return challan" is still a true answer.
+    const challan = s.returnDcCode
+      ? `return challan ${s.returnDcCode}`
+      : 'the return challan raised with the NC';
+    return (
+      `PO ${s.poCode} is the replacement order for ${nc}, so nothing goes out on it. ` +
+      `The rejected pieces left on ${challan} — open that challan and press ` +
+      `Receive to book the vendor's replacement.`
+    );
+  }
+  if (s.reason === 'pr_without_op') {
+    // Nothing on this screen repairs it: there is no operation to link to, so
+    // re-converting the PR either refuses with "no Pending Qty" or raises a
+    // second order just as unlinked.
+    const pr = s.sourcePrCode ? `PR ${s.sourcePrCode}` : 'the PR';
+    return (
+      `PO ${s.poCode} line has no JC operation behind it, and neither does ${pr} it was raised from, ` +
+      `so the Qty that may be sent cannot be checked. Creating the PO again from that PR would raise a ` +
+      `second order with the same gap. Raise the outsourcing PR from the operation itself ` +
+      `(JC Operations → the operation → Raise PR), or ask an administrator to check this order.`
+    );
+  }
   return (
-    `PO ${poCode} line is not linked to a JC operation, so the Qty that may be sent cannot be checked. ` +
+    `PO ${s.poCode} line is not linked to a JC operation, so the Qty that may be sent cannot be checked. ` +
     'Create the PO from its PR (Purchase Requests → Create PO), then issue the DC.'
   );
 }
@@ -275,7 +393,7 @@ export async function applyOutwardToJcOp(args: OutwardCascadeArgs): Promise<Outw
   await lockOpForPoLine(tx, companyId, purchaseOrderLineId);
   const s = await loadOutwardSendable(tx, companyId, purchaseOrderLineId);
   if (s.kind === 'unlinked') return { fired: false };
-  if (s.kind === 'job_work_unlinked') throw new ValidationError(jobWorkUnlinkedRefusal(s.poCode));
+  if (s.kind === 'job_work_unlinked') throw new ValidationError(jobWorkUnlinkedRefusal(s));
   // S9 — the challan line may carry 3 decimals (KGS / MTR), but a job-card
   // operation counts whole pieces (jc_ops.outsource_sent_qty is an integer).
   // Refuse a fraction here instead of silently rounding it onto the op.

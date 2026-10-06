@@ -741,7 +741,7 @@ export async function getSendableForPo(
           purchaseOrderLineId: l.id,
           maxSendNow: 0,
           limitKind: 'not_linked',
-          limitReason: jobWorkUnlinkedRefusal(s.poCode),
+          limitReason: jobWorkUnlinkedRefusal(s),
           jobCardCode: null,
           opSeq: null,
         });
