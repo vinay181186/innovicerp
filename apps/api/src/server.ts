@@ -40,6 +40,7 @@ import { importTemplateRoutes } from './modules/import-templates/routes';
 import { clientsRoutes } from './modules/clients/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
 import { userPrefsRoutes } from './modules/user-prefs/routes';
+import { liveUpdatesRoutes } from './modules/live-updates/routes';
 import { deliveryChallansRoutes } from './modules/delivery-challans/routes';
 import { itemsRoutes } from './modules/items/routes';
 import { jobCardsRoutes } from './modules/job-cards/routes';
@@ -285,6 +286,8 @@ await app.register(invoicesRoutes);
 await app.register(soCostingRoutes);
 await app.register(stockValuationRoutes);
 await app.register(tasksRoutes);
+// ADR-230 v3: each open tab asks "anything changed since my cursor?".
+await app.register(liveUpdatesRoutes);
 await app.register(dailyTaskReportsRoutes);
 // Public: forgot-password (the API emails the reset link itself).
 await app.register(authRecoveryRoutes);

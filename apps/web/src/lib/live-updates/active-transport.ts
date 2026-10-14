@@ -5,5 +5,7 @@
 // variant (v1 Realtime / v2 server push / v3 change poll) sets this one line.
 
 import type { LiveTransport } from './transport';
+import { pollTransport } from './transports/poll-transport';
 
-export const activeTransport: LiveTransport | null = null;
+// v3: each tab polls GET /live/changes with the server's cursor.
+export const activeTransport: LiveTransport | null = pollTransport;
