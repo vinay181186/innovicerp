@@ -11,6 +11,7 @@ import { activityLog, users } from '../../db/schema';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { AuthorizationError } from '../../lib/errors';
 import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
+import { recordLiveWrite } from '../live-updates/collector';
 import type { ActivityLogEntry, ListActivityLogQuery, ListActivityLogResponse } from './schema';
 import { ACTIVITY_LOG_SF_COLUMNS } from './sf-columns';
 
@@ -271,4 +272,7 @@ export async function emitActivityLog(
     operatorName: blankToNull(input.operatorName),
     createdBy: user.id,
   });
+  // ADR-230 v2 — remember which document this request wrote; announced to the
+  // company's open screens only if the request ends 2xx (plugins/live-writes.ts).
+  recordLiveWrite(input.entity, input.entityId);
 }

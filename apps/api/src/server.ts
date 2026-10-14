@@ -109,6 +109,8 @@ import { designWorkLogRoutes } from './modules/design-work-log/routes';
 import { prodJwListRoutes } from './modules/prod-jw-list/routes';
 import { dailyReportRoutes } from './modules/daily-report/routes';
 import { jcOpsRoutes } from './modules/jc-ops/routes';
+import { createLiveHub } from './modules/live-updates/hub';
+import { liveUpdatesRoutes } from './modules/live-updates/routes';
 import { shopFloorRoutes } from './modules/shop-floor/routes';
 import { jobQueueRoutes } from './modules/job-queue/routes';
 import { productionScheduleRoutes } from './modules/production-schedule/routes';
@@ -117,6 +119,7 @@ import { vendorsRoutes } from './modules/vendors/routes';
 import { authPlugin } from './plugins/auth';
 import { errorHandlerPlugin } from './plugins/error-handler';
 import { idempotencyPlugin } from './plugins/idempotency';
+import { liveWritesPlugin } from './plugins/live-writes';
 
 initSentry();
 
@@ -138,6 +141,12 @@ await app.register(authPlugin);
 // first run's stored result instead of running the handler twice. Must sit
 // after authPlugin (it keys on req.user) and before every route.
 await app.register(idempotencyPlugin);
+// ADR-230 v2: a successful write (2xx) is announced to the company's open
+// screens over /live/stream. After authPlugin (it reads req.user.companyId);
+// before every route (its onRequest hook must wrap their handlers).
+await app.register(liveWritesPlugin, {
+  hub: createLiveHub({ redisUrl: env.REDIS_URL, log: logger }),
+});
 
 // Liveness probe — used by Railway's healthcheck. ALWAYS returns 200 if
 // the server is responding. Doesn't depend on downstream services so a
@@ -176,6 +185,8 @@ app.get('/me', async (req): Promise<MeResponse> => {
   if (!req.user) throw new AuthenticationError();
   return req.user;
 });
+
+await app.register(liveUpdatesRoutes);
 
 await app.register(itemsRoutes);
 await app.register(clientsRoutes);
