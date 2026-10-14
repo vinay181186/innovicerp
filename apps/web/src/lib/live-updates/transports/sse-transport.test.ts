@@ -64,6 +64,7 @@ function fakeSink() {
   return {
     changes: vi.fn<LiveSink['changes']>(),
     connected: vi.fn<LiveSink['connected']>(),
+    resync: vi.fn<LiveSink['resync']>(),
     disconnected: vi.fn<LiveSink['disconnected']>(),
   };
 }
