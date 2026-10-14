@@ -11,9 +11,10 @@
 
 import {
   isLiveTable,
-  LIVE_TABLES,
+  LIVE_LOOKBACK_MS,
+  liveChangesResponseSchema,
   type LiveChange,
-  type LiveChangesResponse,
+  type LivePolledChange,
 } from '@innovic/shared';
 import { ApiError, apiFetch } from '@/lib/api';
 import type { LiveTransport } from '../transport';
@@ -24,36 +25,73 @@ export const POLL_INTERVAL_MS = 5_000;
 export const POLL_BACKOFF_BASE_MS = 5_000;
 /** …but never waits longer than this between retries. */
 export const POLL_BACKOFF_MAX_MS = 30_000;
-/** A poll that has not answered by now is a failure. Far below apiFetch's 60 s
- *  default, so one hung request cannot leave the tab deaf for a minute. */
-export const POLL_REQUEST_TIMEOUT_MS = 15_000;
+/** A poll that has not answered by now is a failure. Must stay BELOW the core's
+ *  LIVE_CONNECT_TIMEOUT_MS (10 s): the first poll is what reports "connected",
+ *  so a slow-but-fine first answer must land (or fail and retry) before the
+ *  core gives up and shows "paused". The transport runs its own timer for it
+ *  (see boundedRequest) — apiFetch's timer starts only after the token is read. */
+export const POLL_REQUEST_TIMEOUT_MS = 8_000;
+/** How long a forwarded row is remembered after it was last reported. The
+ *  server re-reports a row on every poll whose look-back still covers it, so
+ *  the memory must outlive the look-back plus a poll or two of slack. */
+export const POLL_SEEN_TTL_MS = LIVE_LOOKBACK_MS + 2 * POLL_INTERVAL_MS;
 
 const CHANGES_PATH = '/live/changes';
+
+/** A failure this transport detected itself; `reason` goes to sink.disconnected. */
+class PollFailure extends Error {
+  constructor(
+    readonly reason: 'timeout' | 'aborted' | 'malformed_response',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PollFailure';
+  }
+}
 
 function backoffMs(failures: number): number {
   return Math.min(POLL_BACKOFF_BASE_MS * 2 ** Math.max(0, failures - 1), POLL_BACKOFF_MAX_MS);
 }
 
 function failureReason(error: unknown): string {
-  if (error instanceof ApiError && error.status > 0) return `http_${error.status}`;
+  if (error instanceof PollFailure) return error.reason;
+  if (error instanceof ApiError) return error.status > 0 ? `http_${error.status}` : error.code;
   return 'network';
 }
 
-/** Keep only well-formed changes for tables this build knows. The answer is
- *  only a doorbell, but a doorbell for an unknown table must not throw. */
-function knownChanges(raw: unknown): LiveChange[] {
-  if (!Array.isArray(raw)) return [];
-  const out: LiveChange[] = [];
-  for (const c of raw as Array<{ table?: unknown; id?: unknown }>) {
-    if (typeof c?.table !== 'string' || !isLiveTable(c.table)) continue;
-    out.push({ table: c.table, id: typeof c.id === 'string' ? c.id : null });
-  }
-  return out;
+/**
+ * Run one request under the transport's own clock. apiFetch awaits the auth
+ * session (a token refresh) BEFORE its own timeout starts, so a hung refresh
+ * would leave the poll pending for ever with the marker still saying "live".
+ * This timer covers the whole call: on expiry it aborts and fails `timeout`.
+ * Aborting the controller (stop) also settles it at once.
+ */
+function boundedRequest<T>(
+  controller: AbortController,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      // Reject first, so the abort below cannot report the expiry as `aborted`.
+      reject(new PollFailure('timeout', 'change poll timed out'));
+      controller.abort();
+    }, POLL_REQUEST_TIMEOUT_MS);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new PollFailure('aborted', 'change poll aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void run(signal)
+      .then(resolve, reject)
+      .finally(() => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+      });
+  });
 }
 
 const isVisible = (): boolean => document.visibilityState === 'visible';
-
-const ALL_TABLES: readonly LiveChange[] = LIVE_TABLES.map((table) => ({ table, id: null }));
 
 export const pollTransport: LiveTransport = {
   name: 'poll',
@@ -64,6 +102,29 @@ export const pollTransport: LiveTransport = {
     let cursor: string | null = null;
     let healthy = false;
     let failures = 0;
+    /** `${table}:${id}` → the stamp last forwarded, and when it was last reported. */
+    const seen = new Map<string, { changedAt: string; reportedAt: number }>();
+
+    /** The rows not forwarded before (or re-stamped since), for tables this
+     *  build knows. The look-back makes the server repeat each row on ~3
+     *  polls; forwarding it each time would re-read every screen 3 times and
+     *  stretch the own-save echo to the whole look-back. */
+    const freshChanges = (raw: readonly LivePolledChange[]): LiveChange[] => {
+      const now = Date.now();
+      for (const [key, entry] of seen) {
+        if (now - entry.reportedAt > POLL_SEEN_TTL_MS) seen.delete(key);
+      }
+      const out: LiveChange[] = [];
+      for (const c of raw) {
+        if (!isLiveTable(c.table)) continue;
+        const key = `${c.table}:${c.id ?? ''}`;
+        const known = seen.get(key);
+        seen.set(key, { changedAt: c.changedAt, reportedAt: now });
+        if (known?.changedAt === c.changedAt) continue;
+        out.push({ table: c.table, id: c.id });
+      }
+      return out;
+    };
 
     const clearTimer = (): void => {
       if (timer !== null) clearTimeout(timer);
@@ -89,12 +150,17 @@ export const pollTransport: LiveTransport = {
         ? `${CHANGES_PATH}?since=${encodeURIComponent(sentCursor)}`
         : CHANGES_PATH;
       try {
-        const res = await apiFetch<LiveChangesResponse | null>(path, {
-          signal: controller.signal,
-          timeoutMs: POLL_REQUEST_TIMEOUT_MS,
-        });
+        const raw = await boundedRequest(controller, (signal) =>
+          apiFetch<unknown>(path, { signal, timeoutMs: POLL_REQUEST_TIMEOUT_MS }),
+        );
         if (stopped) return;
-        if (!res || typeof res.cursor !== 'string') throw new Error('malformed change answer');
+        // A malformed answer is a failure: the cursor does NOT move (the next
+        // poll asks for the same window again) and the retry backs off.
+        const parsed = liveChangesResponseSchema.safeParse(raw);
+        if (!parsed.success) {
+          throw new PollFailure('malformed_response', parsed.error.message);
+        }
+        const res = parsed.data;
         cursor = res.cursor;
         failures = 0;
         if (!healthy) {
@@ -104,12 +170,15 @@ export const pollTransport: LiveTransport = {
           // a resync (no cursor yet), which must not tell every open edit
           // screen "someone else changed this".
           sink.connected();
-          const changes = res.resync ? [] : knownChanges(res.changes);
+          const changes = res.resync ? [] : freshChanges(res.changes);
           if (changes.length > 0) sink.changes(changes);
         } else if (res.resync) {
-          sink.changes(ALL_TABLES);
+          // Something changed but the server cannot say what (cursor too old
+          // after lunch, too many rows): re-read every screen WITHOUT telling
+          // open edit screens "someone else changed this record".
+          sink.resync();
         } else {
-          const changes = knownChanges(res.changes);
+          const changes = freshChanges(res.changes);
           if (changes.length > 0) sink.changes(changes);
         }
       } catch (error) {

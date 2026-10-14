@@ -5,7 +5,7 @@
 // the tests can say what was ASKED of the database (which company, which lower
 // bound), not only what came back.
 
-import { LIVE_TABLES } from '@innovic/shared';
+import { LIVE_TABLES, liveChangesResponseSchema } from '@innovic/shared';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -18,7 +18,7 @@ const NOW_MS = Date.parse(NOW);
 
 const fake = {
   now: NOW,
-  rows: [] as Array<{ table_name: string; id: string | null }>,
+  rows: [] as Array<{ table_name: string; id: string | null; changed_iso: string }>,
   /** Every change query sent: rendered SQL + params. */
   changeQueries: [] as Array<{ sql: string; params: unknown[] }>,
 };
@@ -129,6 +129,7 @@ describe('GET /live/changes — resync rules', () => {
     fake.rows = Array.from({ length: LIVE_MAX_ROWS + 1 }, (_, i) => ({
       table_name: 'jc_ops',
       id: `op-${i}`,
+      changed_iso: NOW,
     }));
     const res = await poll(`/live/changes?since=${isoAgo(5000)}`);
     expect(res.json()).toEqual({ changes: [], cursor: NOW, resync: true });
@@ -139,6 +140,7 @@ describe('GET /live/changes — resync rules', () => {
     fake.rows = Array.from({ length: LIVE_MAX_ROWS }, (_, i) => ({
       table_name: 'jc_ops',
       id: `op-${i}`,
+      changed_iso: NOW,
     }));
     const res = await poll(`/live/changes?since=${isoAgo(5000)}`);
     expect(res.json().resync).toBe(false);
@@ -147,21 +149,23 @@ describe('GET /live/changes — resync rules', () => {
 });
 
 describe('GET /live/changes — the query', () => {
-  it('returns the changed rows and the database clock as the next cursor', async () => {
+  it('returns the changed rows with their DB stamps and the clock as the next cursor', async () => {
     fake.rows = [
-      { table_name: 'job_cards', id: 'jc-1' },
-      { table_name: 'op_log', id: 'log-1' },
-      { table_name: 'not_a_live_table', id: 'x' },
+      { table_name: 'job_cards', id: 'jc-1', changed_iso: '2026-10-14T09:59:58.000001+00:00' },
+      { table_name: 'op_log', id: 'log-1', changed_iso: '2026-10-14T09:59:59.5+00:00' },
+      { table_name: 'not_a_live_table', id: 'x', changed_iso: NOW },
     ];
     const res = await poll(`/live/changes?since=${isoAgo(5000)}`);
     expect(res.json()).toEqual({
       changes: [
-        { table: 'job_cards', id: 'jc-1' },
-        { table: 'op_log', id: 'log-1' },
+        { table: 'job_cards', id: 'jc-1', changedAt: '2026-10-14T09:59:58.000001+00:00' },
+        { table: 'op_log', id: 'log-1', changedAt: '2026-10-14T09:59:59.5+00:00' },
       ],
       cursor: NOW,
       resync: false,
     });
+    // What the browser validates against (ADR-230 v3).
+    expect(liveChangesResponseSchema.safeParse(res.json()).success).toBe(true);
   });
 
   it('applies the look-back: the lower bound is since − LIVE_LOOKBACK_MS', async () => {
@@ -180,6 +184,8 @@ describe('GET /live/changes — the query', () => {
     expect(text.match(/UNION ALL/g)).toHaveLength(LIVE_TABLES.length - 1);
     expect(text).toMatch(/"created_at" AS changed_at\s+FROM "op_log"/);
     expect(text).toContain('ORDER BY changed_at LIMIT');
+    // The stamp goes out as the DB's own ISO text (microseconds kept).
+    expect(text).toMatch(/to_json\("created_at"\) #>> '\{\}' AS changed_iso/);
   });
 
   it('filters by the logged-in user`s company — a company in the query is ignored', async () => {

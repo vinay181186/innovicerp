@@ -1,5 +1,6 @@
-import { LIVE_TABLES, type LiveChange, type LiveChangesResponse } from '@innovic/shared';
+import type { LiveChangesResponse, LivePolledChange } from '@innovic/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIVE_CONNECT_TIMEOUT_MS } from '../constants';
 import type { LiveSink } from '../transport';
 
 // apiFetch is replaced; ApiError is a stand-in with the same shape, since the
@@ -21,7 +22,9 @@ vi.mock('@/lib/api', () => ({ apiFetch, ApiError: FakeApiError }));
 const { pollTransport, POLL_BACKOFF_MAX_MS, POLL_INTERVAL_MS, POLL_REQUEST_TIMEOUT_MS } =
   await import('./poll-transport');
 
-type Answer = LiveChangesResponse | Error;
+/** A response, a failure, `HANG` (never answers), or any other body (malformed). */
+const HANG = Symbol('hang');
+type Answer = unknown;
 
 let visibility: DocumentVisibilityState = 'visible';
 let answers: Answer[];
@@ -31,12 +34,13 @@ let manual: boolean;
 let sink: LiveSink & {
   changes: ReturnType<typeof vi.fn>;
   connected: ReturnType<typeof vi.fn>;
+  resync: ReturnType<typeof vi.fn>;
   disconnected: ReturnType<typeof vi.fn>;
 };
 let stop: (() => void) | null;
 
 const ok = (
-  changes: LiveChange[] = [],
+  changes: LivePolledChange[] = [],
   cursor = 'c-next',
   resync = false,
 ): LiveChangesResponse => ({
@@ -71,12 +75,16 @@ beforeEach(() => {
   apiFetch.mockImplementation(
     () =>
       new Promise((resolve, reject) => {
-        const settle = (a: Answer) => (a instanceof Error ? reject(a) : resolve(a));
+        const settle = (a: Answer) => {
+          if (a === HANG) return;
+          if (a instanceof Error) reject(a);
+          else resolve(a);
+        };
         if (manual) pending.push(settle);
         else settle(answers.shift() ?? ok());
       }),
   );
-  sink = { changes: vi.fn(), connected: vi.fn(), disconnected: vi.fn() };
+  sink = { changes: vi.fn(), connected: vi.fn(), resync: vi.fn(), disconnected: vi.fn() };
   stop = null;
 });
 
@@ -120,8 +128,8 @@ describe('pollTransport', () => {
   it('passes valid changes on and drops tables this build does not know', async () => {
     answers.push(ok([], 'c1', true), {
       changes: [
-        { table: 'job_cards', id: 'jc-1' },
-        { table: 'nope' as LiveChange['table'], id: 'x' },
+        { table: 'job_cards', id: 'jc-1', changedAt: 't1' },
+        { table: 'nope', id: 'x', changedAt: 't1' },
       ],
       cursor: 'c2',
       resync: false,
@@ -132,16 +140,79 @@ describe('pollTransport', () => {
     expect(sink.changes).toHaveBeenCalledWith([{ table: 'job_cards', id: 'jc-1' }]);
   });
 
-  it('a later resync emits every live table with no id', async () => {
+  it('a later resync calls sink.resync, never sink.changes (no edit-screen notice)', async () => {
     answers.push(ok([], 'c1', true), ok([], 'c2', true));
     start();
     await flush();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    expect(sink.changes).toHaveBeenCalledWith(LIVE_TABLES.map((table) => ({ table, id: null })));
+    expect(sink.resync).toHaveBeenCalledTimes(1);
+    expect(sink.changes).not.toHaveBeenCalled();
+    expect(sink.connected).toHaveBeenCalledTimes(1);
+  });
+
+  it('a row the look-back re-sends on the next polls is forwarded once', async () => {
+    const row = {
+      table: 'jc_ops' as const,
+      id: 'op-1',
+      changedAt: '2026-10-14T10:00:00.000001+00:00',
+    };
+    answers.push(ok([], 'c1', true), ok([row], 'c2'), ok([row], 'c3'), ok([row], 'c4'));
+    start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    expect(apiFetch).toHaveBeenCalledTimes(4);
+    expect(sink.changes).toHaveBeenCalledTimes(1);
+    expect(sink.changes).toHaveBeenCalledWith([{ table: 'jc_ops', id: 'op-1' }]);
+  });
+
+  it('the same row with a newer changedAt is forwarded again', async () => {
+    const first = {
+      table: 'sales_orders' as const,
+      id: 'so-1',
+      changedAt: '2026-10-14T10:00:00.1+00:00',
+    };
+    const again = { ...first, changedAt: '2026-10-14T10:00:04.2+00:00' };
+    answers.push(ok([], 'c1', true), ok([first], 'c2'), ok([first, again], 'c3'));
+    start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    expect(sink.changes).toHaveBeenCalledTimes(2);
+    expect(sink.changes).toHaveBeenLastCalledWith([{ table: 'sales_orders', id: 'so-1' }]);
+  });
+
+  it('a malformed answer → disconnected(malformed_response), cursor kept, backs off', async () => {
+    answers.push(ok([], 'c1', true), { changes: 'nope', cursor: 'c-bad' }, ok([], 'c2'));
+    start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(sink.disconnected).toHaveBeenCalledWith('malformed_response', expect.any(Error));
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); // first backoff = 5 s
+    expect(urls()[2]).toBe('/live/changes?since=c1');
+    expect(sink.connected).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request that never answers (hung token refresh) fails as `timeout` and retries', async () => {
+    answers.push(ok([], 'c1', true), HANG, ok([], 'c2'));
+    start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); // second poll starts, hangs
+    const signal = (apiFetch.mock.calls[1]?.[1] as { signal: AbortSignal }).signal;
+    await vi.advanceTimersByTimeAsync(POLL_REQUEST_TIMEOUT_MS - 1);
+    expect(sink.disconnected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sink.disconnected).toHaveBeenCalledWith('timeout', expect.any(Error));
+    expect(signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); // first backoff = 5 s
+    expect(urls()[2]).toBe('/live/changes?since=c1');
+    expect(sink.connected).toHaveBeenCalledTimes(2);
+  });
+
+  it('the request timeout is below the core connect timeout', () => {
+    expect(POLL_REQUEST_TIMEOUT_MS).toBeLessThan(LIVE_CONNECT_TIMEOUT_MS);
   });
 
   it('stops while hidden and asks at once on return, with the held cursor', async () => {
-    answers.push(ok([], 'c1', true), ok([{ table: 'op_log', id: 'l1' }], 'c2'));
+    answers.push(ok([], 'c1', true), ok([{ table: 'op_log', id: 'l1', changedAt: 't1' }], 'c2'));
     start();
     await flush();
     setVisibility('hidden');
@@ -170,16 +241,24 @@ describe('pollTransport', () => {
     }
   });
 
-  it('a network failure is reported as `network`; the next success reconnects', async () => {
+  it('a status-0 failure is reported by its code; the next success reconnects', async () => {
     answers.push(ok([], 'c1', true), new FakeApiError(0, 'network_error', 'offline'), ok([], 'c2'));
     start();
     await flush();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    expect(sink.disconnected).toHaveBeenCalledWith('network', expect.anything());
+    expect(sink.disconnected).toHaveBeenCalledWith('network_error', expect.anything());
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); // first backoff = 5 s
     expect(sink.connected).toHaveBeenCalledTimes(2);
     // The cursor survives the failure: the gap is asked for, not skipped.
     expect(urls()[2]).toBe('/live/changes?since=c1');
+  });
+
+  it('apiFetch`s own timeout is reported as `timeout`', async () => {
+    answers.push(ok([], 'c1', true), new FakeApiError(0, 'timeout', 'slow'));
+    start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(sink.disconnected).toHaveBeenCalledWith('timeout', expect.any(FakeApiError));
   });
 
   it('never has two requests in flight', async () => {
@@ -190,7 +269,8 @@ describe('pollTransport', () => {
     // Visibility bounce while the first is pending must not start a second.
     setVisibility('hidden');
     setVisibility('visible');
-    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    // (Just short of the request timeout, which would fail it and retry.)
+    await vi.advanceTimersByTimeAsync(POLL_REQUEST_TIMEOUT_MS - 1);
     expect(apiFetch).toHaveBeenCalledTimes(1);
     release(ok([], 'c1', true));
     await flush();

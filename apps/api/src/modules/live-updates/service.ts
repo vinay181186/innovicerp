@@ -15,13 +15,30 @@
 //     updated_at, so a decision is invisible until the 60 s safety refresh.
 //   - a hard DELETE (none in app code for these tables; soft deletes stamp
 //     updated_at through the set_updated_at triggers, so they ARE seen).
+//   - a transaction longer than the look-back (see constants.ts).
+//
+// REQUIRED BEFORE PROD VOLUME — every branch is a range scan on
+// (company_id, changed-at column); without these indexes each 5 s poll from
+// each open tab seq-scans ten tables. Plain btree, NOT partial (a soft-deleted
+// row must still be seen, so no `WHERE deleted_at IS NULL`):
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS job_cards_company_updated_at_idx ON job_cards (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS jc_ops_company_updated_at_idx ON jc_ops (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS op_log_company_created_at_idx ON op_log (company_id, created_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS sales_orders_company_updated_at_idx ON sales_orders (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS sales_order_lines_company_updated_at_idx ON sales_order_lines (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS purchase_orders_company_updated_at_idx ON purchase_orders (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS purchase_order_lines_company_updated_at_idx ON purchase_order_lines (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS purchase_requests_company_updated_at_idx ON purchase_requests (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS goods_receipt_notes_company_updated_at_idx ON goods_receipt_notes (company_id, updated_at);
+//   CREATE INDEX CONCURRENTLY IF NOT EXISTS document_edit_requests_company_updated_at_idx ON document_edit_requests (company_id, updated_at);
+// (Check \di first — an existing index leading with these two columns serves.)
 
 import {
   LIVE_TABLES,
   isLiveTable,
-  type LiveChange,
   type LiveChangesQuery,
   type LiveChangesResponse,
+  type LivePolledChange,
   type LiveTable,
 } from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
@@ -77,12 +94,16 @@ export function lookbackFrom(sinceMs: number): Date {
   return new Date(sinceMs - LIVE_LOOKBACK_MS);
 }
 
-/** UNION ALL over every live table — one round trip, whatever the list holds. */
+/** UNION ALL over every live table — one round trip, whatever the list holds.
+ *  `changed_iso` is the stamp as the DB's own ISO text (microseconds kept, so
+ *  two writes in one millisecond stay distinct); `changed_at` stays a
+ *  timestamptz so the ORDER BY sorts by time, not by text. */
 export function changesQuery(companyId: string, from: Date, limit: number): SQL {
   const fromIso = from.toISOString();
   const branches = LIVE_TABLES.map((table) => {
     const col = sql.identifier(CHANGED_AT_COLUMN[table]);
-    return sql`SELECT ${table}::text AS table_name, id::text AS id, ${col} AS changed_at
+    return sql`SELECT ${table}::text AS table_name, id::text AS id,
+        to_json(${col}) #>> '{}' AS changed_iso, ${col} AS changed_at
       FROM ${sql.identifier(table)}
       WHERE company_id = ${companyId} AND ${col} > ${fromIso}::timestamptz`;
   });
@@ -92,6 +113,7 @@ export function changesQuery(companyId: string, from: Date, limit: number): SQL 
 interface ChangeRow extends Record<string, unknown> {
   table_name: string;
   id: string | null;
+  changed_iso: string;
 }
 
 interface NowRow extends Record<string, unknown> {
@@ -127,9 +149,10 @@ export async function listChangesSince(
     );
     if (rows.length > LIVE_MAX_ROWS) return resync();
 
-    const changes: LiveChange[] = [];
+    const changes: LivePolledChange[] = [];
     for (const row of rows) {
-      if (isLiveTable(row.table_name)) changes.push({ table: row.table_name, id: row.id });
+      if (!isLiveTable(row.table_name)) continue;
+      changes.push({ table: row.table_name, id: row.id, changedAt: row.changed_iso });
     }
     return { changes, cursor, resync: false };
   });
