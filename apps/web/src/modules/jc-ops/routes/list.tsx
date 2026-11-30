@@ -27,6 +27,7 @@ import {
 } from '../components/jc-ops-columns';
 import { ChangeMachineModal, CreatePrModal } from '../components/jc-ops-machine-pr-modals';
 import { OutsourceBalanceModal } from '../components/jc-ops-outsource-modal';
+import { JcOpEntriesModal } from '../components/jc-op-entries-modal';
 import { jcOpsExportSpec, withJcOpsExportValues } from '../lib/export';
 import '../jc-ops.css';
 
@@ -81,7 +82,11 @@ function JcOpsPage(): React.JSX.Element {
   const [editRow, setEditRow] = useState<JcOpsBoardRow | null>(null);
   const [prRow, setPrRow] = useState<JcOpsBoardRow | null>(null);
   const [outsourceRow, setOutsourceRow] = useState<JcOpsBoardRow | null>(null);
-  const columns = useMemo(() => withJcOpsExportValues(jcOpsColumns(pageOffset(page) + 1)), [page]);
+  const [entriesRow, setEntriesRow] = useState<JcOpsBoardRow | null>(null);
+  const columns = useMemo(
+    () => withJcOpsExportValues(jcOpsColumns(pageOffset(page) + 1, setEntriesRow)),
+    [page],
+  );
   // ADR-310 — the shared Export: every operation matching the JC / search /
   // column filters (the board's own query).
   const exportSpec = useMemo(
@@ -247,6 +252,10 @@ function JcOpsPage(): React.JSX.Element {
 
       {outsourceRow ? (
         <OutsourceBalanceModal row={outsourceRow} onClose={() => setOutsourceRow(null)} />
+      ) : null}
+
+      {entriesRow ? (
+        <JcOpEntriesModal row={entriesRow} onClose={() => setEntriesRow(null)} />
       ) : null}
     </div>
   );

@@ -423,6 +423,13 @@ export const opMachineOutputSchema = z.object({
   entryCount: z.number().int().nonnegative(),
   firstLogDate: z.string(),
   lastLogDate: z.string(),
+  /** Filled only on the per-machine read (`machineId`, Machine › Production
+   *  history, owner 2026-11-30): the Job Card and operation each row belongs to. */
+  jcCode: z.string().optional(),
+  jcItemCode: z.string().nullable().optional(),
+  jcItemName: z.string().nullable().optional(),
+  jcOrderQty: z.number().int().nonnegative().optional(),
+  operation: z.string().optional(),
 });
 export type OpMachineOutput = z.infer<typeof opMachineOutputSchema>;
 
@@ -431,9 +438,12 @@ export const listOpMachineOutputQuerySchema = z
     jcOpId: z.string().uuid().optional(),
     /** Every op of a whole Job Card — drives the JC-level machine breakdown. */
     jobCardId: z.string().uuid().optional(),
+    /** Every op a machine made pieces on (Machine › Production history). Live
+     *  Job Cards only — deleted and cancelled ones are left out (§26.1). */
+    machineId: z.string().uuid().optional(),
   })
-  .refine((q) => Boolean(q.jcOpId || q.jobCardId), {
-    message: 'Provide jcOpId or jobCardId',
+  .refine((q) => Boolean(q.jcOpId || q.jobCardId || q.machineId), {
+    message: 'Provide jcOpId, jobCardId or machineId',
     path: ['jcOpId'],
   });
 export type ListOpMachineOutputQuery = z.infer<typeof listOpMachineOutputQuerySchema>;
