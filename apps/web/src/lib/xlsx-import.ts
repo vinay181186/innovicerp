@@ -153,3 +153,70 @@ export function coerceDate(raw: string): string | undefined {
   }
   return undefined;
 }
+
+/** Price headings the SO / JWSO line import reads, in order of preference.
+ *  'Unit Value (Basic)' is the template's own heading (ADR-302); 'Rate' is what
+ *  sheets made before that rename carry; the rest are what people write by hand
+ *  on their own sheet (owner 2026-11-30: a "Unit Price" sheet came in at 0). */
+export const LINE_PRICE_HEADINGS = [
+  'Unit Value (Basic)',
+  'Rate',
+  'Unit Price',
+  'Price',
+  'Unit Rate',
+] as const;
+
+/** Which price heading a raw sheet row carries (normalized match), or null. */
+export function findPriceHeading(row: Record<string, unknown>): string | null {
+  const keys = Object.keys(row);
+  for (const h of LINE_PRICE_HEADINGS) {
+    const want = normalizeHeaderKey(h);
+    const k = keys.find((x) => normalizeHeaderKey(x) === want);
+    if (k !== undefined) return k;
+  }
+  return null;
+}
+
+/** A price cell → a number ≥ 0. A real number cell is used as it is; a text
+ *  cell may carry ₹ / Rs / INR, thousands commas and spaces ("₹ 1,250.00").
+ *  Blank → 0 with no message is NOT done here: the caller decides. Returns
+ *  null when the cell holds something that is not a price (text, below 0). */
+export function coercePrice(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null;
+  const s = String(v ?? '')
+    .replace(/₹|\binr\b|\brs\b\.?/gi, '')
+    .replace(/[,\s]/g, '');
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** The SO / JWSO line import's price for one sheet row. `heading` is the
+ *  sheet's price column (findPriceHeading on the first row), or null when the
+ *  sheet has none. Anything that is not a price imports as 0 and adds a
+ *  message naming the row, so a lost price is never silent. */
+export function readLinePrice(
+  row: Record<string, unknown>,
+  heading: string | null,
+  rowNo: number,
+  warnings: string[],
+): number {
+  if (heading === null) return 0;
+  const cell = row[heading];
+  if (cell === undefined || cell === null || String(cell).trim() === '') {
+    warnings.push(`Row ${rowNo}: "${heading.trim()}" is blank — price set to 0`);
+    return 0;
+  }
+  const n = coercePrice(cell);
+  if (n === null) {
+    warnings.push(
+      `Row ${rowNo}: "${heading.trim()}" has "${String(cell).trim()}", which is not a price — price set to 0`,
+    );
+    return 0;
+  }
+  return n;
+}
+
+/** The message when a line sheet has no price column at all. */
+export const NO_PRICE_COLUMN_MSG =
+  'No price column found (expected "Unit Value (Basic)") — every line came in at price 0';

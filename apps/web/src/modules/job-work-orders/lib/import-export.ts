@@ -15,8 +15,9 @@
 // mismatch between the sheet and the master with no way to tell which won.
 // Old sheets that still carry the column import fine; it's ignored.
 
-import { UNIT_VALUE_BASIC_LABEL, normalizeRevision, polError } from '@innovic/shared';
+import { normalizeRevision, polError } from '@innovic/shared';
 import * as XLSX from 'xlsx';
+import { findPriceHeading, NO_PRICE_COLUMN_MSG, readLinePrice } from '@/lib/xlsx-import';
 
 export interface JwLineImportRow {
   itemCodeText: string;
@@ -49,14 +50,18 @@ function toDate(v: unknown): string | undefined {
 
 export async function parseJwLineFile(
   file: File,
-): Promise<{ rows: JwLineImportRow[]; errors: string[] }> {
+): Promise<{ rows: JwLineImportRow[]; errors: string[]; warnings: string[] }> {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { cellDates: true });
   const ws = wb.Sheets[wb.SheetNames[0]!];
-  if (!ws) return { rows: [], errors: ['Workbook has no sheets'] };
+  if (!ws) return { rows: [], errors: ['Workbook has no sheets'], warnings: [] };
   const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
   const errors: string[] = [];
   const rows: JwLineImportRow[] = [];
+  // Price problems never skip a row — the line imports at 0 and is named here.
+  const warnings: string[] = [];
+  const priceHeading = raw[0] ? findPriceHeading(raw[0]) : null;
+  if (raw.length && priceHeading === null) warnings.push(NO_PRICE_COLUMN_MSG);
   raw.forEach((r, i) => {
     const itemCodeText = String(r['Item Code'] ?? '').trim();
     const orderQty = Math.round(Number(r['Order Qty'] ?? r['Qty']));
@@ -87,11 +92,11 @@ export async function parseJwLineFile(
       clientPoLineNo,
       remarks: String(r['Remarks'] ?? '').trim() || undefined,
       orderQty,
-      // ADR-302 — 'Unit Value (Basic)' is the template's heading; 'Rate' is
-      // what sheets made before the rename carry, so both are read.
-      rate: Number(r[UNIT_VALUE_BASIC_LABEL] ?? r['Rate']) || 0,
+      // ADR-302 + 2026-11-30 — any of LINE_PRICE_HEADINGS, matched without
+      // regard to case or spaces; '₹ 1,250' reads as 1250; a bad cell says so.
+      rate: readLinePrice(r, priceHeading, i + 2, warnings),
       dueDate: toDate(r['Due Date']),
     });
   });
-  return { rows, errors };
+  return { rows, errors, warnings };
 }

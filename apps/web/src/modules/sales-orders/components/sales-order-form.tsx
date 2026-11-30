@@ -578,7 +578,7 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
   };
   async function onImportLines(file: File): Promise<void> {
     try {
-      const { rows, errors: errs } = await parseSoLineFile(file);
+      const { rows, errors: errs, warnings } = await parseSoLineFile(file);
       // Every Item Code in the sheet must exist in Item Master. The in-memory
       // `items` list is only the current 50-row search page, so resolve each
       // unique code against the server (search + exact-code match).
@@ -663,6 +663,13 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
       // Name the first reason, so a sheet without the (now compulsory, ADR-236)
       // POL column says why its rows were skipped.
       if (errs.length) parts.push(`${errs.length} row(s) skipped — ${errs[0]}`);
+      // Price problems never skip a line (it comes in at 0) but are always named.
+      if (warnings.length)
+        parts.push(
+          warnings.length === 1
+            ? `Check price: ${warnings[0]}.`
+            : `Check price on ${warnings.length} row(s) — ${warnings[0]}.`,
+        );
       setImportMsg(parts.join(' ') || 'No rows found in the sheet.');
     } catch (e) {
       setImportMsg(e instanceof Error ? e.message : 'Could not import file. Try again.');
