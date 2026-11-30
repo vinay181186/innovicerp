@@ -26,6 +26,20 @@ export function todayIst(): string {
   }).format(new Date());
 }
 
+/** The IST calendar day (`YYYY-MM-DD`) of a stored timestamp — the day a
+ *  `created_at` falls on in India, for comparing with a plain date column
+ *  (`daysBetweenLocal`). '' when the timestamp cannot be read. */
+export function istDateOf(ts: string | null | undefined): string {
+  const t = ts ? Date.parse(ts) : NaN;
+  if (!Number.isFinite(t)) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(t));
+}
+
 /** A `YYYY-MM-DD` calendar date split into its three numbers, or null when the
  *  string is not one. Blank, half-typed and malformed dates all return null so
  *  callers can treat "no usable date" as one case. */

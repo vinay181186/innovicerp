@@ -40,6 +40,7 @@ import { PendingFact } from '@/modules/document-edits/components/pending-fact';
 import { Cluster, ClusterGrid } from '@/ui/forms';
 import { DetailHeader, PageState } from '@/ui/layout';
 import { useMachine, useMachineGroupLookup, useSoftDeleteMachine } from '../api';
+import { MachineProductionHistory } from '../components/machine-production-history';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 
 export const machineDetailRoute = createRoute({
@@ -207,6 +208,8 @@ function MachineDetailPage(): React.JSX.Element {
       >
         <MachineFacts machine={machine} pendingChanges={pendingChanges} />
       </DetailHeader>
+
+      <MachineProductionHistory machineId={machine.id} />
 
       {confirmDelete ? (
         <ConfirmDialog

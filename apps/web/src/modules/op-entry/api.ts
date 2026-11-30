@@ -103,10 +103,11 @@ export function useOpMachineOutput(
   const params = new URLSearchParams();
   if (query.jcOpId) params.set('jcOpId', query.jcOpId);
   if (query.jobCardId) params.set('jobCardId', query.jobCardId);
+  if (query.machineId) params.set('machineId', query.machineId);
   return useQuery<OpMachineOutput[]>({
     queryKey: opEntryKeys.machineOutput(query),
     queryFn: () => apiFetch<OpMachineOutput[]>(`/op-entry/machine-output?${params.toString()}`),
-    enabled: Boolean(query.jcOpId || query.jobCardId),
+    enabled: Boolean(query.jcOpId || query.jobCardId || query.machineId),
     ...options,
   });
 }

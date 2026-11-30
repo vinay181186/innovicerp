@@ -32,6 +32,10 @@ export const TABLE_KEYS = {
   opLogList: 'op-log-list',
   tpiCompleted: 'tpi-completed',
   jcOpsBoard: 'jc-ops-board',
+  /** JC Operations › Actual Machine pop-up: one op's entries (owner 2026-11-30). */
+  jcOpEntries: 'jc-op-entries',
+  /** Machine master › Production history tab (owner 2026-11-30). */
+  machineProductionHistory: 'machine-production-history',
   ospAtVendorRegister: 'osp-at-vendor-register',
   qcHistoryPending: 'qc-history-pending',
   qcHistoryEntries: 'qc-history-entries',

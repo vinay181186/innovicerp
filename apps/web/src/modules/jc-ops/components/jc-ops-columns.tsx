@@ -98,7 +98,11 @@ function OutsourceRef({ o, st }: { o: JcOpsBoardRow; st: string }): React.JSX.El
   return null;
 }
 
-export function jcOpsColumns(firstRowNo: number): DataTableColumn<JcOpsBoardRow>[] {
+export function jcOpsColumns(
+  firstRowNo: number,
+  /** Opens the op's entries pop-up from the Actual Machine cell. */
+  onOpenEntries?: (o: JcOpsBoardRow) => void,
+): DataTableColumn<JcOpsBoardRow>[] {
   return [
     // ADR-261 — JC No. inside the lead block (after Item Name), all locked; Op and
     // every other fact follow Item Name. `sortFilterField` = JC_OPS_SF_COLUMNS (paged board).
@@ -174,16 +178,39 @@ export function jcOpsColumns(firstRowNo: number): DataTableColumn<JcOpsBoardRow>
       kind: 'code',
       header: 'Actual Machine',
       className: 'mono fw-700',
+      // Owner 2026-11-30: each machine that made pieces on its own line as
+      // "VTL-02: 39 pcs" (formatMachineQty), and a click opens the entries.
+      // Nothing made yet → the resolved label as before.
       render: (o) => {
         if (isOutsource(o)) return dash;
         const a = resolveActualMachine({ planned: o.machineCode, machines: o.machines });
+        if (!o.machines.length || !onOpenEntries) {
+          return (
+            <span
+              style={{ color: a.differs ? 'var(--amber)' : undefined }}
+              title={a.split.length ? machineSplitTitle(a.split) : undefined}
+            >
+              {a.label}
+            </span>
+          );
+        }
         return (
-          <span
+          <button
+            type="button"
+            className="jc-ops-machine-btn"
             style={{ color: a.differs ? 'var(--amber)' : undefined }}
-            title={a.split.length ? machineSplitTitle(a.split) : undefined}
+            title={`${a.split.length ? `${machineSplitTitle(a.split)}. ` : ''}Click to see every entry.`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenEntries(o);
+            }}
           >
-            {a.label}
-          </span>
+            {o.machines.map((m, i) => (
+              <span key={`${i}:${m.machineCode}`} style={{ display: 'block' }}>
+                {formatMachineQty(m.machineCode, m.qty)}
+              </span>
+            ))}
+          </button>
         );
       },
     },

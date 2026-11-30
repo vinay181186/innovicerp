@@ -583,6 +583,9 @@ export async function selectOpLogById(
   return row ? toOpLog(row) : null;
 }
 
+/** Rows on Machine › Production history (newest first). */
+const MACHINE_HISTORY_LIMIT = 500;
+
 // Machine-wise output (0095). THE answer to "qty wise machine used": one row
 // per (operation × machine), read straight off v_op_machine_output so the JC
 // screen and the Machine Output report can never disagree. The view already
@@ -593,28 +596,54 @@ export async function listOpMachineOutput(
   user: AuthContext,
 ): Promise<OpMachineOutput[]> {
   const companyId = requireCompany(user);
-  if (!input.jcOpId && !input.jobCardId) {
-    throw new ValidationError('Please select a JC No. or an Operation.');
+  if (!input.jcOpId && !input.jobCardId && !input.machineId) {
+    throw new ValidationError('Please select a JC No., an Operation or a Machine.');
   }
+  // Per machine (Machine › Production history): name the Job Card, item and
+  // operation of each row, newest work first, live Job Cards only (§26.1).
+  const byMachine = Boolean(input.machineId);
   return withUserContext(user, async (tx) => {
     const result = await tx.execute(sql`
       SELECT
-        jc_op_id             AS "jcOpId",
-        job_card_id          AS "jobCardId",
-        op_seq               AS "opSeq",
-        machine_id           AS "machineId",
-        machine_code         AS "machineCode",
-        machine_name         AS "machineName",
-        completed_qty        AS "completedQty",
-        reject_qty           AS "rejectQty",
-        entry_count          AS "entryCount",
-        first_log_date::text AS "firstLogDate",
-        last_log_date::text  AS "lastLogDate"
-      FROM public.v_op_machine_output
-      WHERE company_id = ${companyId}::uuid
-        ${input.jcOpId ? sql`AND jc_op_id = ${input.jcOpId}::uuid` : sql``}
-        ${input.jobCardId ? sql`AND job_card_id = ${input.jobCardId}::uuid` : sql``}
-      ORDER BY op_seq ASC, machine_code ASC
+        v.jc_op_id             AS "jcOpId",
+        v.job_card_id          AS "jobCardId",
+        v.op_seq               AS "opSeq",
+        v.machine_id           AS "machineId",
+        v.machine_code         AS "machineCode",
+        v.machine_name         AS "machineName",
+        v.completed_qty        AS "completedQty",
+        v.reject_qty           AS "rejectQty",
+        v.entry_count          AS "entryCount",
+        v.first_log_date::text AS "firstLogDate",
+        v.last_log_date::text  AS "lastLogDate"
+        ${
+          byMachine
+            ? sql`,
+        j.code        AS "jcCode",
+        i.code        AS "jcItemCode",
+        i.name        AS "jcItemName",
+        j.order_qty   AS "jcOrderQty",
+        o.operation   AS "operation"`
+            : sql``
+        }
+      FROM public.v_op_machine_output v
+      ${
+        byMachine
+          ? sql`JOIN public.job_cards j
+              ON j.id = v.job_card_id AND j.deleted_at IS NULL AND j.cancelled_at IS NULL
+            JOIN public.jc_ops o ON o.id = v.jc_op_id
+            LEFT JOIN public.items i ON i.id = j.item_id`
+          : sql``
+      }
+      WHERE v.company_id = ${companyId}::uuid
+        ${input.jcOpId ? sql`AND v.jc_op_id = ${input.jcOpId}::uuid` : sql``}
+        ${input.jobCardId ? sql`AND v.job_card_id = ${input.jobCardId}::uuid` : sql``}
+        ${input.machineId ? sql`AND v.machine_id = ${input.machineId}::uuid` : sql``}
+      ${
+        byMachine
+          ? sql`ORDER BY v.last_log_date DESC, j.code DESC, v.op_seq ASC LIMIT ${MACHINE_HISTORY_LIMIT}`
+          : sql`ORDER BY v.op_seq ASC, v.machine_code ASC`
+      }
     `);
     return (result as unknown as Array<Record<string, unknown>>).map((r) => ({
       ...r,
@@ -622,6 +651,7 @@ export async function listOpMachineOutput(
       completedQty: Number(r['completedQty'] ?? 0),
       rejectQty: Number(r['rejectQty'] ?? 0),
       entryCount: Number(r['entryCount'] ?? 0),
+      ...(byMachine ? { jcOrderQty: Number(r['jcOrderQty'] ?? 0) } : {}),
     })) as unknown as OpMachineOutput[];
   });
 }
