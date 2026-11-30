@@ -1,4 +1,4 @@
-// ADR-264 — the home's left menu: My to-do · Day Log · Approvals, then
+// ADR-264 — the home's left menu: My widgets (ADR-327) · My to-do · Day Log · Approvals, then
 // "Departments" and one item per department the server sent (badge = the
 // department's total). Stacks above the content on a phone (home.css).
 
@@ -27,6 +27,7 @@ const NAV_ITEMS = SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items));
 /** The icon the top menu already shows for the same place (nav-sections.ts —
  *  one list, so the home menu and the header never disagree). */
 function viewIcon(view: HomeView): string | undefined {
+  if (view === 'widgets') return '🧩'; // ADR-327 My widgets
   if (isDeptView(view)) return SECTIONS.find((s) => s.key === view)?.icon;
   if (view === 'todo') return SECTIONS.find((s) => s.key === 'tasks')?.icon;
   if (view === 'daylog')

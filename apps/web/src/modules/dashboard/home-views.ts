@@ -1,9 +1,10 @@
-// ADR-264 — the home's `?view=` values: the three personal views, the bell's
+// ADR-264 / ADR-327 — the home's `?view=` values: My widgets, the personal views, the bell's
 // All notifications page, and one view per department that carries checks.
 
 import { DASH_CHECK_DEPTS, type DashCheckDept } from '@innovic/shared';
 
 export const HOME_VIEWS = [
+  'widgets', // ADR-327: My widgets — first, and the default Home view
   'todo',
   'daylog',
   'approvals',

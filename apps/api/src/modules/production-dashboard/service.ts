@@ -14,6 +14,7 @@ import type {
 } from '@innovic/shared';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { AuthorizationError } from '../../lib/errors';
+import { readJcStatusCounts } from '../../lib/jc-status-counts';
 import { jcOpenSql } from '../../lib/jc-open-sql';
 import { readBelowReorder } from '../store-inventory/reorder-rule';
 
@@ -54,21 +55,14 @@ export async function getProductionDashboard(
     `);
     const oc = (opCountRows as unknown as Array<Record<string, unknown>>)[0] ?? {};
 
-    // ── JC-level counters (jcStatus in legacy) ─────────────────────────────
-    const jcCountRows = await tx.execute(sql`
-      SELECT
-        COUNT(*) FILTER (WHERE computed_status = 'open')::int   AS "openJc",
-        COUNT(*)::int                                            AS "totalJc",
-        COUNT(*) FILTER (WHERE computed_status = 'no_ops')::int AS "noOpsJc"
-      FROM public.v_jc_status
-      WHERE company_id = ${companyId}::uuid
-    `);
-    const jcc = (jcCountRows as unknown as Array<Record<string, unknown>>)[0] ?? {};
+    // ── JC-level counters (jcStatus in legacy) — one reader with the Home
+    // Job Cards widget (lib/jc-status-counts.ts, §26.3).
+    const jcc = await readJcStatusCounts(tx, companyId);
 
     const counters: ProductionDashboardCounters = {
-      openJc: Number(jcc['openJc'] ?? 0),
-      totalJc: Number(jcc['totalJc'] ?? 0),
-      noOpsJc: Number(jcc['noOpsJc'] ?? 0),
+      openJc: jcc.open,
+      totalJc: jcc.total,
+      noOpsJc: jcc.noOps,
       runningOps: Number(oc['runningOps'] ?? 0),
       pendingQty: Number(oc['pendingQty'] ?? 0),
       readyOps: Number(oc['readyOps'] ?? 0),
