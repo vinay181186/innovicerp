@@ -21,6 +21,7 @@ import { DeptView } from './dept-view';
 import { deptLabel, HomeMenu, type MenuItem } from './home-menu';
 import { NotificationsView } from './notifications-view';
 import { TodoView } from './todo-view';
+import { WidgetsView } from './widgets-view';
 
 function LoadState({ error }: { error: boolean }): React.JSX.Element {
   return error ? (
@@ -53,16 +54,18 @@ export function HomePage({
   const block = isDeptView(view) ? blocks.find((b) => b.dept === view) : undefined;
 
   // A view this person does not have (hidden Day Log, a department the server
-  // did not send) falls back to My to-do — replace, so Back skips it.
+  // did not send) falls back to My widgets (ADR-327, always there) — replace,
+  // so Back skips it.
   const hiddenDayLog = view === 'daylog' && accessKnown && !canDayLog;
   const hiddenDept = isDeptView(view) && checks.data !== undefined && !block;
   const hiddenSoJwso = view === 'so-jwso-status' && accessKnown && !canSoJwso;
   useEffect(() => {
-    if (hiddenDayLog || hiddenDept || hiddenSoJwso) onView('todo', true);
+    if (hiddenDayLog || hiddenDept || hiddenSoJwso) onView('widgets', true);
   }, [hiddenDayLog, hiddenDept, hiddenSoJwso, onView]);
 
   const showApprovals = waiting.data?.canApprove === true;
   const top: MenuItem[] = [
+    { view: 'widgets', label: 'My widgets' }, // ADR-327: first, the default view
     {
       view: 'todo',
       label: 'My to-do',
@@ -82,7 +85,9 @@ export function HomePage({
   ];
 
   let content: React.ReactNode;
-  if (view === 'daylog') {
+  if (view === 'widgets') {
+    content = <WidgetsView onView={(v) => onView(v)} />;
+  } else if (view === 'daylog') {
     content = canDayLog ? <DayLogView /> : <LoadState error={false} />;
   } else if (view === 'so-jwso-status') {
     content = canSoJwso ? <SoJwsoDaysHome /> : <LoadState error={false} />;

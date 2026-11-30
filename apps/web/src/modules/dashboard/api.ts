@@ -3,12 +3,16 @@ import type {
   DashCheckPageQuery,
   DashCheckPageResponse,
   DashChecksResponse,
+  DashboardConfig,
+  DashboardConfigScreen,
   HomeResponse,
   HomeScope,
+  ListWidgetsResponse,
   MarkAllNotificationsReadInput,
   MarkNotificationsReadInput,
   NotificationFilter,
   NotificationsResponse,
+  SaveDashboardConfigInput,
 } from '@innovic/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
@@ -126,5 +130,40 @@ export function useMarkAllNotificationsRead() {
     mutationFn: (input) =>
       apiFetch('/dashboard/notifications/read-all', { method: 'POST', json: input }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: notificationKeys.all }),
+  });
+}
+
+/** ADR-327 — My widgets: the cards the person picked, in their saved order,
+ *  already filtered by access on the server. my_alerts / quick_links come back
+ *  as shells; the web composes them. Under the dashboard root, so live updates
+ *  refresh it with the home. */
+export function useWidgets() {
+  return useQuery<ListWidgetsResponse>({
+    queryKey: dashboardKeys.widgets(),
+    queryFn: () => apiFetch<ListWidgetsResponse>('/dashboard/widgets'),
+    refetchInterval: LIVE_FALLBACK_POLL_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** ADR-327 — the saved layout plus the registry with hasAccess / lockLabel,
+ *  for the Customize pop-up and the Quick Access card. */
+export function useDashConfig() {
+  return useQuery<DashboardConfigScreen>({
+    queryKey: dashboardKeys.config(),
+    queryFn: () => apiFetch<DashboardConfigScreen>('/dashboard/config'),
+  });
+}
+
+/** ADR-327 — save the person's widgets + Quick Access links. */
+export function useSaveDashConfig() {
+  const qc = useQueryClient();
+  return useMutation<DashboardConfig, Error, SaveDashboardConfigInput>({
+    mutationFn: (input) =>
+      apiFetch<DashboardConfig>('/dashboard/config', { method: 'PUT', json: input }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: dashboardKeys.widgets() });
+      void qc.invalidateQueries({ queryKey: dashboardKeys.config() });
+    },
   });
 }

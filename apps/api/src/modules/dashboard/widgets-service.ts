@@ -7,10 +7,11 @@ import { DASHBOARD_WIDGETS } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { AuthorizationError } from '../../lib/errors';
-import { jcOpenCond } from '../../lib/jc-open-sql';
-import { canSeeWidget, type DashAccess, hasDept, loadAccess } from './access';
+import { readJcStatusCounts } from '../../lib/jc-status-counts';
+import { canSeeWidget, type DashAccess, loadAccess } from './access';
 import { getConfig } from './config-service';
 import { getMachineLoading } from '../machine-loading/service';
+import { readBelowReorder } from '../store-inventory/reorder-rule';
 import { istToday } from './personal/util';
 
 const requireCompany = (user: AuthContext): string => {
@@ -74,23 +75,14 @@ async function computeWidget(
       break;
     }
     case 'jc_status': {
-      const r = (
-        await q(
-          tx,
-          `SELECT
-          COUNT(*) FILTER (WHERE open_ops > 0 AND is_open)::int AS open_jcs,
-          COUNT(*) FILTER (WHERE open_ops = 0)::int AS done_jcs,
-          COUNT(*)::int AS total FROM (
-            SELECT jc.id, ${jcOpenCond('jc')} AS is_open,
-              COUNT(*) FILTER (WHERE vs.computed_status <> 'complete')::int AS open_ops
-            FROM job_cards jc JOIN v_jc_op_status vs ON vs.job_card_id=jc.id
-            WHERE jc.company_id='${cid}'::uuid AND jc.deleted_at IS NULL GROUP BY jc.id) y`,
-        )
-      )[0];
+      // Level: one row per Job Card — the SAME reader as the Production
+      // Dashboard counters (lib/jc-status-counts.ts, §26.3).
+      const c = await readJcStatusCounts(tx, cid);
       w.stats = [
-        { label: 'Open', value: num(r?.['open_jcs']), tone: 'amber' },
-        { label: 'Completed', value: num(r?.['done_jcs']), tone: 'green' },
-        { label: 'Total', value: num(r?.['total']), tone: null },
+        { label: 'Open', value: c.open, tone: 'amber' },
+        { label: 'Completed', value: c.complete, tone: 'green' },
+        { label: 'Total', value: c.total, tone: null },
+        { label: 'No Ops', value: c.noOps, tone: c.noOps > 0 ? 'red' : null },
       ];
       break;
     }
@@ -128,7 +120,9 @@ async function computeWidget(
         (
           await q(
             tx,
-            `SELECT COUNT(DISTINCT g.id)::int AS c FROM goods_receipt_notes g JOIN goods_receipt_note_lines gl ON gl.goods_receipt_note_id=g.id AND gl.qc_status='pending' AND gl.deleted_at IS NULL WHERE g.company_id='${cid}'::uuid AND g.deleted_at IS NULL`,
+            // GRN headers with a live line still QC 'pending'; deleted and
+            // cancelled GRN headers out — same rule as the GRN QC Pending widget.
+            `SELECT COUNT(DISTINCT g.id)::int AS c FROM goods_receipt_notes g JOIN goods_receipt_note_lines gl ON gl.goods_receipt_note_id=g.id AND gl.qc_status='pending' AND gl.deleted_at IS NULL WHERE g.company_id='${cid}'::uuid AND g.deleted_at IS NULL AND g.cancelled_at IS NULL`,
           )
         )[0]?.['c'],
       );
@@ -139,17 +133,26 @@ async function computeWidget(
       break;
     }
     case 'stock_alerts': {
+      // Level: one row per item master; deleted items out. Below reorder =
+      // readBelowReorder, THE rule (store-inventory/reorder-rule.ts —
+      // reorderable type, Reorder Level > 0, Available + On PO < Reorder
+      // Level), the same call the Production Dashboard makes. Zero stock = on
+      // hand = 0 (not <= 0), the same SQL as production-dashboard zeroStockCount.
+      const below = (await readBelowReorder(tx, cid)).length;
       const zero = num(
         (
           await q(
             tx,
-            `SELECT COUNT(*)::int AS c FROM items i
+            `SELECT COUNT(*) FILTER (WHERE COALESCE(vs.on_hand_qty,0) = 0)::int AS c FROM items i
           LEFT JOIN v_item_stock vs ON vs.item_id=i.id AND vs.company_id=i.company_id
-          WHERE i.company_id='${cid}'::uuid AND i.deleted_at IS NULL AND COALESCE(vs.on_hand_qty,0) <= 0`,
+          WHERE i.company_id='${cid}'::uuid AND i.deleted_at IS NULL`,
           )
         )[0]?.['c'],
       );
-      w.stats = [{ label: 'Items at zero stock', value: zero, tone: zero > 0 ? 'red' : 'green' }];
+      w.stats = [
+        { label: 'Below Reorder', value: below, tone: below > 0 ? 'amber' : 'green' },
+        { label: 'Zero stock', value: zero, tone: zero > 0 ? 'red' : 'green' },
+      ];
       break;
     }
     case 'pr_pending': {
@@ -171,10 +174,15 @@ async function computeWidget(
       break;
     }
     case 'po_status': {
+      // Level: one row per PO header; deleted POs out. Open = status IN
+      // ('open','partial','qc_pending') — the sc-dashboard / production-
+      // dashboard openPos predicate. Total = every live PO except cancelled
+      // (drafts and closed included).
       const r = (
         await q(
           tx,
-          `SELECT COUNT(*) FILTER (WHERE status='open')::int AS open, COUNT(*)::int AS total
+          `SELECT COUNT(*) FILTER (WHERE status IN ('open','partial','qc_pending'))::int AS open,
+          COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS total
           FROM purchase_orders WHERE company_id='${cid}'::uuid AND deleted_at IS NULL`,
         )
       )[0];
@@ -185,18 +193,26 @@ async function computeWidget(
       break;
     }
     case 'cost_summary': {
-      // Service POs buy work, not goods, so they get their own bucket. Before
-      // this the split was two-way (job_work = Outsource, everything else =
-      // Material) and every service charge was counted as material spend.
+      // Level: PO line value (qty x rate, basic), summed. Left out: deleted and
+      // cancelled PO headers, deleted lines. ADR-320 (0262 approved_qty): a
+      // draft counts only what was approved before (approved_qty x rate; a
+      // never-approved draft, or a line added since, counts 0); every other
+      // live PO counts qty x rate. Buckets by po_type: Material = not job_work /
+      // outsource / service; Outsource = job_work + outsource; Service = service.
       const r = (
         await q(
           tx,
           `SELECT
-          COALESCE(SUM(pol.qty*pol.rate) FILTER (WHERE po.po_type NOT IN ('job_work','service')),0) AS mat,
-          COALESCE(SUM(pol.qty*pol.rate) FILTER (WHERE po.po_type = 'job_work'),0) AS osp,
-          COALESCE(SUM(pol.qty*pol.rate) FILTER (WHERE po.po_type = 'service'),0) AS svc
-          FROM purchase_order_lines pol JOIN purchase_orders po ON po.id=pol.purchase_order_id AND po.deleted_at IS NULL AND po.status <> 'cancelled'
-          WHERE pol.company_id='${cid}'::uuid AND pol.deleted_at IS NULL`,
+          COALESCE(SUM(v.val) FILTER (WHERE v.po_type NOT IN ('job_work','outsource','service')),0) AS mat,
+          COALESCE(SUM(v.val) FILTER (WHERE v.po_type IN ('job_work','outsource')),0) AS osp,
+          COALESCE(SUM(v.val) FILTER (WHERE v.po_type = 'service'),0) AS svc
+          FROM (
+            SELECT po.po_type::text AS po_type,
+              (CASE WHEN po.status = 'draft' THEN COALESCE(pol.approved_qty,0) ELSE pol.qty END) * pol.rate AS val
+            FROM purchase_order_lines pol
+            JOIN purchase_orders po ON po.id=pol.purchase_order_id AND po.company_id=pol.company_id
+              AND po.deleted_at IS NULL AND po.status <> 'cancelled'
+            WHERE pol.company_id='${cid}'::uuid AND pol.deleted_at IS NULL) v`,
         )
       )[0];
       const mat = Math.round(num(r?.['mat'])),
@@ -217,10 +233,12 @@ async function computeWidget(
           `SELECT
           COUNT(*) FILTER (WHERE status='todo')::int AS todo,
           COUNT(*) FILTER (WHERE status='in_progress')::int AS inprog,
-          COUNT(*) FILTER (WHERE status<>'completed' AND due_date IS NOT NULL AND due_date < '${today}')::int AS overdue
+          COUNT(*) FILTER (WHERE status NOT IN ('completed','cancelled') AND due_date IS NOT NULL AND due_date < '${today}')::int AS overdue
           FROM tasks WHERE company_id='${cid}'::uuid AND assigned_to='${userId}'::uuid AND deleted_at IS NULL`,
         )
       )[0];
+      // Level: the caller's own tasks (assigned_to = me), deleted out. Overdue
+      // leaves out completed and cancelled tasks.
       w.stats = [
         // Same colours as the Task Board strip and badge (tasks/lib/format.ts
         // TASK_STATUS_TONE): To Do grey, In Progress amber.
@@ -269,17 +287,31 @@ async function computeWidget(
       break;
     }
     case 'grn_pending': {
+      // Level: one row per GRN header with live lines still QC 'pending'.
+      // Left out: deleted and cancelled GRN headers, deleted lines. mid = the
+      // pending lines' item code from the items master (item_code_text only as
+      // fallback, §26.6): first code, plus " +n" for more; right = pending
+      // received qty.
       const rows = await q(
         tx,
-        `SELECT DISTINCT g.code, COALESCE(SUM(gl.received_qty),0)::numeric AS qty FROM goods_receipt_notes g
+        `SELECT g.code,
+          (array_agg(COALESCE(i.code, gl.item_code_text) ORDER BY gl.line_no, gl.id))[1] AS first_code,
+          COUNT(DISTINCT COALESCE(i.code, gl.item_code_text))::int AS codes,
+          COALESCE(SUM(gl.received_qty),0)::numeric AS qty
+          FROM goods_receipt_notes g
           JOIN goods_receipt_note_lines gl ON gl.goods_receipt_note_id=g.id AND gl.qc_status='pending' AND gl.deleted_at IS NULL
-          WHERE g.company_id='${cid}'::uuid AND g.deleted_at IS NULL GROUP BY g.id, g.code LIMIT 5`,
+          LEFT JOIN items i ON i.id=gl.item_id
+          WHERE g.company_id='${cid}'::uuid AND g.deleted_at IS NULL AND g.cancelled_at IS NULL
+          GROUP BY g.id, g.code ORDER BY g.created_at DESC LIMIT 5`,
       );
-      w.rows = rows.map((r) => ({
-        left: String(r['code'] ?? ''),
-        mid: '',
-        right: String(num(r['qty'])),
-      }));
+      w.rows = rows.map((r) => {
+        const extra = num(r['codes']) - 1;
+        return {
+          left: String(r['code'] ?? ''),
+          mid: `${String(r['first_code'] ?? '')}${extra > 0 ? ` +${extra}` : ''}`,
+          right: String(num(r['qty'])),
+        };
+      });
       w.emptyText = '✅ Nothing pending';
       break;
     }
@@ -321,9 +353,10 @@ export async function getWidgets(user: AuthContext): Promise<ListWidgetsResponse
 
   // Ordered, selected, access-permitted widget keys. null config = all in
   // registry order. my_alerts + quick_links are returned as shells (web
-  // composes them) so the chosen order is preserved.
-  const order =
-    cfg.widgets && cfg.widgets.length ? cfg.widgets : DASHBOARD_WIDGETS.map((w) => w.key);
+  // composes them) so the chosen order is preserved. ADR-327: a saved EMPTY
+  // list means the person switched every widget off (old file: "No widgets
+  // selected") — only a never-saved layout (null) means "all".
+  const order = cfg.widgets ?? DASHBOARD_WIDGETS.map((w) => w.key);
   const dataKeys = new Set([
     'open_sos',
     'jc_status',
@@ -340,14 +373,19 @@ export async function getWidgets(user: AuthContext): Promise<ListWidgetsResponse
     'daily_quick',
   ]);
 
-  // Machine-loading widget reuses the existing per-machine utilization service.
+  // Machine-loading widget reuses the existing per-machine utilization service,
+  // only when the person may have the widget (same rule as the loop below).
+  // Tones follow machine-loading/service.ts loadStatus (>1 Overloaded red,
+  // >0.7 High Load amber, else green) — read from it, not re-cut here.
   let mlBars: WidgetData['bars'] = [];
-  if (hasDept(a, 'production')) {
+  const mlDef = DASHBOARD_WIDGETS.find((w) => w.key === 'machine_loading');
+  if (mlDef && canSeeWidget(a, mlDef) && order.includes('machine_loading')) {
     const ml = await getMachineLoading(user);
     mlBars = ml.machines.slice(0, 6).map((m) => ({
       label: m.machineCode,
       pct: Math.min(100, Math.round((m.loadPct ?? 0) * 100)),
-      tone: (m.loadPct ?? 0) > 0.8 ? 'red' : (m.loadPct ?? 0) > 0.5 ? 'amber' : 'green',
+      tone:
+        m.loadStatus === 'Overloaded' ? 'red' : m.loadStatus === 'High Load' ? 'amber' : 'green',
     }));
   }
 

@@ -68,12 +68,12 @@ export const DASHBOARD_WIDGETS: readonly DashboardWidgetDef[] = [
     icon: '🔬',
     color: '#EF4444',
     dept: 'qc',
-    navPage: '/qc-command',
+    navPage: '/qc-call-register',
   },
   {
     key: 'stock_alerts',
     label: 'Stock Alerts',
-    desc: 'Low stock items',
+    desc: 'Items below reorder level, and items at zero stock',
     icon: '📦',
     color: '#F59E0B',
     dept: 'store',
@@ -100,11 +100,13 @@ export const DASHBOARD_WIDGETS: readonly DashboardWidgetDef[] = [
   {
     key: 'cost_summary',
     label: 'Cost Summary',
-    desc: 'Total costs across SOs',
+    // ADR-327 D2: PO spend — Purchase department, opens Purchase Orders, and
+    // the Purchase price right (was Finance dept + Purchase price: mismatched).
+    desc: 'PO spend: material, outsource, service',
     icon: '💰',
-    color: '#0D9488',
-    dept: 'finance',
-    navPage: '/so-costing',
+    color: '#2563EB',
+    dept: 'purchase',
+    navPage: '/purchase-orders',
     priceForm: 'po_create',
   },
   {
@@ -136,12 +138,12 @@ export const DASHBOARD_WIDGETS: readonly DashboardWidgetDef[] = [
   },
   {
     key: 'daily_quick',
-    label: 'Daily Task Report',
-    desc: 'Quick link to Daily Task Reports',
+    label: 'Day Log',
+    desc: 'Has my time been logged today',
     icon: '📝',
     color: '#7C3AED',
     dept: 'tasks',
-    navPage: '/daily-task-reports',
+    navPage: '/task-board?view=daylog',
   },
   {
     key: 'my_alerts',
@@ -266,8 +268,8 @@ export const DASHBOARD_QUICK_LINKS: readonly DashboardQuickLinkDef[] = [
   { page: '/so-costing', label: 'SO Costing', icon: '💰', color: '#0D9488', dept: 'finance' },
   { page: '/task-board', label: 'Task Board', icon: '📋', color: '#7C3AED', dept: 'tasks' },
   {
-    page: '/daily-task-reports',
-    label: 'Daily Task Reports',
+    page: '/task-board?view=daylog',
+    label: 'Day Log',
     icon: '📝',
     color: '#7C3AED',
     dept: 'tasks',

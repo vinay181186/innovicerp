@@ -309,6 +309,11 @@ export const registryWidgetSchema = z.object({
   dept: z.string().nullable(),
   navPage: z.string(),
   hasAccess: z.boolean(),
+  /** ADR-327: why the person cannot have it — the first of the three checks
+   *  (department → page opens → price right) that fails; null when hasAccess. */
+  lockReason: z.enum(['dept', 'page', 'price']).nullable(),
+  /** Plain words for the Customize list, e.g. "Needs Store access". */
+  lockLabel: z.string().nullable(),
 });
 export const registryQuickLinkSchema = z.object({
   page: z.string(),

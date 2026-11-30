@@ -1,0 +1,343 @@
+/* ADR-327 — My widgets (Home view) and the Customize widgets pop-up.
+   The old file's card on ERP tokens: a 3px department-colour top edge, icon +
+   title, the department word on the right, big mono figures. */
+
+.wg-grid {
+  padding: var(--sp-3) var(--sp-4);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+.wg {
+  position: relative;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--wc);
+  border-radius: var(--radius2);
+  padding: 14px var(--sp-4);
+  min-width: 0;
+  transition: box-shadow 0.15s;
+}
+.wg-click {
+  cursor: pointer;
+}
+.wg-click:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wc) 30%, transparent);
+}
+.wg-click:focus-visible,
+.wg-row-btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.wg-full {
+  grid-column: 1 / -1;
+}
+.wg-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wc);
+  margin-bottom: 10px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.wg-title .wg-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-title .wg-dept {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+.wg-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) 18px;
+}
+.wg-v {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.wg-line {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+.wg-l {
+  font-size: 11px;
+  color: var(--text3);
+}
+/* Readable text tones (the darker "2" tokens on a white card). */
+.wg .wg-t-red {
+  color: var(--red2);
+}
+.wg .wg-t-amber {
+  color: var(--amber2);
+}
+.wg .wg-t-green {
+  color: var(--green2);
+}
+.wg .wg-t-blue {
+  color: var(--blue);
+}
+.wg .wg-t-cyan {
+  color: var(--cyan2);
+}
+.wg .wg-t-purple {
+  color: var(--purple2);
+}
+.wg .wg-t-grey {
+  color: var(--text2);
+}
+.wg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  border-bottom: 1px solid var(--bg5);
+  font-size: 12px;
+  color: var(--text);
+}
+.wg-row:last-child {
+  border-bottom: 0;
+}
+.wg-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-row .wg-c {
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.wg-row .wg-r {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+/* A My Alerts row is a real button that opens the department on Home. */
+.wg-row-btn {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--bg5);
+  text-align: left;
+  cursor: pointer;
+}
+.wg-row-btn:hover {
+  background: var(--bg3);
+}
+.wg-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+.wg-bar .wg-bl {
+  width: 120px;
+  flex: none;
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-bar .wg-bt {
+  flex: 1;
+  height: 8px;
+  background: var(--bg5);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.wg-bar .wg-bf {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--text3);
+}
+.wg-bf.wg-f-red {
+  background: var(--red);
+}
+.wg-bf.wg-f-amber {
+  background: var(--amber);
+}
+.wg-bf.wg-f-green {
+  background: var(--green);
+}
+.wg-bf.wg-f-blue {
+  background: var(--blue);
+}
+.wg-bf.wg-f-cyan {
+  background: var(--cyan);
+}
+.wg-bf.wg-f-purple {
+  background: var(--purple);
+}
+.wg-bar .wg-bp {
+  width: 36px;
+  text-align: right;
+  font-family: var(--mono);
+}
+.wg-empty {
+  font-size: 12px;
+  color: var(--text3);
+}
+.wg-grid > .wg-none {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: var(--sp-6) var(--sp-4);
+}
+.wg-btn {
+  margin-top: 10px;
+}
+.wg-ql {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wg-ql a {
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius);
+  padding: var(--sp-1) 10px;
+  text-decoration: none;
+  color: var(--qc);
+  background: color-mix(in srgb, var(--qc) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--qc) 30%, transparent);
+}
+.wg-ql a:hover {
+  background: color-mix(in srgb, var(--qc) 14%, transparent);
+}
+.wg-ql a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* ── Customize widgets pop-up ──
+   The shared Modal's card scrolls as a whole; here the header and footer stay
+   put and only the body scrolls, and the card fits the window (the overlay
+   pads 2vh top and bottom). */
+.modal:has(> .modal-body.wg-cz-body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 96vh;
+  max-height: 96dvh;
+}
+.modal:has(> .modal-body.wg-cz-body) > .modal-hdr,
+.modal:has(> .modal-body.wg-cz-body) > .modal-footer {
+  flex: 0 0 auto;
+}
+.modal:has(> .modal-body.wg-cz-body) > .modal-footer {
+  flex-wrap: wrap;
+}
+.modal-body.wg-cz-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+}
+.wg-cz-h {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text3);
+  margin-bottom: 6px;
+}
+.wg-cz-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--bg5);
+  font-size: 13px;
+}
+.wg-cz-row label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  cursor: pointer;
+}
+.wg-cz-row.wg-off {
+  color: var(--text3);
+}
+.wg-cz-row.wg-off label {
+  cursor: default;
+}
+.wg-cz-row small {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text3);
+  font-size: 11.5px;
+  text-align: right;
+}
+.wg-cz-mv {
+  font: inherit;
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  border-radius: 4px;
+  width: 26px;
+  height: 24px;
+  cursor: pointer;
+  color: var(--text2);
+}
+.wg-cz-mv:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.wg-cz-dept {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text2);
+  margin: var(--sp-2) 0 var(--sp-0);
+}
+.wg-cz-lock {
+  margin-top: var(--sp-3);
+}
+.wg-cz-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text3);
+}
+.wg-cz-reset {
+  margin-right: auto;
+}
+
+@media (max-width: 700px) {
+  .modal-body.wg-cz-body {
+    grid-template-columns: 1fr;
+  }
+  .wg-bar .wg-bl {
+    width: 80px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg {
+    transition: none;
+  }
+}
