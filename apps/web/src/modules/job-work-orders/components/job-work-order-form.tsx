@@ -62,7 +62,6 @@ import { Banner } from '@/ui/feedback';
 import { FormActions, PageHeader, useSaveShortcut } from '@/ui/layout';
 import { useEnsureJwRmItem } from '../api';
 import { parseJwLineFile } from '../lib/import-export';
-import { JwLineDrawingCell } from './jw-line-drawing-cell';
 import { LineUndoDialog } from './line-undo-dialog';
 import {
   CustomerAddressField,
@@ -1520,8 +1519,8 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                           selectedLabel={(o) => o.code ?? o.name}
                         />
                         {/* Drawing No. belongs to THIS order's line (typed as it reads
-                          on the customer's drawing). ADR-323: on the main line,
-                          beside the read-only "View drawing" link — no upload. */}
+                          on the customer's drawing). Owner 2026-11-30: no "View
+                          drawing" link and no drawing notes on the order line. */}
                         <div
                           style={{
                             display: 'flex',
@@ -1537,11 +1536,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                             aria-label={`Drawing No., row ${idx + 1}`}
                             maxLength={64}
                             {...register(`lines.${idx}.drawingNo` as const)}
-                          />
-                          <JwLineDrawingCell
-                            itemId={wl?.itemId}
-                            itemCode={wl?.itemCodeText}
-                            rev={watch(`lines.${idx}.revision` as const)}
                           />
                         </div>
                       </td>
