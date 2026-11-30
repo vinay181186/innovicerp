@@ -9,13 +9,17 @@ import {
   normalizeRevision,
   polError,
   SO_FULFILMENT_STATUS_LABEL,
-  UNIT_VALUE_BASIC_LABEL,
   type SalesOrderLineListItem,
 } from '@innovic/shared';
 import * as XLSX from 'xlsx';
 import { fmtDate, todayIst } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
-import { coerceDate } from '@/lib/xlsx-import';
+import {
+  coerceDate,
+  findPriceHeading,
+  NO_PRICE_COLUMN_MSG,
+  readLinePrice,
+} from '@/lib/xlsx-import';
 import { soLinePendingQty } from '../components/so-list-columns';
 import { SO_STATUS_LABEL, SO_TYPE_LABEL } from './so-status-label';
 import { postExportLog } from '@/lib/excel-export';
@@ -145,14 +149,18 @@ export interface SoLineImportRow {
 
 export async function parseSoLineFile(
   file: File,
-): Promise<{ rows: SoLineImportRow[]; errors: string[] }> {
+): Promise<{ rows: SoLineImportRow[]; errors: string[]; warnings: string[] }> {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { cellDates: true });
   const ws = wb.Sheets[wb.SheetNames[0]!];
-  if (!ws) return { rows: [], errors: ['Workbook has no sheets'] };
+  if (!ws) return { rows: [], errors: ['Workbook has no sheets'], warnings: [] };
   const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
   const errors: string[] = [];
   const rows: SoLineImportRow[] = [];
+  // Price problems never skip a row — the line imports at 0 and is named here.
+  const warnings: string[] = [];
+  const priceHeading = raw[0] ? findPriceHeading(raw[0]) : null;
+  if (raw.length && priceHeading === null) warnings.push(NO_PRICE_COLUMN_MSG);
   raw.forEach((r, i) => {
     const itemCodeText = String(r['Item Code'] ?? '').trim();
     const orderQty = Math.round(Number(r['Order Qty'] ?? r['Qty']));
@@ -185,13 +193,13 @@ export async function parseSoLineFile(
       // form box and the save names the limit, rather than losing text silently.
       remarks: String(r['Remarks'] ?? '').trim() || undefined,
       orderQty,
-      // ADR-302 — 'Unit Value (Basic)' is the template's heading; 'Rate' is
-      // what sheets made before the rename carry, so both are read.
-      rate: Number(r[UNIT_VALUE_BASIC_LABEL] ?? r['Rate']) || 0,
+      // ADR-302 + 2026-11-30 — any of LINE_PRICE_HEADINGS, matched without
+      // regard to case or spaces; '₹ 1,250' reads as 1250; a bad cell says so.
+      rate: readLinePrice(r, priceHeading, i + 2, warnings),
       dueDate: toDate(r['Due Date']),
     });
   });
-  return { rows, errors };
+  return { rows, errors, warnings };
 }
 
 /** A date cell → yyyy-mm-dd, or undefined when the cell is empty / unreadable.
