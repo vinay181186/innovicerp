@@ -62,11 +62,6 @@ import { Banner } from '@/ui/feedback';
 import { FormActions, PageHeader, useSaveShortcut } from '@/ui/layout';
 import { useEnsureJwRmItem } from '../api';
 import { parseJwLineFile } from '../lib/import-export';
-import {
-  RevConfirmProbe,
-  useRevConfirmGate,
-} from '@/modules/item-revisions/components/rev-confirm-gate';
-import { JwLineDrawingCell } from './jw-line-drawing-cell';
 import { LineUndoDialog } from './line-undo-dialog';
 import {
   CustomerAddressField,
@@ -577,7 +572,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
   // schema rejection. Mirrors the SO form.
   const [lineError, setLineError] = useState<string | null>(null);
   // ADR-290 — "Confirmed" ticks for lines on an older Rev than the latest verified.
-  const revConfirm = useRevConfirmGate();
 
   // The Excel Template is built by the API (GET /import-templates/jw-lines.xlsx)
   // so its columns can carry real Excel dropdowns — SheetJS, still used here
@@ -831,16 +825,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
         setLineError(`${lineRef(i)}: ${msg}`);
         return;
       }
-    }
-
-    // ADR-290 / ADR-323: a line naming an older Rev than the latest verified
-    // one needs its "Confirmed" tick (shown under the line's Item Code).
-    const revWait = revConfirm.firstPending(fields.map((f) => f.id));
-    if (revWait) {
-      setLineError(
-        `${lineRef(revWait.index)}: latest verified drawing is ${revWait.latestLabel} — confirm with the customer and tick Confirmed.`,
-      );
-      return;
     }
 
     const h = values.header;
@@ -1535,8 +1519,8 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                           selectedLabel={(o) => o.code ?? o.name}
                         />
                         {/* Drawing No. belongs to THIS order's line (typed as it reads
-                          on the customer's drawing). ADR-323: on the main line,
-                          beside the read-only "View drawing" link — no upload. */}
+                          on the customer's drawing). Owner 2026-11-30: no "View
+                          drawing" link and no drawing notes on the order line. */}
                         <div
                           style={{
                             display: 'flex',
@@ -1552,13 +1536,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                             aria-label={`Drawing No., row ${idx + 1}`}
                             maxLength={64}
                             {...register(`lines.${idx}.drawingNo` as const)}
-                          />
-                          <JwLineDrawingCell
-                            itemId={wl?.itemId}
-                            itemCode={wl?.itemCodeText}
-                            rev={watch(`lines.${idx}.revision` as const)}
-                            drawingNo={watch(`lines.${idx}.drawingNo` as const)}
-                            confirm={revConfirm.confirmFor(field.id)}
                           />
                         </div>
                       </td>
@@ -1615,12 +1592,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                           pattern={REV_INPUT_PATTERN}
                           title={REV_INPUT_TITLE}
                           {...upperCaseRevField(register(`lines.${idx}.revision` as const))}
-                        />
-                        <RevConfirmProbe
-                          gate={revConfirm}
-                          lineKey={field.id}
-                          itemId={wl?.itemId}
-                          rev={watch(`lines.${idx}.revision` as const)}
                         />
                       </td>
                       <td className="td-ctr" title={inUse ? IN_USE_TITLE : undefined}>

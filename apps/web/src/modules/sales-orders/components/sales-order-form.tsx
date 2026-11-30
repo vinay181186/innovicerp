@@ -98,11 +98,6 @@ import { useNextSoCode, useSoNoCheck } from '../api';
 import { parseSoLineFile } from '../lib/import-export';
 import { SO_TYPE_LABEL } from '../lib/so-status-label';
 import {
-  RevConfirmProbe,
-  useRevConfirmGate,
-} from '@/modules/item-revisions/components/rev-confirm-gate';
-import { SoLineDrawingCell } from './so-line-drawing-cell';
-import {
   CustomerAddressField,
   OrderSupplyFormFields,
   orderFormTotalRows,
@@ -506,7 +501,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
 
   const [lineError, setLineError] = useState<string | null>(null);
   // ADR-290 — "Confirmed" ticks for lines on an older Rev than the latest released.
-  const revConfirm = useRevConfirmGate();
   // At least one of Client PO No. / Email Ref must be provided (create form).
   const [poEmailError, setPoEmailError] = useState<string | null>(null);
   // Client-PO document (legacy _cpoFileSelected L12315) — captured here, the
@@ -793,16 +787,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
           setLineError(`Line ${i + 1}: ${msg}`);
           return;
         }
-      }
-
-      // ADR-290 / ADR-323: a line naming an older Rev than the latest verified one
-      // needs its "Confirmed" tick (opened for the user if collapsed).
-      const revWait = revConfirm.firstPending(fields.map((f) => f.id));
-      if (revWait) {
-        setLineError(
-          `Line ${revWait.index + 1}: latest verified drawing is ${revWait.latestLabel} — confirm with the customer and tick Confirmed.`,
-        );
-        return;
       }
 
       const headerOut = {
@@ -1352,13 +1336,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                 {...upperCaseRevField(register('lines.0.revision'))}
               />
             </FormField>
-            <FormField label="Drawing" size="md">
-              <SoLineDrawingCell
-                itemId={equipItemId}
-                itemCode={watch('lines.0.itemCodeText')}
-                rev={watch('lines.0.revision')}
-              />
-            </FormField>
             <FormField label="Remarks" size="md" htmlFor="so-equip-remarks">
               <input
                 id="so-equip-remarks"
@@ -1597,18 +1574,12 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                                   title={REV_INPUT_TITLE}
                                   {...upperCaseRevField(register(`lines.${idx}.revision` as const))}
                                 />
-                                <RevConfirmProbe
-                                  gate={revConfirm}
-                                  lineKey={field.id}
-                                  itemId={ln?.itemId}
-                                  rev={watch(`lines.${idx}.revision` as const)}
-                                />
                               </div>
                               {/* Drawing No. is TYPED per line, exactly as it reads on
                                   the customer's drawing for THIS order (user decision
                                   2026-09-21). Re-picking the item never overwrites it.
-                                  ADR-323: on the main line, beside the read-only
-                                  "View drawing" link and notes — no upload here. */}
+                                  Owner 2026-11-30: no "View drawing" link and no
+                                  drawing notes on the order line. */}
                               <div
                                 style={{
                                   display: 'flex',
@@ -1624,13 +1595,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                                   aria-label={`Drawing No., line ${idx + 1}`}
                                   maxLength={64}
                                   {...register(`lines.${idx}.drawingNo` as const)}
-                                />
-                                <SoLineDrawingCell
-                                  itemId={ln?.itemId}
-                                  itemCode={ln?.itemCodeText}
-                                  rev={watch(`lines.${idx}.revision` as const)}
-                                  drawingNo={watch(`lines.${idx}.drawingNo` as const)}
-                                  confirm={revConfirm.confirmFor(field.id)}
                                 />
                               </div>
                             </td>
