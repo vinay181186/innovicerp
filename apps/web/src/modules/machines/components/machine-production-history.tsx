@@ -5,6 +5,7 @@
 
 import { opSrNo, type OpMachineOutput } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
+import { useCanOpen } from '@/components/shared/action-link';
 import { fmtDate } from '@/lib/date';
 import { useOpMachineOutput } from '@/modules/op-entry/api';
 import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
@@ -48,7 +49,13 @@ const COLUMNS: DataTableColumn<Row>[] = [
     title: (r) => r.jcItemName ?? '',
     render: (r) => r.jcItemName ?? '—',
   },
-  { id: 'op', header: 'Op', kind: 'code', className: 'mono fw-700', render: (r) => opSrNo(r.opSeq) },
+  {
+    id: 'op',
+    header: 'Op',
+    kind: 'code',
+    className: 'mono fw-700',
+    render: (r) => opSrNo(r.opSeq),
+  },
   {
     id: 'operation',
     header: 'Operation',
@@ -69,7 +76,7 @@ const COLUMNS: DataTableColumn<Row>[] = [
   },
   {
     id: 'deviated',
-    header: 'Deviated',
+    header: 'Production Deviated',
     kind: 'num',
     className: 'mono',
     render: (r) => (r.rejectQty ? <span style={{ color: 'var(--red2)' }}>{r.rejectQty}</span> : ''),
@@ -93,11 +100,22 @@ const COLUMNS: DataTableColumn<Row>[] = [
   },
 ];
 
-export function MachineProductionHistory({ machineId }: { machineId: string }): React.JSX.Element {
-  const q = useOpMachineOutput({ machineId });
+/** The server's row cap (MACHINE_HISTORY_LIMIT in op-entry/service.ts). */
+const HISTORY_LIMIT = 500;
+
+export function MachineProductionHistory({
+  machineId,
+}: {
+  machineId: string;
+}): React.JSX.Element | null {
+  // Job Card numbers and items: shown only to someone who may open Job Cards.
+  const canSeeJcs = useCanOpen()('/job-cards');
+  const q = useOpMachineOutput({ machineId }, { enabled: canSeeJcs });
   const rows: Row[] = (q.data ?? []).map((r, i) => ({ ...r, srNo: i + 1 }));
   const total = rows.reduce((s, r) => s + r.completedQty, 0);
   const jcs = new Set(rows.map((r) => r.jobCardId)).size;
+  const capped = rows.length >= HISTORY_LIMIT;
+  if (!canSeeJcs) return null;
 
   return (
     <Panel
@@ -110,6 +128,7 @@ export function MachineProductionHistory({ machineId }: { machineId: string }): 
             {total}
           </b>{' '}
           pcs on <b className="mono">{jcs}</b> Job Cards
+          {capped ? ` · newest ${HISTORY_LIMIT} rows only` : ''}
         </span>
       }
     >

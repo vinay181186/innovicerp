@@ -6,6 +6,7 @@
 // plain `exportValue`. No Lines sheet — every row already is one operation.
 
 import type { JcOpsBoardRow, ListJcOpsBoardQuery } from '@innovic/shared';
+import { resolveActualMachine } from '@/components/shared/machine-split';
 import type { DataTableColumn, ListExportSpec } from '@/ui/data';
 import { OP_STATUS } from '../../job-cards/lib/jc-op-labels';
 import { fetchJcOpsBoardPage } from '../api';
@@ -33,6 +34,12 @@ export function withJcOpsExportValues(
     op_status: (o) => OP_STATUS[o.status.toLowerCase()]?.label ?? o.status.replace(/_/g, ' '),
     outsource_status: outsourceWords,
     pending_hrs: (o) => Number(o.pendingHrs.toFixed(1)),
+    // The cell draws one "VTL-02: 39 pcs" line per machine; Excel keeps the
+    // machine code(s) — the qty has its own Qty per Machine column.
+    actual_machine: (o) =>
+      isOutsource(o)
+        ? null
+        : resolveActualMachine({ planned: o.machineCode, machines: o.machines }).label,
   };
   return columns.map((c) => {
     const fn = c.id ? values[c.id] : undefined;

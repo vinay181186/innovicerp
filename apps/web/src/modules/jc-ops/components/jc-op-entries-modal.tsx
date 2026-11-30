@@ -28,6 +28,9 @@ type EntryRow = OpLog & {
   reversalOfId?: string | null;
   srNo: number;
   machine: string;
+  /** Same key as the machine buttons (machineId, else code): the view credits
+   *  an unstamped entry to the op's planned machine, and so does this. */
+  machineKey: string;
   daysAfter: number | null;
   beforeJc: boolean;
 };
@@ -127,16 +130,22 @@ const COLUMNS: DataTableColumn<EntryRow>[] = [
     render: (r) => r.operatorName ?? '—',
   },
   {
+    // Only a production entry makes pieces: Start and QC Inspection rows show
+    // '—' so the column adds up to the machine buttons (§26.3). A Reversal is red.
     id: 'qty',
     header: 'Completed',
     kind: 'num',
     className: 'mono fw-700',
     render: (r) =>
-      r.logType === 'start' ? '—' : <span style={{ color: 'var(--green2)' }}>{r.qty}</span>,
+      r.logType !== 'complete' ? (
+        '—'
+      ) : (
+        <span style={{ color: r.qty < 0 ? 'var(--red2)' : 'var(--green2)' }}>{r.qty}</span>
+      ),
   },
   {
     id: 'reject',
-    header: 'Deviated',
+    header: 'Production Deviated',
     kind: 'num',
     className: 'mono',
     render: (r) => (r.rejectQty ? <span style={{ color: 'var(--red2)' }}>{r.rejectQty}</span> : ''),
@@ -153,29 +162,35 @@ export function JcOpEntriesModal({
   const logs = useOpLog({ jcOpId: row.jcOpId, limit: ENTRY_LIMIT });
   const output = useOpMachineOutput({ jcOpId: row.jcOpId });
   const [machine, setMachine] = useState<string | null>(null);
+  const machines = useMemo(() => output.data ?? [], [output.data]);
 
   const all = useMemo<EntryRow[]>(
     () =>
       (logs.data ?? []).map((l, i) => {
         const created = istDateOf(l.createdAt);
+        const mid = l.machineId ?? row.machineId;
+        const chip = mid ? machines.find((m) => m.machineId === mid) : undefined;
+        const code =
+          chip?.machineCode ?? l.machineCode ?? l.machineCodeText ?? row.machineCode ?? '—';
         return {
           ...l,
           srNo: i + 1,
-          machine: l.machineCode ?? l.machineCodeText ?? '—',
+          machine: code,
+          machineKey: mid ?? code,
           daysAfter: created ? daysBetweenLocal(l.logDate, created) : null,
           beforeJc: Boolean(row.jcDate && l.logDate < row.jcDate),
         };
       }),
-    [logs.data, row.jcDate],
+    [logs.data, row.jcDate, row.machineId, row.machineCode, machines],
   );
   const rows = useMemo(() => {
-    const shown = machine ? all.filter((r) => r.machine === machine) : all;
+    const shown = machine ? all.filter((r) => r.machineKey === machine) : all;
     return shown.map((r, i) => ({ ...r, srNo: i + 1 }));
   }, [all, machine]);
 
   const beforeJc = all.filter((r) => r.beforeJc).length;
   const late = all.filter((r) => (r.daysAfter ?? 0) > LATE_AFTER_DAYS).length;
-  const machines = output.data ?? [];
+  const capped = (logs.data?.length ?? 0) >= ENTRY_LIMIT;
   const madeTotal = machines.reduce((s, m) => s + m.completedQty, 0);
 
   return (
@@ -193,7 +208,12 @@ export function JcOpEntriesModal({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         <div
           className="text3"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-4)', fontSize: 'var(--fs-sm)' }}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 'var(--sp-4)',
+            fontSize: 'var(--fs-sm)',
+          }}
         >
           <span>
             Planned Machine <b className="mono">{row.machineCode?.trim() || '—'}</b>
@@ -207,7 +227,9 @@ export function JcOpEntriesModal({
           </span>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-2)', alignItems: 'center' }}>
+        <div
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-2)', alignItems: 'center' }}
+        >
           <span className="form-label" style={{ margin: 0 }}>
             Machine:
           </span>
@@ -219,18 +241,24 @@ export function JcOpEntriesModal({
           >
             All entries
           </button>
-          {machines.map((m) => (
-            <button
-              key={m.machineId ?? m.machineCode}
-              type="button"
-              className={`btn btn-sm ${machine === m.machineCode ? 'btn-primary' : 'btn-ghost'}`}
-              aria-pressed={machine === m.machineCode}
-              onClick={() => setMachine(m.machineCode)}
-            >
-              <span className="mono fw-700">{formatMachineQty(m.machineCode, m.completedQty)}</span>
-              &nbsp;· {m.entryCount} entries · {fmtDate(m.firstLogDate)} to {fmtDate(m.lastLogDate)}
-            </button>
-          ))}
+          {machines.map((m) => {
+            const key = m.machineId ?? m.machineCode;
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`btn btn-sm ${machine === key ? 'btn-primary' : 'btn-ghost'}`}
+                aria-pressed={machine === key}
+                onClick={() => setMachine(key)}
+              >
+                <span className="mono fw-700">
+                  {formatMachineQty(m.machineCode, m.completedQty)}
+                </span>
+                &nbsp;· {m.entryCount} entries · {fmtDate(m.firstLogDate)} to{' '}
+                {fmtDate(m.lastLogDate)}
+              </button>
+            );
+          })}
         </div>
 
         {beforeJc > 0 || late > 0 ? (
@@ -267,8 +295,11 @@ export function JcOpEntriesModal({
           empty={logs.isError ? 'Could not load the entries. Try again.' : 'No entries yet.'}
         />
         <span className="text3" style={{ fontSize: 'var(--fs-xs)' }}>
-          A machine&apos;s total is the sum of its entries; a Reversal subtracts. Corrections are made
-          on the Operation Log.
+          {capped
+            ? `Showing the newest ${ENTRY_LIMIT} entries; the machine totals above count all. `
+            : ''}
+          A machine&apos;s total is the sum of its Completed entries; a Reversal subtracts.
+          Corrections are made on the Operation Log.
         </span>
       </div>
     </Modal>

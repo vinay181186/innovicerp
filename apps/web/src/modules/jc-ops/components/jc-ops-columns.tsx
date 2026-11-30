@@ -198,15 +198,15 @@ export function jcOpsColumns(
           <button
             type="button"
             className="jc-ops-machine-btn"
-            style={{ color: a.differs ? 'var(--amber2)' : undefined }}
-            title="Show every entry, machine by machine"
+            style={{ color: a.differs ? 'var(--amber)' : undefined }}
+            title={`${a.split.length ? `${machineSplitTitle(a.split)}. ` : ''}Click to see every entry.`}
             onClick={(e) => {
               e.stopPropagation();
               onOpenEntries(o);
             }}
           >
-            {o.machines.map((m) => (
-              <span key={m.machineCode} style={{ display: 'block' }}>
+            {o.machines.map((m, i) => (
+              <span key={`${i}:${m.machineCode}`} style={{ display: 'block' }}>
                 {formatMachineQty(m.machineCode, m.qty)}
               </span>
             ))}
