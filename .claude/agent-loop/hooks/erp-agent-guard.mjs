@@ -1,6 +1,7 @@
 // ERP agent guard — owner-approved locks for THE AGENT LOOP (2026-11-25).
 // One script, four modes (argv[2]):
-//   card   PreToolUse  Agent|Task  → refuse an ERP agent whose brief lacks the 5-line card
+//   card   PreToolUse  Agent|Task  → refuse an ERP agent whose brief lacks the 5-line card,
+//                                    or whose BUILT agent file has a stale RULES-STAMP
 //   start  SubagentStart           → bind the brief's WORKTREE to the new agent id
 //   action PreToolUse  Edit|Write|NotebookEdit|Bash (inside ERP agents only)
 //                                  → block git writes, PROD, innovicerp, ~/.claude, other
@@ -88,6 +89,28 @@ function branchOf(dir) {
   } catch { return ''; } // not a git folder / git missing → no opinion
 }
 
+// ---------- fresh rules (step 2, owner 2026-12-01) ----------
+// An agent file BUILT by .claude/agent-framework/build_prompt.py carries a RULES-STAMP line: the git
+// blob ids of CLAUDE.md and _house-rules.md it was built from. If origin/test has a different
+// version, the agent would run on old rules → refuse until it is rebuilt. Hand-written agent files
+// (no stamp) are not checked. Any error (no git, no ref) → allow.
+function staleRules(type) {
+  try {
+    const dir = process.env.ERP_GUARD_AGENTS_DIR || path.join(HOME, '.claude', 'agents');
+    const text = fs.readFileSync(path.join(dir, `${type}.md`), 'utf8');
+    const m = text.match(/RULES-STAMP:\s*claude=([0-9a-f]{7,40})\s+house=([0-9a-f]{7,40})/);
+    if (!m) return '';
+    const out = execFileSync('git', ['-C', fs.realpathSync(dir), 'rev-parse', 'origin/test:CLAUDE.md',
+      'origin/test:.claude/agents/_house-rules.md'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim().split(/\s+/);
+    if (out.length !== 2) return '';
+    const bad = [];
+    if (!out[0].startsWith(m[1])) bad.push('CLAUDE.md');
+    if (!out[1].startsWith(m[2])) bad.push('_house-rules.md');
+    return bad.join(' and ');
+  } catch { return ''; }
+}
+
 function modeCard(input) {
   const ti = input.tool_input || {};
   const type = ti.subagent_type || '';
@@ -117,6 +140,12 @@ function modeCard(input) {
     if (parent && parent.worktree && wt !== parent.worktree) {
       deny(input, `Blocked: ${caller} started ${type} with WORKTREE ${wt || '(none)'}; it must be your own WORKTREE ${parent.worktree}.`, 'CARD-WT');
     }
+  }
+  const stale = staleRules(type);
+  if (stale) {
+    deny(input, `ERP agent "${type}" not started: RULES STALE — ${stale} changed on test after its agent file was built, ` +
+      'so it would work to old rules. Main session: run `python .claude/agent-framework/build_prompt.py ' + type +
+      ' --install` in a worktree on test, commit + push to test, then re-pin wt-agents (git -C wt-agents checkout --detach origin/test).', 'RULES-STALE');
   }
   ensureState();
   const f = path.join(STATE, `brief-${input.session_id}-${type}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);

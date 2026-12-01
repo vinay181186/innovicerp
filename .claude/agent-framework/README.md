@@ -13,13 +13,20 @@ agent) and prepares weak point 1 (fresh rules).
 | `agents/<agent>/line-map.md` | — | Where every line of the old `.claude/agents/<agent>.md` went |
 | `common/report-format.json` | L | One report shape for all agents + the LOOP block |
 | `build_prompt.py` | — | `AgentLanguage.construct_prompt()` — reads CLAUDE.md and _house-rules.md from origin/test, refuses if a section is missing |
-| `check.py` | — | Checks: 4 parts, no copied rule text, line map complete, refusals |
+| `built/<agent>.md` | G + A + L | The ready Claude Code agent file (`--install`). Never edit by hand. Line 7 is the RULES-STAMP |
+| `check.py` | — | Checks: 4 parts, no copied rule text, line map complete, built file fresh, guard refuses a stale stamp, refusals |
 
 ```
 python build_prompt.py erp-frontend [--card card.txt] [--out prompt.md]
+python build_prompt.py erp-frontend --install      # writes built/erp-frontend.md (rebuild after any rule change)
 python check.py
 ```
 
-**Status (step 1):** structure built for erp-frontend only. The agent still RUNS from
-`.claude/agents/erp-frontend.md` — switching it is step 4, after the lock test.
+**Fresh rules (step 2):** `built/<agent>.md` carries `RULES-STAMP: claude=<blob> house=<blob>` — the git
+ids of CLAUDE.md and `_house-rules.md` on origin/test it was built from. The guard
+(`erp-agent-guard.mjs` card mode) compares the stamp in the LIVE agent file with origin/test and refuses
+the agent ("RULES STALE") when they differ. Files without a stamp are not checked; any git error lets it start.
+
+**Status (step 2):** erp-frontend is built and stamped. It still RUNS from the hand-written
+`.claude/agents/erp-frontend.md` (no stamp, so nothing changed) — switching it is step 4, after the lock test.
 Tracker: `agentic ai/Agent fixes - plan and progress.pdf`.

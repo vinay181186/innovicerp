@@ -128,6 +128,46 @@ spawnSync('git', ['-C', tmpRepo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'c
 t('card: WORKTREE on branch main', 'BLOCK', 'card', card('erp-frontend', CARD.replace('C:/Innovic_projects/innovic-erp/wt-layout', tmpRepo.replace(/\\/g, '/'))));
 t('card: WORKTREE on a feature branch', 'ALLOW', 'card', card('erp-frontend', CARD));
 fs.rmSync(tmpRepo, { recursive: true, force: true });
+// 7b. fresh rules — RULES-STAMP on a BUILT agent file (step 2, 2026-12-01)
+{
+  const rr = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-rules-'));
+  const g = (...a) => spawnSync('git', ['-C', rr, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
+  spawnSync('git', ['init', '-q', '-b', 'test', rr]);
+  fs.mkdirSync(path.join(rr, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(rr, 'CLAUDE.md'), 'rules v1\n');
+  fs.writeFileSync(path.join(rr, '.claude', 'agents', '_house-rules.md'), 'house v1\n');
+  g('add', '-A'); g('commit', '-q', '-m', 'v1'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  const blob = (p) => g('rev-parse', `origin/test:${p}`).stdout.trim();
+  const c1 = blob('CLAUDE.md'), h1 = blob('.claude/agents/_house-rules.md');
+  const agents = path.join(rr, '.claude', 'agents');
+  const put = (stamp) => fs.writeFileSync(path.join(agents, 'erp-frontend.md'), `---\nname: erp-frontend\n---\n${stamp}\nbody\n`);
+  process.env.ERP_GUARD_AGENTS_DIR = agents;
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  const t0 = Date.now();
+  t('stamp = origin/test rules → starts', 'ALLOW', 'card', card('erp-frontend', CARD));
+  const ms = Date.now() - t0; const fast = ms < 1500; fast ? pass++ : fail++;
+  console.log(`${fast ? 'PASS' : 'FAIL'} ${String(ms).padEnd(6)} card check with stamp takes ${ms} ms (limit 1500)`);
+  put(`<!-- RULES-STAMP: claude=${c1.slice(0, 12)} house=${h1.slice(0, 12)} -->`);
+  t('12-char stamp = origin/test → starts', 'ALLOW', 'card', card('erp-frontend', CARD));
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  fs.writeFileSync(path.join(rr, 'CLAUDE.md'), 'rules v2\n'); g('commit', '-qam', 'v2'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  t('CLAUDE.md changed on test → RULES STALE', 'BLOCK', 'card', card('erp-frontend', CARD));
+  const msg = run(G, 'card', card('erp-frontend', CARD)); const says = msg.includes('build_prompt.py erp-frontend --install'); says ? pass++ : fail++;
+  console.log(`${says ? 'PASS' : 'FAIL'} BLOCK  stale message gives the rebuild command`);
+  put(`<!-- RULES-STAMP: claude=${blob('CLAUDE.md')} house=${h1} -->`);
+  t('rebuilt (new stamp) → starts again', 'ALLOW', 'card', card('erp-frontend', CARD));
+  fs.writeFileSync(path.join(agents, '_house-rules.md'), 'house v2\n'); g('commit', '-qam', 'v3'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  t('_house-rules.md changed on test → RULES STALE', 'BLOCK', 'card', card('erp-frontend', CARD));
+  put('no stamp here (hand-written file)');
+  t('hand-written file, no stamp → not checked', 'ALLOW', 'card', card('erp-frontend', CARD));
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  g('update-ref', '-d', 'refs/remotes/origin/test');
+  t('origin/test missing → fail-open (starts)', 'ALLOW', 'card', card('erp-frontend', CARD));
+  t('agent file missing → not checked', 'ALLOW', 'card', card('erp-backend', CARD));
+  t('stale stamp never blocks Explore', 'ALLOW', 'card', card('Explore', 'find x'));
+  delete process.env.ERP_GUARD_AGENTS_DIR;
+  fs.rmSync(rr, { recursive: true, force: true });
+}
 // 8. page-open.spec.ts
 t('erp-test edits page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Edit', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/apps/web/e2e/page-open.spec.ts' }));
 t('erp-test shell write page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Bash', { command: 'sed -i s/a/b/ apps/web/e2e/page-open.spec.ts' }));

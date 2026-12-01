@@ -12,7 +12,9 @@ Usage:
     python build_prompt.py erp-frontend                 # print the built prompt
     python build_prompt.py erp-frontend --card card.txt # with a real task card
     python build_prompt.py erp-frontend --out p.md      # write it to a file
-Step 1 only BUILDS the prompt. The agent still runs from .claude/agents/<name>.md (Claude Code).
+    python build_prompt.py erp-frontend --install       # write the ready agent file built/<name>.md
+Step 2: --install writes built/<name>.md with a RULES-STAMP; the guard refuses a stamped file whose rules
+changed on test. The agent still runs from .claude/agents/<name>.md until step 4 switches it.
 """
 import argparse
 import json
@@ -44,6 +46,9 @@ class RulesSource:
         self.sha = self._git("rev-parse", "--short", ref).strip()
         self.claude_md = self._git("show", f"{ref}:CLAUDE.md")
         self.house = self._git("show", f"{ref}:.claude/agents/_house-rules.md")
+        # git blob ids of the two rule files: the RULES-STAMP the guard compares with origin/test (step 2)
+        self.claude_blob, self.house_blob = self._git(
+            "rev-parse", f"{ref}:CLAUDE.md", f"{ref}:.claude/agents/_house-rules.md").split()
 
     @staticmethod
     def _git(*args, cwd=None):
@@ -141,7 +146,8 @@ class ErpAgentLanguage(AgentLanguage):
         messages += self.format_actions(actions)    # A
         messages += self.format_language()          # L
         messages += self.format_memory(memory)      # I
-        return Prompt(messages=messages, metadata={"rules": f"CLAUDE.md + _house-rules.md @ {environment.ref} {environment.sha}"})
+        return Prompt(messages=messages, metadata={"rules": f"CLAUDE.md + _house-rules.md @ {environment.ref} {environment.sha}",
+                                                 "env": environment})
 
 
 def build(name: str, card: str = SAMPLE_CARD):
@@ -172,15 +178,43 @@ def as_text(prompt: Prompt) -> str:
     return head + "\n\n".join(f"===== {m['role'].upper()} =====\n{m['content']}" for m in prompt.messages)
 
 
+BUILT_DIR = os.path.join(HERE, "built")
+
+
+def agent_file(name: str) -> str:
+    """The ready Claude Code agent file: frontmatter + G + A + L (system part). The task card (I)
+    arrives at run time as the brief. Deterministic: same rules + same agent folder = same text."""
+    prompt, _ = build(name)
+    env = prompt.metadata["env"]
+    cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
+    head = ["---", f"name: {cfg['name']}", f"description: {cfg['description']}",
+            "tools: " + ", ".join(t["name"] for t in cfg["tools"]), f"maxTurns: {cfg['maxTurns']}", "---",
+            f"<!-- RULES-STAMP: claude={env.claude_blob} house={env.house_blob} -->",
+            f"<!-- BUILT by .claude/agent-framework/build_prompt.py {name} --install. Do not edit by hand: "
+            f"edit agents/{name}/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md "
+            "on test no longer match the stamp. -->", "", ""]
+    body = "\n\n".join(m["content"] for m in prompt.messages if m["role"] == "system")
+    return "\n".join(head) + body.rstrip() + "\n"
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("agent")
     ap.add_argument("--card")
     ap.add_argument("--out")
+    ap.add_argument("--install", action="store_true", help="write built/<agent>.md")
     a = ap.parse_args()
     try:
         card = open(a.card, encoding="utf8").read() if a.card else SAMPLE_CARD
+        if a.install:
+            text = agent_file(a.agent)
+            os.makedirs(BUILT_DIR, exist_ok=True)
+            out = os.path.join(BUILT_DIR, f"{a.agent}.md")
+            with open(out, "w", encoding="utf8", newline="\n") as f:
+                f.write(text)
+            print(f"installed {out} ({len(text):,} characters)", file=sys.stderr)
+            return 0
         prompt, goals = build(a.agent, card)
     except BuildError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
