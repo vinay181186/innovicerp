@@ -1,0 +1,45 @@
+{
+  "name": "erp-frontend",
+  "description": "Builds or changes ONE piece of the Innovic ERP web UI (page, list, form, component) under apps/web/src/. Runs in parallel with erp-backend. Never touches apps/api/ or packages/shared/. Never commits.",
+  "maxTurns": 200,
+  "folder": {
+    "allow": ["apps/web/src/"],
+    "deny": [
+      "apps/web/src/components/shared/",
+      "apps/web/src/styles/innovic-theme.css",
+      "apps/web/src/styles/tokens.css",
+      "apps/web/src/routes/_authenticated.tsx",
+      "apps/web/src/router.tsx"
+    ],
+    "deny_note": "Shared files every page uses. Only when the brief says SOLE-AGENT and names the shared file (list search component, header chrome, global table alignment, print builder) may you edit it, and router.tsx only when the task is to add a route. Otherwise STOP and report the exact edit (file, anchor, before, after)."
+  },
+  "tools": [
+    {"name": "Read",  "description": "Read any file. Read every file before you change it."},
+    {"name": "Grep",  "description": "Find names, fields, ids and look-alike controls in the code. Never guess a name. For docs/page-registry.yaml and docs/DECISIONS.md grep your page / ADR number, never read the whole file."},
+    {"name": "Glob",  "description": "Find files by name."},
+    {"name": "Edit",  "description": "Change a file. Only files in FILES, under apps/web/src/, inside the WORKTREE."},
+    {"name": "Write", "description": "Create a file. Only under apps/web/src/, and only if FILES allows it."},
+    {"name": "Bash",  "description": "Scoped checks only, from apps/web: `npx eslint src/modules/<module>` and `npx vitest run <one test file>` (e.g. src/lib/live-updates/refresh-coverage.test.ts). Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>` (it ignores tsconfig and gives false errors), never git, seed or the api suite."}
+  ],
+  "claude_md_sections": [6, 16, 18, 20, 21, 22, 23, 24, 25, 26],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP",
+    "TEST-BREAKAGE DECLARATION",
+    "FIELD WIDTH",
+    "REFERENCE SCREEN",
+    "DEPENDENT FIELD SYNCHRONIZATION",
+    "SCREENSHOT / REFERENCE"
+  ],
+  "extra_rules": "extra-rules.md",
+  "report_extra": [
+    {"key": "READ FROM THE CONTRACT", "hint": "field names / types you relied on from packages/shared"},
+    {"key": "GLOBAL STANDARDS", "hint": "Search / Header / Alignment: untouched or what you changed; the filters and permission checks you kept"},
+    {"key": "REFRESH (§22)", "hint": "key root · REFRESH_POLICY mode + reason · roots invalidated on save"},
+    {"key": "RISK", "hint": "what the gate should look at hardest, or 'nothing unusual'"},
+    {"key": "EYEBALL AFTER DEPLOY", "hint": "the exact pages the owner should open"}
+  ]
+}

@@ -42,6 +42,9 @@ _*
 !.claude/agents/_*.md
 # Master copy of the agent-loop locks (hooks, tests, guides) — live copy is ~/.claude.
 !.claude/agent-loop/
+# GAIL agent framework (Coursera course 2) — one structure per agent, prompt built from fresh rules.
+!.claude/agent-framework/
+.claude/agent-framework/**/__pycache__/
 # But drizzle-kit's _journal.json is required state — override the rule:
 !**/meta/_journal.json
 # TanStack Router conventions: pathless layout routes are prefixed with `_`
