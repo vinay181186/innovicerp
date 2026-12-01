@@ -4,7 +4,7 @@ description: "Wires dependent form fields in apps/web/src/: when a controller fi
 tools: Read, Edit, Grep, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py form-behaviour --install. Do not edit by hand: edit agents/form-behaviour/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | CONTROLLER → DEPENDENTS | USER-ENTERED FIELDS | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
@@ -305,26 +305,6 @@ skipping Start. Look may change; flow must not.
 -------------------
 
 
-form-behaviour — cascade rules not yet in CLAUDE.md:
--------------------
-These rules exist only here today (the house rule DEPENDENT FIELD SYNCHRONIZATION says only
-"A changes → B updates, A clears → B clears"). Owner decision pending: move into CLAUDE.md
-(then delete it here) so every agent gets it from one place.
-
-## The shared hook is the one way to do it
-- Use `useFieldCascade` / `cascadeField` from `apps/web/src/lib/use-field-cascade.ts`. Never hand-roll the refill inside an `onChange`.
-- If the hook is missing a feature the form needs, extend it in a generic way (controller value, resolve function, source → dependent mapping, fields to skip). Never fork a second copy.
-- The hook never fetches by itself: pass `resolve` backed by the module's own list/detail hook (a cached master map or a lookup).
-
-## What the cascade must do
-- Controller changes → every dependent is refilled from the new source record, replacing the old value.
-- Controller cleared or no match → every dependent the match would fill is reset (no half reset).
-- Race-safe: a slower, older lookup must never land after a newer selection. Keep the request-id / abort guard; drop stale replies.
-- Never overwrite what the user typed: fields the user owns (Qty, manual Rate, remarks) are not dependents. A field that is both auto-filled and typed uses `userEditable` / `keepUserEdits`.
-- Edit forms open with saved data: the first run only records the controller value; nothing cascades until the user changes it.
--------------------
-
-
 ERP RULE — CLAUDE.md Section 6 — The Ten Non-Negotiable Engineering Rules:
 -------------------
 Violated only with explicit user approval. They override convenience.
@@ -492,6 +472,26 @@ a release. Claude Design also fell behind and nobody was told.
 
 The check reads patterns only. It cannot judge a screen, and it cannot tell a master list
 passed to `Select`. Rules 1 to 3 and the code review cover those.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 29 — Dependent Fields: One Cascade Hook (owner rule 2026-12-01):
+-------------------
+Moved here from the form-behaviour agent. Any form where one field fills others (Item Code → Part Name, UOM, Rate) follows this.
+
+### The shared hook is the one way to do it
+
+- Use `useFieldCascade` / `cascadeField` from `apps/web/src/lib/use-field-cascade.ts`. Never hand-roll the refill inside an `onChange`.
+- If the hook is missing a feature the form needs, extend it in a generic way (controller value, resolve function, source → dependent mapping, fields to skip). Never fork a second copy.
+- The hook never fetches by itself: pass `resolve` backed by the module's own list/detail hook (a cached master map or a lookup).
+
+### What the cascade must do
+
+- Controller changes → every dependent is refilled from the new source record, replacing the old value.
+- Controller cleared or no match → every dependent the match would fill is reset (no half reset).
+- Race-safe: a slower, older lookup must never land after a newer selection. Keep the request-id / abort guard; drop stale replies.
+- Never overwrite what the user typed: fields the user owns (Qty, manual Rate, remarks) are not dependents. A field that is both auto-filled and typed uses `userEditable` / `keepUserEdits`.
+- Edit forms open with saved data: the first run only records the controller value; nothing cascades until the user changes it.
 -------------------
 
 

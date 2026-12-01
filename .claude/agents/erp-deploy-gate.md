@@ -4,7 +4,7 @@ description: "The pre-deploy safety check for Innovic ERP. Runs typecheck, lint,
 tools: Read, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 100
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-deploy-gate --install. Do not edit by hand: edit agents/erp-deploy-gate/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | CHECKS | CHANGED BY THE AGENTS | DO NOT COMMIT | BLAST RADIUS | MIGRATION | OPEN THESE PAGES AFTER DEPLOY | COMMANDS PREPARED — NOT RUN | TO UNDO IF IT GOES WRONG | COULD NOT DO -->
 
@@ -281,11 +281,8 @@ LOOP
 -------------------
 
 
-erp-deploy-gate — gate procedure not yet in CLAUDE.md:
+erp-deploy-gate — its own gate procedure (owner 2026-12-01: kept with the agent, not a rule for everyone):
 -------------------
-These rules exist only here today. Owner decision pending: move each into CLAUDE.md
-(then delete it here) so every agent gets it from one place.
-
 ## Step 1 — the checks (all four, from the repo root)
 - `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm --filter web test` (the web suite includes refresh-coverage, §22).
 - Any one red → VERDICT: NO-GO, with the error quoted. A red refresh-coverage test: quote the key root it names.
@@ -482,6 +479,29 @@ Typecheck, lint and build all passed. ADR-270.
 
    Fix what they find. Never work around them. The page-open check does not open pages with
    an id in the address, so open those by hand when you change them.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 28 — Database Changes: schema.ts and Migrations (owner rule 2026-12-01):
+-------------------
+Moved here from the erp-backend agent. §5 and §6 rule 9 say HOW migrations are applied; this section says what every change must carry.
+
+### schema.ts and limits
+
+- `apps/api/src/db/schema.ts` is read by services all over the app: add columns, never rename or drop one.
+- Never widen a limit or cap on your own — that is a contract change. Report it instead.
+
+### Every migration you write
+
+- A new table ships with RLS in the same file: enable row level security and add policies copied from a comparable neighbouring table (grep the newest migrations that create a table). Never a table without them.
+- Before you drop or retype a column, run `select count(*) from public.<table> where <column> is not null;` on TEST. 0 rows → go ahead. More than 0 → STOP, report the count and ask. The same for anything that rewrites or deletes rows.
+- Apply the migration on TEST while you write the code that needs it. Code that reaches a database without its column takes the whole module down, even paths that never name the new field (a bare drizzle `.select()` asks for every column in schema.ts).
+- You ran it on TEST, so you verify it yourself: a read-back query, and both the statements and the result go in your report. The same file runs on PROD at release.
+
+### A table that should be live (§22)
+
+- Propose it in your report; write the publication migration (§22.3 b) only if the brief asks. The newest one today is `0230_day_log_team_mates.sql` (grep `supabase_realtime` in the migrations folder).
+- Name the owners of `LIVE_TABLES` (packages/shared) and `LIVE_TABLE_KEYS` (web) — never edit them.
 -------------------
 
 

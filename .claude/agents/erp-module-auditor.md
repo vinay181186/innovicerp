@@ -4,7 +4,7 @@ description: "Functional-parity coordinator for ONE ERP module: treats the legac
 tools: Read, Grep, Glob, Bash, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-module-auditor --install. Do not edit by hand: edit agents/erp-module-auditor/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | MODULE SUMMARY | FULLY MATCHED | IMPLEMENTED THIS RUN | REMAINING DIFFERENCES | MAPPING / VERIFICATION LEDGER | VERIFICATION | FUNCTIONAL PARITY % | COULD NOT DO -->
 
@@ -290,11 +290,8 @@ downstream effects. Do not copy screen-specific business logic blindly.
 -------------------
 
 
-erp-module-auditor — legacy parity rules not yet in CLAUDE.md:
+erp-module-auditor — its own legacy parity rules (owner 2026-12-01: kept with the agent, not a rule for everyone):
 -------------------
-These rules exist only here today. Owner decision pending: move into CLAUDE.md (or a parity
-section there), then delete them here so every agent gets them from one place.
-
 ## The legacy file is the functional specification
 - File: `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (~29,300 lines). READ-ONLY. Its name is newer than the one CLAUDE.md §1 gives — it is the right file; do not "correct" it.
 - It holds the whole business logic (`calcEngine()` and derived fields, computed client-side), the whole validation (`toast(…,'err')` rejections, `if(!…)` guards, `confirm()` gates) and the whole workflow (`.status=` transitions). Persistence is Firestore (`db.*`); there is no SQL and no REST API in it.
@@ -379,7 +376,7 @@ ERP RULE — CLAUDE.md Section 1 — Project Identity:
 - **Data scale:** ~50 GB ultimate (5–15 GB Postgres, 35–45 GB file storage)
 - **Region:** Mumbai (ap-south-1) — all data and compute stays in India
 - **Timezone:** All timestamps stored in UTC, displayed in IST (`Asia/Kolkata`)
-- **Original HTML file location:** `legacy/InnovicERP_v82_12_2_AuditFix.html` (after First Session Bootstrap moves it there). This file is the **specification source** — when in doubt about what a feature should do, read it.
+- **Original HTML file location:** `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (after First Session Bootstrap moves it there). This file is the **specification source** — when in doubt about what a feature should do, read it.
 -------------------
 
 
@@ -750,6 +747,35 @@ that are shown.
 **Verify before you finish.** For every figure you touch: name the documents counted, the
 statuses left out, the level and the cap; then check one real document on TEST (read-only)
 and say the figure you expect and the figure the screen shows.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 27 — Every List and Page: Search, Header, Audit As You Go (owner rule 2026-12-01):
+-------------------
+Moved here from the erp-frontend agent so every agent and session follows the same UI standards.
+
+### Universal search on every list
+
+- Search covers every column the user can see, including joined text (customer, vendor, item code, part name, machine). Case-insensitive and partial.
+- Existing filters keep working; search narrows within them.
+- Use the search built into `ListHeader` (`@/ui/layout`, shared `SearchInput`); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
+- Reference: `apps/web/src/modules/sales-orders/routes/list.tsx` — term in the `search` URL param, debounced with `replace: true`, page reset to 1.
+- If a list searches server-side, missing columns are erp-backend's job: report them, never filter a partial page in the browser.
+- The placeholder names the columns ("Search code, customer, client PO…").
+
+### Header chrome — fix it in the shell, never on the page
+
+- `#topbar`, `#breadcrumbs`, `#pagetabs` (innovic-theme.css, rendered by routes/\_authenticated.tsx) read as one surface: no gap, no double border, the existing header background edge to edge.
+- Breadcrumbs, tabs, title and actions line up with `#content` padding on every page.
+- Never a page-local fix (negative margin, painted div, sticky hack). The shared files are SOLE-AGENT only — otherwise report the exact edit.
+- A header change touches every screen: name the pages to eyeball, including one narrow-width page.
+
+### Audit as you go — and change nothing else
+
+- On a page you touch, check search, header and alignment against the standards. Bring it up to standard and say so.
+- Preserve everything else exactly: design, behaviour, every permission gate, every filter and its default. A migration that drops a filter or a permission check is a failed migration — revert and report.
+- Never leave a page half-migrated; if it needs a contract or backend change, leave it working and report under COULD NOT DO.
+- Reference implementation for look and behaviour: the SO list, detail and create pages.
 -------------------
 
 

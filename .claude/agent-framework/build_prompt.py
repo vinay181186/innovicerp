@@ -40,9 +40,12 @@ class BuildError(Exception):
 class RulesSource:
     """Reads CLAUDE.md and _house-rules.md from origin/test — never a stale worktree copy."""
 
-    def __init__(self, ref: str = "origin/test"):
-        self.ref = ref
+    def __init__(self, ref: str = None):
+        # ERP_RULES_REF=HEAD builds from a local commit that is about to be pushed together with the
+        # rebuilt agents (a CLAUDE.md change). Same text = same git blob id, so the stamp matches test after the push.
+        self.ref = ref or os.environ.get("ERP_RULES_REF", "origin/test")
         self.repo = self._git("rev-parse", "--show-toplevel", cwd=HERE).strip()
+        ref = self.ref
         self.sha = self._git("rev-parse", "--short", ref).strip()
         self.claude_md = self._git("show", f"{ref}:CLAUDE.md")
         self.house = self._git("show", f"{ref}:.claude/agents/_house-rules.md")

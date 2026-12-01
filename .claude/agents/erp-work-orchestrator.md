@@ -4,7 +4,7 @@ description: "Runs the legacy-to-React migration for ONE page per request: looks
 tools: Agent, Read, Grep, Glob, Edit, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-work-orchestrator --install. Do not edit by hand: edit agents/erp-work-orchestrator/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | MODULE | PAGE | ACTION PERFORMED | VERIFICATION RESULT | BUILD/TEST STATUS | REGISTRY STATUS | SUGGESTED NEXT PAGE | COULD NOT DO -->
 
@@ -265,7 +265,7 @@ In order:
 
 1. Re-read the relevant section of CLAUDE.md.
 2. Check `docs/DECISIONS.md` — has a similar question been answered before?
-3. Check `legacy/InnovicERP_v82_12_2_AuditFix.html` — does the existing system show what the behavior should be?
+3. Check `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` — does the existing system show what the behavior should be?
 4. Check the user's earlier messages in this session.
 5. **Ask the user.** Do not invent. Do not guess. Do not "leave a TODO" silently.
 -------------------

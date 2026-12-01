@@ -4,7 +4,7 @@ description: "Changes ONE React page under apps/web/src/ to match its legacy HTM
 tools: Read, Edit, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py legacy-page-refactor --install. Do not edit by hand: edit agents/legacy-page-refactor/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | PAGE | CHANGES | CLASSES USED | RULE CONFLICTS | VERIFICATION | NEXT PAGE | COULD NOT DO -->
 
@@ -448,6 +448,35 @@ a release. Claude Design also fell behind and nobody was told.
 
 The check reads patterns only. It cannot judge a screen, and it cannot tell a master list
 passed to `Select`. Rules 1 to 3 and the code review cover those.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 27 — Every List and Page: Search, Header, Audit As You Go (owner rule 2026-12-01):
+-------------------
+Moved here from the erp-frontend agent so every agent and session follows the same UI standards.
+
+### Universal search on every list
+
+- Search covers every column the user can see, including joined text (customer, vendor, item code, part name, machine). Case-insensitive and partial.
+- Existing filters keep working; search narrows within them.
+- Use the search built into `ListHeader` (`@/ui/layout`, shared `SearchInput`); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
+- Reference: `apps/web/src/modules/sales-orders/routes/list.tsx` — term in the `search` URL param, debounced with `replace: true`, page reset to 1.
+- If a list searches server-side, missing columns are erp-backend's job: report them, never filter a partial page in the browser.
+- The placeholder names the columns ("Search code, customer, client PO…").
+
+### Header chrome — fix it in the shell, never on the page
+
+- `#topbar`, `#breadcrumbs`, `#pagetabs` (innovic-theme.css, rendered by routes/\_authenticated.tsx) read as one surface: no gap, no double border, the existing header background edge to edge.
+- Breadcrumbs, tabs, title and actions line up with `#content` padding on every page.
+- Never a page-local fix (negative margin, painted div, sticky hack). The shared files are SOLE-AGENT only — otherwise report the exact edit.
+- A header change touches every screen: name the pages to eyeball, including one narrow-width page.
+
+### Audit as you go — and change nothing else
+
+- On a page you touch, check search, header and alignment against the standards. Bring it up to standard and say so.
+- Preserve everything else exactly: design, behaviour, every permission gate, every filter and its default. A migration that drops a filter or a permission check is a failed migration — revert and report.
+- Never leave a page half-migrated; if it needs a contract or backend change, leave it working and report under COULD NOT DO.
+- Reference implementation for look and behaviour: the SO list, detail and create pages.
 -------------------
 
 

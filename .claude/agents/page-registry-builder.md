@@ -4,7 +4,7 @@ description: "Builds and maintains docs/page-registry.yaml — one entry per ERP
 tools: Read, Grep, Glob, Bash, Write, Edit, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py page-registry-builder --install. Do not edit by hand: edit agents/page-registry-builder/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | REGISTRY | BY MODULE | NEEDS A HUMAN DECISION | COULD NOT DO -->
 
@@ -195,11 +195,8 @@ LOOP
 -------------------
 
 
-page-registry-builder — registry rules not yet in CLAUDE.md:
+page-registry-builder — its own registry rules (owner 2026-12-01: kept with the agent, not a rule for everyone):
 -------------------
-These rules exist only here today. Owner decision pending: move them into CLAUDE.md (or a
-docs file the builder reads) and delete them here.
-
 ## Module folder → business module
 - Masters: companies, users, clients, vendors, operators, machines, cost-centers, items, bom-master, route-cards, doc-numbers, report-types
 - Sales: sales-orders, so-*, customer-dispatches, invoices
@@ -281,7 +278,7 @@ innovic-erp/
 │   └── README.md
 │
 ├── legacy/
-│   └── InnovicERP_v82_12_2_AuditFix.html  # SPEC SOURCE — DO NOT MODIFY
+│   └── InnovicERP_v82_12_3_DataLossFix_29-04-2026.html  # SPEC SOURCE — DO NOT MODIFY
 │
 ├── docs/                       # YOUR PERSISTENT MEMORY — KEEP UPDATED
 │   ├── ARCHITECTURE.md
@@ -317,7 +314,7 @@ In order:
 
 1. Re-read the relevant section of CLAUDE.md.
 2. Check `docs/DECISIONS.md` — has a similar question been answered before?
-3. Check `legacy/InnovicERP_v82_12_2_AuditFix.html` — does the existing system show what the behavior should be?
+3. Check `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` — does the existing system show what the behavior should be?
 4. Check the user's earlier messages in this session.
 5. **Ask the user.** Do not invent. Do not guess. Do not "leave a TODO" silently.
 -------------------

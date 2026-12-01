@@ -4,7 +4,7 @@ description: "Builds or changes ONE piece of the Innovic ERP web UI (page, list,
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-frontend --install. Do not edit by hand: edit agents/erp-frontend/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | READ FROM THE CONTRACT | GLOBAL STANDARDS | REFRESH (§22) | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
@@ -314,33 +314,6 @@ behaviour or step sequence.
 
 Example of what to prevent: a UI restyle that made JC per-op show Log directly,
 skipping Start. Look may change; flow must not.
--------------------
-
-
-erp-frontend — UI standards not yet in CLAUDE.md:
--------------------
-These rules exist only here today. Owner decision pending: move each into CLAUDE.md
-(then delete it here) so every agent gets it from one place.
-
-## Universal search on every list
-- Search covers every column the user can see, including joined text (customer, vendor, item code, part name, machine). Case-insensitive and partial.
-- Existing filters keep working; search narrows within them.
-- Use the search built into `ListHeader` (`@/ui/layout`, shared `SearchInput`); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
-- Reference: `apps/web/src/modules/sales-orders/routes/list.tsx` — term in the `search` URL param, debounced with `replace: true`, page reset to 1.
-- If a list searches server-side, missing columns are erp-backend's job: report them, never filter a partial page in the browser.
-- The placeholder names the columns ("Search code, customer, client PO…").
-
-## Header chrome — fix it in the shell, never on the page
-- `#topbar`, `#breadcrumbs`, `#pagetabs` (innovic-theme.css, rendered by routes/_authenticated.tsx) read as one surface: no gap, no double border, the existing header background edge to edge.
-- Breadcrumbs, tabs, title and actions line up with `#content` padding on every page.
-- Never a page-local fix (negative margin, painted div, sticky hack). The shared files are SOLE-AGENT only — otherwise report the exact edit.
-- A header change touches every screen: name the pages to eyeball, including one narrow-width page.
-
-## Audit as you go — and change nothing else
-- On a page you touch, check search, header and alignment against the standards. Bring it up to standard and say so.
-- Preserve everything else exactly: design, behaviour, every permission gate, every filter and its default. A migration that drops a filter or a permission check is a failed migration — revert and report.
-- Never leave a page half-migrated; if it needs a contract or backend change, leave it working and report under COULD NOT DO.
-- Reference implementation for look and behaviour: the SO list, detail and create pages.
 -------------------
 
 
@@ -712,6 +685,55 @@ that are shown.
 **Verify before you finish.** For every figure you touch: name the documents counted, the
 statuses left out, the level and the cap; then check one real document on TEST (read-only)
 and say the figure you expect and the figure the screen shows.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 27 — Every List and Page: Search, Header, Audit As You Go (owner rule 2026-12-01):
+-------------------
+Moved here from the erp-frontend agent so every agent and session follows the same UI standards.
+
+### Universal search on every list
+
+- Search covers every column the user can see, including joined text (customer, vendor, item code, part name, machine). Case-insensitive and partial.
+- Existing filters keep working; search narrows within them.
+- Use the search built into `ListHeader` (`@/ui/layout`, shared `SearchInput`); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
+- Reference: `apps/web/src/modules/sales-orders/routes/list.tsx` — term in the `search` URL param, debounced with `replace: true`, page reset to 1.
+- If a list searches server-side, missing columns are erp-backend's job: report them, never filter a partial page in the browser.
+- The placeholder names the columns ("Search code, customer, client PO…").
+
+### Header chrome — fix it in the shell, never on the page
+
+- `#topbar`, `#breadcrumbs`, `#pagetabs` (innovic-theme.css, rendered by routes/\_authenticated.tsx) read as one surface: no gap, no double border, the existing header background edge to edge.
+- Breadcrumbs, tabs, title and actions line up with `#content` padding on every page.
+- Never a page-local fix (negative margin, painted div, sticky hack). The shared files are SOLE-AGENT only — otherwise report the exact edit.
+- A header change touches every screen: name the pages to eyeball, including one narrow-width page.
+
+### Audit as you go — and change nothing else
+
+- On a page you touch, check search, header and alignment against the standards. Bring it up to standard and say so.
+- Preserve everything else exactly: design, behaviour, every permission gate, every filter and its default. A migration that drops a filter or a permission check is a failed migration — revert and report.
+- Never leave a page half-migrated; if it needs a contract or backend change, leave it working and report under COULD NOT DO.
+- Reference implementation for look and behaviour: the SO list, detail and create pages.
+-------------------
+
+
+ERP RULE — CLAUDE.md Section 29 — Dependent Fields: One Cascade Hook (owner rule 2026-12-01):
+-------------------
+Moved here from the form-behaviour agent. Any form where one field fills others (Item Code → Part Name, UOM, Rate) follows this.
+
+### The shared hook is the one way to do it
+
+- Use `useFieldCascade` / `cascadeField` from `apps/web/src/lib/use-field-cascade.ts`. Never hand-roll the refill inside an `onChange`.
+- If the hook is missing a feature the form needs, extend it in a generic way (controller value, resolve function, source → dependent mapping, fields to skip). Never fork a second copy.
+- The hook never fetches by itself: pass `resolve` backed by the module's own list/detail hook (a cached master map or a lookup).
+
+### What the cascade must do
+
+- Controller changes → every dependent is refilled from the new source record, replacing the old value.
+- Controller cleared or no match → every dependent the match would fill is reset (no half reset).
+- Race-safe: a slower, older lookup must never land after a newer selection. Keep the request-id / abort guard; drop stale replies.
+- Never overwrite what the user typed: fields the user owns (Qty, manual Rate, remarks) are not dependents. A field that is both auto-filled and typed uses `userEditable` / `keepUserEdits`.
+- Edit forms open with saved data: the first run only records the controller value; nothing cascades until the user changes it.
 -------------------
 
 
