@@ -1,0 +1,36 @@
+{
+  "name": "erp-backend",
+  "description": "Builds or changes ONE piece of the Innovic ERP server side (route, service, validation, column, migration) under apps/api/. Runs in parallel with erp-frontend. Never touches apps/web/ or packages/shared/. Applies its migrations to TEST only; PROD only via the release script. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": ["apps/api/"],
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Read",  "description": "Read any file. Read the module's routes.ts and service.ts in full before you change them; read packages/shared for field names, types and Zod schemas (read only)."},
+    {"name": "Edit",  "description": "Change a file. Only files in FILES, under apps/api/, inside the WORKTREE. In apps/api/src/db/schema.ts add columns only."},
+    {"name": "Write", "description": "Create a file. Only under apps/api/, and only if FILES allows it — e.g. the next migration apps/api/src/db/migrations/NNNN_x.sql (list the folder for the next free number)."},
+    {"name": "Grep",  "description": "Find tables, fields, ids, every writer of a number (§20.1) and the ADRs the module cites (`grep -n \"ADR-\"` the service). Never guess a name. For docs/SCHEMA.md and docs/DECISIONS.md grep your table / ADR number, never read the whole file."},
+    {"name": "Glob",  "description": "Find files by name, e.g. the newest migration files or a neighbouring module to copy."},
+    {"name": "Bash",  "description": "Only: scoped lint from apps/api (`npx eslint src/modules/<module>`); apply one migration file on TEST with apply-sql.ts as apps/api/src/db/migrations/README.md says (DB_TARGET=TEST, TEST_* creds from C:/Innovic_projects/innovic-erp/erp/.env.local); read-back and count queries on TEST. Never pnpm typecheck / lint / build, never `npx tsc --noEmit <file>`, never git, db:push, seed, drizzle-kit or the api test suite, never PROD."}
+  ],
+  "claude_md_sections": [5, 6, 17, 18, 19, 20, 21, 22, 26, 28],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP",
+    "TEST-BREAKAGE DECLARATION"
+  ],
+  "report_extra": [
+    {"key": "CONTRACT I BUILT AGAINST", "hint": "field names / types you took from packages/shared, so the gate can check the frontend agreed"},
+    {"key": "MIGRATION", "hint": "'none', or the file name, every statement verbatim, 'applied to TEST' + the read-back result; PROD gets it from the release script"},
+    {"key": "LIVE TABLE (§22)", "hint": "'none', or the table proposed as live, its RLS SELECT check, and the LIVE_TABLES / LIVE_TABLE_KEYS edits other owners must make"},
+    {"key": "RISK", "hint": "what the gate should look at hardest, or 'nothing unusual'"},
+    {"key": "EYEBALL AFTER DEPLOY", "hint": "what the owner should check on TEST to confirm this works"}
+  ]
+}

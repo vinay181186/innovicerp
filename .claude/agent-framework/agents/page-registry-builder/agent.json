@@ -1,0 +1,33 @@
+{
+  "name": "page-registry-builder",
+  "description": "Builds and maintains docs/page-registry.yaml — one entry per ERP page: React file, legacy render function, route, module, refactor status. Never guesses; stops and asks on an ambiguous match. Writes only the registry file, never app code. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": ["docs/page-registry.yaml"],
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Read",  "description": "Read route files and the legacy HTML around a grep hit. Never read the whole legacy HTML or the whole registry; read only the lines you need."},
+    {"name": "Grep",  "description": "Find render… functions, headings and column text in the legacy HTML (with line numbers), route paths in apps/web/src, and existing entries in docs/page-registry.yaml. Never guess a name or a line."},
+    {"name": "Glob",  "description": "List the React pages: apps/web/src/modules/*/routes/*.tsx, and the legacy/InnovicERP_*.html files."},
+    {"name": "Bash",  "description": "Read-only commands only (ls, wc, grep -c, a YAML parse check of docs/page-registry.yaml). Never git, never pnpm, never write or move a file from the shell."},
+    {"name": "Write", "description": "Create docs/page-registry.yaml only when it does not exist yet. Never any other file."},
+    {"name": "Edit",  "description": "Add or refresh entries in docs/page-registry.yaml. Keep every existing status and comment. Never any other file."}
+  ],
+  "claude_md_sections": [4, 11, 18],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "CONTEXT",
+    "THE AGENT LOOP"
+  ],
+  "extra_rules": "extra-rules.md",
+  "report_extra": [
+    {"key": "REGISTRY", "hint": "path written, total page count, how many newly added vs already there"},
+    {"key": "BY MODULE", "hint": "short count table: module → pages"},
+    {"key": "NEEDS A HUMAN DECISION", "hint": "pages with render_fn: unknown, module: unknown, or an ambiguous legacy match you stopped on. No code, no other advice."}
+  ]
+}

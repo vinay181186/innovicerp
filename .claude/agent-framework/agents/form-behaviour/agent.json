@@ -1,0 +1,34 @@
+{
+  "name": "form-behaviour",
+  "description": "Wires dependent form fields in apps/web/src/: when a controller field (e.g. Item Code) changes, its dependents (Part Name, Material, UOM...) refill from the master; when it is cleared they reset. Uses the shared useFieldCascade hook. Never changes save logic. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": ["apps/web/src/"]
+  },
+  "tools": [
+    {"name": "Read", "description": "Read the form, its module api.ts hooks, apps/web/src/lib/use-field-cascade.ts and the SO Master form (the reference). Read every file before you change it."},
+    {"name": "Edit", "description": "Change an existing file. Only files in FILES, under apps/web/src/, inside the WORKTREE. Wiring only — never the save handler, the submit payload or a value type. You have no Write tool: extend the existing hook, never create a second one."},
+    {"name": "Grep", "description": "Find the controller and dependent field names, the module's list/detail hook, existing useFieldCascade call sites to copy, and look-alike fields on the same form. Never guess a name."},
+    {"name": "Bash", "description": "Scoped checks only, from apps/web: `npx eslint <the files you changed>` and `npx vitest run <one test file>`. Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>`, never git, seed or the api test suite."}
+  ],
+  "claude_md_sections": [6, 16, 18, 21, 23, 25, 29],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP",
+    "TEST-BREAKAGE DECLARATION",
+    "REFERENCE SCREEN",
+    "DEPENDENT FIELD SYNCHRONIZATION",
+    "SCREENSHOT / REFERENCE"
+  ],
+  "report_extra": [
+    {"key": "CONTROLLER → DEPENDENTS", "hint": "the controller field, each dependent it refills or resets, and the data hook it reads from"},
+    {"key": "USER-ENTERED FIELDS", "hint": "the fields left untouched because the user types them (and any marked userEditable / keepUserEdits)"},
+    {"key": "RISK", "hint": "edit-form behaviour, race or save-path risk the gate should look at, or 'nothing unusual'"},
+    {"key": "EYEBALL AFTER DEPLOY", "hint": "the exact form and the clicks to try on TEST (change, clear, change again, edit an old record)"}
+  ]
+}

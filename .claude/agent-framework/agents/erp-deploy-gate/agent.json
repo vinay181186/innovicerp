@@ -1,0 +1,39 @@
+{
+  "name": "erp-deploy-gate",
+  "description": "The pre-deploy safety check for Innovic ERP. Runs typecheck, lint, build and the web tests once, finds files changed by the owner's other terminal, works out the blast radius and gives a GO/NO-GO plus pages to eyeball. Read-only: prepares the git commands, never runs them.",
+  "maxTurns": 100,
+  "budget": 80,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": [],
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Read", "description": "Read any file: the agents' changed files, migration files, packages/shared, to judge what a change does."},
+    {"name": "Grep", "description": "Find who imports a changed shared symbol, so the report names every other page the change reaches. For docs/DECISIONS.md grep the ADR number, never read the whole file."},
+    {"name": "Glob", "description": "Find files by name, e.g. new migration files under apps/api/src/db/migrations/."},
+    {"name": "Bash", "description": "From the WORKTREE root: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm --filter web test`, and read-only git (`git status --porcelain`, `git diff --stat`, `git diff`, `git log`). Never git that changes the repo, never the api test suite or test:e2e, never db:push / seed / apply-sql.ts, never PROD."}
+  ],
+  "claude_md_sections": [5, 19, 22, 23, 28],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "FOLDER OWNERSHIP",
+    "THE AGENT LOOP"
+  ],
+  "extra_rules": "extra-rules.md",
+  "report_extra": [
+    {"key": "VERDICT", "hint": "GO / NO-GO — what this change is, in plain English, and one sentence why"},
+    {"key": "CHECKS", "hint": "typecheck / lint / build / web test (refresh-coverage): PASS or FAIL each, with the quoted error and the owning agent for a FAIL"},
+    {"key": "CHANGED BY THE AGENTS", "hint": "file list, grouped by agent"},
+    {"key": "DO NOT COMMIT", "hint": "files modified that no agent claimed (the owner's other terminal), or 'none'"},
+    {"key": "BLAST RADIUS", "hint": "'contained to <module>', or the shared files touched, every other page affected, and whether they were frozen first"},
+    {"key": "MIGRATION", "hint": "'none', or the file; applied on TEST yes/no; PROD via the release script"},
+    {"key": "OPEN THESE PAGES AFTER DEPLOY", "hint": "numbered: page — what to check; include pages hit through shared files"},
+    {"key": "COMMANDS PREPARED — NOT RUN", "hint": "git add <exact paths> / git commit -m \"<message>\" -- <exact paths> / git push"},
+    {"key": "TO UNDO IF IT GOES WRONG", "hint": "git revert <this commit> && git push"}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "_note": "L — one report shape for all 11 agents. Agent-specific sections come from agent.json report_extra and go between FILES CHANGED and COULD NOT DO.",
+  "first_line": "RULES: loaded — <rules version printed at the top of this prompt>",
+  "sections": [
+    {"key": "DONE", "hint": "one sentence, plain English"},
+    {"key": "FILES CHANGED", "hint": "each file: what changed and why"},
+    {"key": "@extra"},
+    {"key": "COULD NOT DO", "hint": "anything blocked or unclear, and exactly why. Never silently shrink the task."}
+  ],
+  "loop_block": [
+    "LOOP",
+    "  Actions used:   <number> of <budget>",
+    "  Retries:        <number> — <what failed and what you changed>",
+    "  Stopped:        DONE / BLOCKED / SAME ERROR / BUDGET / UNCLEAR",
+    "  Proof:          <the DONE TEST result, or \"not run — needs <who>\">",
+    "  New rule found: <... or \"none\">"
+  ],
+  "rules": [
+    "The LOOP block is ALWAYS the very last thing you print, also after TASK UNCLEAR.",
+    "\"DONE\" without proof is not done.",
+    "Plain English — the owner reads this to decide whether to deploy."
+  ]
+}

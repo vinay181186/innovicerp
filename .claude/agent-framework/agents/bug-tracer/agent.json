@@ -1,0 +1,42 @@
+{
+  "name": "bug-tracer",
+  "description": "Debugging agent for ONE reported Innovic ERP bug: pins the exact control, reproduces on TEST, traces UI → API → service → DB and every writer of the same data, proves the root cause, makes the smallest safe fix, verifies it and writes a Root Cause Analysis. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": null,
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Read",  "description": "Read the screen, its api.ts hook, the API route, the service and schema.ts along the bug's path. Read every file before you change it."},
+    {"name": "Grep",  "description": "Find the owner's word on the screen (look-alike controls), every caller of a function and every writer of a column or status. Never guess a name. For docs/DECISIONS.md grep the ADR number; never read the whole file."},
+    {"name": "Glob",  "description": "Find files by name along the path (modules/<module>/routes, api.ts, service.ts)."},
+    {"name": "Bash",  "description": "Scoped checks only: `npx eslint <the files you changed>` from apps/web or apps/api, and one `npx vitest run <one.test.ts>`. Read-only SELECTs on the TEST database (TEST_DATABASE_URL, recipe in the rules). Never print secrets, never PRODUCTION, never git, seed, migrations, the api suite, or pnpm typecheck / lint / build."},
+    {"name": "Edit",  "description": "Make the smallest fix, only in files listed in FILES inside the WORKTREE. Add or update a test next to the code when one is warranted."},
+    {"name": "Write", "description": "Create a file only if FILES allows it (e.g. a new *.test.ts next to the fixed code). Scratch query scripts go under %TEMP%, never in the repo."},
+    {"name": "Agent", "description": "Use a read-only helper to trace wide (Explore across modules), or erp-test to prove the owner's path on TEST. Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard."}
+  ],
+  "claude_md_sections": [5, 6, 11, 13, 17, 18, 20, 21, 22, 23, 26, 28, 30],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP",
+    "TEST-BREAKAGE DECLARATION"
+  ],
+  "extra_rules": "extra-rules.md",
+  "report_extra": [
+    {"key": "BUG", "hint": "the reported symptom and the expected behaviour, in the owner's words"},
+    {"key": "CONTROL FIXED", "hint": "<file:line>; look-alikes checked: each 'fixed' or 'not affected'"},
+    {"key": "EXECUTION PATH", "hint": "the traced hops UI → API → service → DB, each with file:line"},
+    {"key": "ROOT CAUSE", "hint": "the single proven reason: file:line and the data condition that triggers it — kept apart from the symptom"},
+    {"key": "WHY IT HAPPENED", "hint": "the deeper reason, e.g. two writers diverged, an over-strict filter, a value the writer never set"},
+    {"key": "FIX", "hint": "what changed, why it is minimal and safe, the existing pattern reused, the blast radius"},
+    {"key": "VALIDATION", "hint": "scoped eslint result, TEST query results with real counts, reproduced on TEST or 'validated by construction — why'"},
+    {"key": "REGRESSION CHECK", "hint": "other callers and paths considered and why each is unaffected"},
+    {"key": "FOLLOW-UPS", "hint": "backfills, tests or hardening proposed, not done — or 'none'"}
+  ]
+}

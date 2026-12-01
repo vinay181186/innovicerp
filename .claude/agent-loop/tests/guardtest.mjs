@@ -1,11 +1,17 @@
 // Test suite for erp-agent-guard.mjs and check-loop-block.mjs — pipes sample hook inputs.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 // Tests the repo copy by default; pass a folder to test another copy (e.g. ~/.claude/hooks).
 const DIR = process.argv[2] || fileURLToPath(new URL('../hooks/', import.meta.url));
 const G = DIR + '/erp-agent-guard.mjs';
 const L = DIR + '/check-loop-block.mjs';
 const SID = 'guardtest-' + Date.now();
+// Tests never read the LIVE agent files (stamps / report sections); 7b and 6b point this at their own temp files.
+const NO_AGENTS = path.join(os.tmpdir(), 'guardtest-no-agents');
+process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
 let pass = 0, fail = 0;
 function run(script, mode, obj) {
   const r = spawnSync('node', mode ? [script, mode] : [script], { input: JSON.stringify(obj), encoding: 'utf8' });
@@ -87,6 +93,107 @@ t('page-registry-builder writes registry', 'ALLOW', 'action', G1('page-registry-
 t('MAIN session git commit (not guarded)', 'ALLOW', 'action', { session_id: SID, tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
 t('Explore helper git commit (not guarded)', 'ALLOW', 'action', G1('Explore', 'Bash', { command: 'git commit -m x' }));
 
+console.log('--- 4b. step 0 safety holes (2026-12-01)');
+// 4. seed
+t('pnpm seed', 'BLOCK', 'action', B('Bash', { command: 'pnpm seed' }));
+t('pnpm --filter @innovic/api seed', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api seed' }));
+t('cd apps/api && npm run seed', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && npm run seed' }));
+t('tsx src/db/seed.ts', 'BLOCK', 'action', B('Bash', { command: 'npx tsx src/db/seed.ts' }));
+t('grep seed (reading only)', 'ALLOW', 'action', B('Bash', { command: 'grep -rn seed apps/api/src/db' }));
+// 5. api suite + drizzle-kit generate
+t('pnpm --filter @innovic/api test', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api test' }));
+t('pnpm -F api test', 'BLOCK', 'action', B('Bash', { command: 'pnpm -F api test' }));
+t('cd apps/api && pnpm test', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && pnpm test' }));
+t('cd apps/api && npx vitest run', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && npx vitest run' }));
+t('pnpm -r test (whole suite)', 'BLOCK', 'action', B('Bash', { command: 'pnpm -r test' }));
+t('api unit tests (no DB) allowed', 'ALLOW', 'action', B('Bash', { command: 'pnpm --filter @innovic/api test:unit' }));
+t('TEST migration with a test.env path allowed', 'ALLOW', 'action', B('Bash', { command: 'DB_TARGET=TEST pnpm --filter @innovic/api exec dotenv -e ../../erp/test.env -- tsx src/db/apply-sql.ts src/db/migrations/0270_x.sql' }));
+t('pnpm --filter @innovic/api run test', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api run test -- service' }));
+t('pnpm --filter @innovic/api exec vitest', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api exec vitest run' }));
+t('api exec dotenv … vitest', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api exec dotenv -e x.env -- vitest run' }));
+t('web tests allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web test' }));
+t('cd apps/web && pnpm test allowed', 'ALLOW', 'action', A('Bash', { command: 'cd apps/web && pnpm test' }));
+t('typecheck allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web typecheck 2>&1 | tail -20' }));
+t('drizzle-kit generate', 'BLOCK', 'action', B('Bash', { command: 'npx drizzle-kit generate' }));
+t('pnpm db:generate', 'BLOCK', 'action', B('Bash', { command: 'pnpm db:generate' }));
+// 6. shell writes into another agent's folder
+t('frontend: cp into apps/api', 'BLOCK', 'action', A('Bash', { command: 'cp apps/web/src/a.ts apps/api/src/a.ts' }));
+t('frontend: echo > apps/api file', 'BLOCK', 'action', A('Bash', { command: 'echo x > apps/api/src/x.ts' }));
+t('frontend: sed -i on packages/shared', 'BLOCK', 'action', A('Bash', { command: "sed -i 's/a/b/' packages/shared/src/x.ts" }));
+t('frontend: tee into e2e (erp-test folder)', 'BLOCK', 'action', A('Bash', { command: 'echo x | tee apps/web/e2e/x.spec.ts' }));
+t('frontend: cp FROM apps/api into apps/web', 'ALLOW', 'action', A('Bash', { command: 'cp apps/api/src/a.ts apps/web/src/a.ts' }));
+t('frontend: write own folder', 'ALLOW', 'action', A('Bash', { command: 'echo x > apps/web/src/x.ts' }));
+t('frontend: output to temp', 'ALLOW', 'action', A('Bash', { command: 'grep -rn x apps/api > /tmp/out.txt' }));
+t('frontend: 2>&1 is not a write', 'ALLOW', 'action', A('Bash', { command: 'cat apps/api/src/x.ts 2>&1 | head' }));
+t('backend: rm apps/web file', 'BLOCK', 'action', B('Bash', { command: 'rm apps/web/src/a.tsx' }));
+t('deploy-gate (read-only): echo > apps file', 'BLOCK', 'action', G1('erp-deploy-gate', 'Bash', { command: 'echo x > apps/web/src/a.ts' }));
+t('bug-tracer: shell write anywhere in worktree', 'ALLOW', 'action', G1('bug-tracer', 'Bash', { command: 'echo x > apps/api/src/x.ts' }));
+// 7. worktree on main (a temp git repo on branch main)
+const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-main-'));
+spawnSync('git', ['init', '-q', '-b', 'main', tmpRepo]);
+spawnSync('git', ['-C', tmpRepo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x']);
+t('card: WORKTREE on branch main', 'BLOCK', 'card', card('erp-frontend', CARD.replace('C:/Innovic_projects/innovic-erp/wt-layout', tmpRepo.replace(/\\/g, '/'))));
+t('card: WORKTREE on a feature branch', 'ALLOW', 'card', card('erp-frontend', CARD));
+fs.rmSync(tmpRepo, { recursive: true, force: true });
+// 7b. fresh rules — RULES-STAMP on a BUILT agent file (step 2, 2026-12-01)
+{
+  const rr = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-rules-'));
+  const g = (...a) => spawnSync('git', ['-C', rr, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
+  spawnSync('git', ['init', '-q', '-b', 'test', rr]);
+  fs.mkdirSync(path.join(rr, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(rr, 'CLAUDE.md'), 'rules v1\n');
+  fs.writeFileSync(path.join(rr, '.claude', 'agents', '_house-rules.md'), 'house v1\n');
+  g('add', '-A'); g('commit', '-q', '-m', 'v1'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  const blob = (p) => g('rev-parse', `origin/test:${p}`).stdout.trim();
+  const c1 = blob('CLAUDE.md'), h1 = blob('.claude/agents/_house-rules.md');
+  const agents = path.join(rr, '.claude', 'agents');
+  const put = (stamp) => fs.writeFileSync(path.join(agents, 'erp-frontend.md'), `---\nname: erp-frontend\n---\n${stamp}\nbody\n`);
+  process.env.ERP_GUARD_AGENTS_DIR = agents;
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  const t0 = Date.now();
+  t('stamp = origin/test rules → starts', 'ALLOW', 'card', card('erp-frontend', CARD));
+  const ms = Date.now() - t0; const fast = ms < 1500; fast ? pass++ : fail++;
+  console.log(`${fast ? 'PASS' : 'FAIL'} ${String(ms).padEnd(6)} card check with stamp takes ${ms} ms (limit 1500)`);
+  put(`<!-- RULES-STAMP: claude=${c1.slice(0, 12)} house=${h1.slice(0, 12)} -->`);
+  t('12-char stamp = origin/test → starts', 'ALLOW', 'card', card('erp-frontend', CARD));
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  fs.writeFileSync(path.join(rr, 'CLAUDE.md'), 'rules v2\n'); g('commit', '-qam', 'v2'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  t('CLAUDE.md changed on test → RULES STALE', 'BLOCK', 'card', card('erp-frontend', CARD));
+  const msg = run(G, 'card', card('erp-frontend', CARD)); const says = msg.includes('build_prompt.py erp-frontend --install'); says ? pass++ : fail++;
+  console.log(`${says ? 'PASS' : 'FAIL'} BLOCK  stale message gives the rebuild command`);
+  put(`<!-- RULES-STAMP: claude=${blob('CLAUDE.md')} house=${h1} -->`);
+  t('rebuilt (new stamp) → starts again', 'ALLOW', 'card', card('erp-frontend', CARD));
+  fs.writeFileSync(path.join(agents, '_house-rules.md'), 'house v2\n'); g('commit', '-qam', 'v3'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  t('_house-rules.md changed on test → RULES STALE', 'BLOCK', 'card', card('erp-frontend', CARD));
+  put('no stamp here (hand-written file)');
+  t('hand-written file, no stamp → not checked', 'ALLOW', 'card', card('erp-frontend', CARD));
+  put(`<!-- RULES-STAMP: claude=${c1} house=${h1} -->`);
+  g('update-ref', '-d', 'refs/remotes/origin/test');
+  t('origin/test missing → fail-open (starts)', 'ALLOW', 'card', card('erp-frontend', CARD));
+  t('agent file missing → not checked', 'ALLOW', 'card', card('erp-backend', CARD));
+  t('stale stamp never blocks Explore', 'ALLOW', 'card', card('Explore', 'find x'));
+  process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
+  fs.rmSync(rr, { recursive: true, force: true });
+}
+// 8. page-open.spec.ts
+t('erp-test edits page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Edit', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/apps/web/e2e/page-open.spec.ts' }));
+t('erp-test shell write page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Bash', { command: 'sed -i s/a/b/ apps/web/e2e/page-open.spec.ts' }));
+t('erp-test edits another spec', 'ALLOW', 'action', G1('erp-test', 'Edit', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/apps/web/e2e/grn.spec.ts' }));
+// 9 + 10. helpers started by ERP agents
+const AUD = (sub, prompt) => ({ session_id: SID, agent_id: 'AU-' + SID, agent_type: 'erp-module-auditor', tool_name: 'Agent', tool_input: { subagent_type: sub, prompt } });
+t('auditor starts general-purpose', 'BLOCK', 'card', AUD('general-purpose', 'implement the service'));
+t('auditor starts agent with no type', 'BLOCK', 'card', AUD('', 'implement the service'));
+t('auditor starts Explore (read-only)', 'ALLOW', 'card', AUD('Explore', 'find x'));
+t('auditor starts erp-backend with card', 'ALLOW', 'card', AUD('erp-backend', CARD));
+t('auditor starts erp-backend without card', 'BLOCK', 'card', AUD('erp-backend', 'implement the service'));
+t('MAIN session starts general-purpose', 'ALLOW', 'card', card('general-purpose', 'find x'));
+fs.mkdirSync(path.join(os.homedir(), '.claude', 'hooks', 'state'), { recursive: true });
+fs.writeFileSync(path.join(os.homedir(), '.claude', 'hooks', 'state', `bind-ET-${SID}.json`), JSON.stringify({ worktree: 'c:/innovic_projects/innovic-erp/wt-layout', type: 'erp-test' }));
+const ET = (prompt) => ({ session_id: SID, agent_id: 'ET-' + SID, agent_type: 'erp-test', tool_name: 'Agent', tool_input: { subagent_type: 'erp-frontend', prompt } });
+t('erp-test starts erp-frontend in ITS worktree', 'ALLOW', 'card', ET(CARD));
+t('erp-test starts erp-frontend in ANOTHER worktree', 'BLOCK', 'card', ET(CARD.replace('wt-layout', 'wt-test')));
+fs.rmSync(path.join(os.homedir(), '.claude', 'hooks', 'state', `bind-ET-${SID}.json`), { force: true });
+
 console.log('--- 5. same error repeated');
 const F = { ...A('Bash', { command: 'pnpm build' }), error: 'Exit code 1\nTS2304: Cannot find name foo', duration_ms: 120 };
 t('1st failure → nothing', 'ALLOW', 'fail', F);
@@ -104,5 +211,27 @@ x('DONE but proof empty', 'SENTBACK', S('LOOP\n  Actions used: 9\n  Stopped: DON
 x('no LOOP block', 'SENTBACK', S('all done'));
 x('BLOCKED with proof none (fine)', 'ACCEPT', S('LOOP\n  Actions used: 3\n  Stopped: BLOCKED\n  Proof: none'));
 x('Explore helper, no LOOP (not checked)', 'ACCEPT', { agent_id: 'E', agent_type: 'Explore', last_assistant_message: 'x' });
+
+console.log('--- 6b. report sections — parse_response on BUILT agents (step 3, 2026-12-01)');
+{
+  const ad = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-report-'));
+  fs.writeFileSync(path.join(ad, 'erp-frontend.md'), '---\nname: erp-frontend\n---\n<!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | REFRESH (§22) | COULD NOT DO -->\nbody');
+  process.env.ERP_GUARD_AGENTS_DIR = ad;
+  const LOOPOK = '\nLOOP\n  Actions used: 9\n  Stopped: DONE\n  Proof: column visible on TEST';
+  const FULL = 'RULES: loaded — b3290f5f\nDONE: added column\nFILES CHANGED: a.tsx — column\nREFRESH (§22): list root, live\nCOULD NOT DO: none' + LOOPOK;
+  x('built agent, every section', 'ACCEPT', S(FULL));
+  x('built agent, markdown headings (**DONE:**, ## FILES CHANGED:)', 'ACCEPT', S(FULL.replace('DONE:', '**DONE:**').replace('FILES CHANGED:', '## FILES CHANGED:')));
+  x('heading alone on its line (FILES CHANGED + next line)', 'ACCEPT', S(FULL.replace('FILES CHANGED: a.tsx — column', '  FILES CHANGED\n    a.tsx — column')));
+  x('heading word inside a sentence does not count', 'SENTBACK', S(FULL.replace('COULD NOT DO: none', 'I listed what I could not do above')));
+  x('built agent, REFRESH (§22) missing', 'SENTBACK', S(FULL.replace('REFRESH (§22): list root, live\n', '')));
+  x('built agent, RULES line missing', 'SENTBACK', S(FULL.replace(/^RULES.*\n/, '')));
+  const second = run(L, null, { ...S(FULL.replace('COULD NOT DO: none\n', '')), stop_hook_active: true });
+  const ok2 = !second.includes('"block"') && second.includes('COULD NOT DO'); ok2 ? pass++ : fail++;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} WARN     2nd miss → let through, warning names the section`);
+  x('built agent, BLOCKED report needs only LOOP', 'ACCEPT', S('Could not start\nLOOP\n  Actions used: 2\n  Stopped: BLOCKED\n  Proof: none'));
+  x('hand-written agent (no sections line) → LOOP only', 'ACCEPT', { ...S('done' + LOOPOK), agent_type: 'erp-backend' });
+  process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
+  fs.rmSync(ad, { recursive: true, force: true });
+}
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);

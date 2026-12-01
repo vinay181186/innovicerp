@@ -1,6 +1,7 @@
 // ERP agent guard — owner-approved locks for THE AGENT LOOP (2026-11-25).
 // One script, four modes (argv[2]):
-//   card   PreToolUse  Agent|Task  → refuse an ERP agent whose brief lacks the 5-line card
+//   card   PreToolUse  Agent|Task  → refuse an ERP agent whose brief lacks the 5-line card,
+//                                    or whose BUILT agent file has a stale RULES-STAMP
 //   start  SubagentStart           → bind the brief's WORKTREE to the new agent id
 //   action PreToolUse  Edit|Write|NotebookEdit|Bash (inside ERP agents only)
 //                                  → block git writes, PROD, innovicerp, ~/.claude, other
@@ -15,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const HOME = os.homedir();
 const STATE = path.join(HOME, '.claude', 'hooks', 'state');
@@ -33,7 +35,8 @@ const OWN = {
   'legacy-page-refactor': { allow: ['apps/web/src/'] },
   'form-behaviour': { allow: ['apps/web/src/'] },
   'erp-backend': { allow: ['apps/api/'] },
-  'erp-test': { allow: ['apps/web/e2e/'] },
+  // page-open.spec.ts is the release script's safety check (CLAUDE.md §23) — erp-test may not weaken it (2026-12-01).
+  'erp-test': { allow: ['apps/web/e2e/'], deny: ['apps/web/e2e/page-open.spec.ts'] },
   'page-registry-builder': { allow: ['docs/page-registry.yaml'] },
   'erp-work-orchestrator': { allow: ['docs/page-registry.yaml'] },
   'bug-tracer': { allow: null },
@@ -76,9 +79,47 @@ function cardWorktree(prompt) {
   const m = prompt.match(/^\s*\**WORKTREE\**\s*:\s*\**\s*`?([^`\n*]+)`?/im);
   return m ? m[1].trim() : '';
 }
+// Helpers an ERP agent may start: read-only ones. general-purpose (or no type) can edit and is
+// not guarded, so an ERP agent must use the ERP agent that owns the folder instead (2026-12-01).
+const READ_HELPERS = new Set(['Explore', 'Plan', 'claude-code-guide', 'web-fetch']);
+
+function branchOf(dir) {
+  try {
+    return execFileSync('git', ['-C', dir, 'branch', '--show-current'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return ''; } // not a git folder / git missing → no opinion
+}
+
+// ---------- fresh rules (step 2, owner 2026-12-01) ----------
+// An agent file BUILT by .claude/agent-framework/build_prompt.py carries a RULES-STAMP line: the git
+// blob ids of CLAUDE.md and _house-rules.md it was built from. If origin/test has a different
+// version, the agent would run on old rules → refuse until it is rebuilt. Hand-written agent files
+// (no stamp) are not checked. Any error (no git, no ref) → allow.
+function staleRules(type) {
+  try {
+    const dir = process.env.ERP_GUARD_AGENTS_DIR || path.join(HOME, '.claude', 'agents');
+    const text = fs.readFileSync(path.join(dir, `${type}.md`), 'utf8');
+    const m = text.match(/RULES-STAMP:\s*claude=([0-9a-f]{7,40})\s+house=([0-9a-f]{7,40})/);
+    if (!m) return '';
+    const out = execFileSync('git', ['-C', fs.realpathSync(dir), 'rev-parse', 'origin/test:CLAUDE.md',
+      'origin/test:.claude/agents/_house-rules.md'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim().split(/\s+/);
+    if (out.length !== 2) return '';
+    const bad = [];
+    if (!out[0].startsWith(m[1])) bad.push('CLAUDE.md');
+    if (!out[1].startsWith(m[2])) bad.push('_house-rules.md');
+    return bad.join(' and ');
+  } catch { return ''; }
+}
+
 function modeCard(input) {
   const ti = input.tool_input || {};
   const type = ti.subagent_type || '';
+  const caller = input.agent_type || '';
+  if (ERP_AGENTS.has(caller) && !ERP_AGENTS.has(type) && !READ_HELPERS.has(type)) {
+    deny(input, `Blocked: ${caller} may not start "${type || 'general-purpose'}" — it can edit files and the guard does not watch it. ` +
+      'Send code work to the ERP agent that owns the folder (erp-backend for apps/api, erp-frontend for apps/web) with the 5-line task card. ' +
+      `Read-only helpers allowed: ${[...READ_HELPERS].join(', ')}.`, 'HELPER');
+  }
   if (!ERP_AGENTS.has(type)) return;
   const prompt = String(ti.prompt || '');
   const missing = CARD.filter((k) => !new RegExp(`^\\s*[-*>]*\\s*\\**${k.replace(' ', '\\s+')}\\**\\s*:`, 'im').test(prompt));
@@ -89,6 +130,22 @@ function modeCard(input) {
   const wt = norm(cardWorktree(prompt)).replace(/\/$/, '');
   if (/\/innovicerp(\/|$)/.test(wt + '/')) {
     deny(input, `ERP agent "${type}" not started: WORKTREE is innovicerp (the main checkout). Use a wt-* worktree on test.`, 'CARD-WT');
+  }
+  if (wt && branchOf(wt) === 'main') {
+    deny(input, `ERP agent "${type}" not started: WORKTREE ${wt} is on branch main. Work happens on test or a feature branch; main changes only through the release script.`, 'CARD-MAIN');
+  }
+  // A helper started by an ERP agent works in the SAME worktree as its parent.
+  if (ERP_AGENTS.has(caller) && input.agent_id) {
+    const parent = readJson(path.join(STATE, `bind-${input.agent_id}.json`), null);
+    if (parent && parent.worktree && wt !== parent.worktree) {
+      deny(input, `Blocked: ${caller} started ${type} with WORKTREE ${wt || '(none)'}; it must be your own WORKTREE ${parent.worktree}.`, 'CARD-WT');
+    }
+  }
+  const stale = staleRules(type);
+  if (stale) {
+    deny(input, `ERP agent "${type}" not started: RULES STALE — ${stale} changed on test after its agent file was built, ` +
+      'so it would work to old rules. Main session: run `python .claude/agent-framework/build_prompt.py ' + type +
+      ' --install` in a worktree on test, commit + push to test, then re-pin wt-agents (git -C wt-agents checkout --detach origin/test).', 'RULES-STALE');
   }
   ensureState();
   const f = path.join(STATE, `brief-${input.session_id}-${type}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
@@ -118,9 +175,19 @@ const GIT_WRITE = /\bgit\b(?:\s+-[cC]\s+\S+)*\s+(commit|push|reset|checkout|swit
 const PROD = [
   [/DB_TARGET\s*=\s*['"]?PROD/i, 'DB_TARGET=PROD'],
   [/ctbrlcdwfddhlscnoyos/i, 'the PRODUCTION Supabase project'],
-  [/drizzle-kit\s+(migrate|push|drop|up)/i, 'drizzle-kit migrate/push'],
-  [/\bdb:(push|seed|migrate|reset)\b/i, 'db:push / seed / migrate'],
+  [/drizzle-kit\s+(migrate|push|drop|up|generate)/i, 'drizzle-kit migrate/push/generate'],
+  [/\bdb:(push|seed|migrate|reset|generate)\b/i, 'db:push / seed / migrate / generate'],
   [/release-prod\.sh/i, 'the PROD release script'],
+];
+// Never run by an agent (owner 2026-12-01): seeding refills the TEST database; the api suite
+// writes to the TEST ledger (main session only). Web tests, typecheck and lint stay allowed.
+const BANNED = [
+  [/\b(pnpm|npm|yarn)\b[^|;&]*\b(run\s+)?seed\b/i, 'seeding the database (pnpm seed)'],
+  [/\btsx\b[^|;&]*\bseed[\w.-]*\.ts\b/i, 'seeding the database (seed.ts)'],
+  // "test" must be the script run right after the filter (a path like .../test.env is not the suite — 2026-12-01)
+  [/\b(pnpm|npm|yarn)\b[^|;&]*(--filter|-F)\s+['"]?(@innovic\/)?api['"]?\s+((run\s+)?test(?!:unit)\b|(exec\s+)?vitest\b|exec\b[^|;&]*\bvitest\b)/i, 'the api test suite'],
+  [/\bapps[\\/]+api\b[^|;&]*&&\s*(pnpm|npm|npx|yarn)\s+(run\s+)?(test(?!:unit)|vitest)\b/i, 'the api test suite'],
+  [/\bpnpm\s+(-r|--recursive)\s+(run\s+)?test\b/i, 'the whole test suite (includes the api suite)'],
 ];
 const SHELL_WRITE = /(\bsed\s+-i|\s>>?\s*\S|\btee\b|\bcp\b|\bmv\b|\brm\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b|\bRemove-Item\b|\bNew-Item\b|writeFileSync|\bperl\s+-pi)/i;
 
@@ -144,6 +211,38 @@ function checkPath(input, raw) {
   if (own.deny && own.deny.some((a) => rel.startsWith(a))) deny(input, `Blocked: ${rel} is owned by another agent (folder ownership). STOP and report the exact edit you would make.`, 'OWNERSHIP');
 }
 
+// Files a shell command WRITES to (not the ones it only reads).
+function shellTargets(cmd) {
+  const out = [];
+  const unq = (s) => s.replace(/^['"]|['"]$/g, '');
+  for (const seg of cmd.split(/&&|\|\||;|\|/)) {
+    const s = seg.trim();
+    for (const m of s.matchAll(/(?:^|[^0-9&>])>>?\s*([^\s;&|<>]+)/g)) if (!/^&\d|^\/dev\/null$|^nul$/i.test(m[1])) out.push(unq(m[1]));
+    const words = s.split(/\s+/).map(unq).filter(Boolean);
+    const cmdName = (words[0] || '').toLowerCase();
+    const args = words.slice(1).filter((w) => !w.startsWith('-') && !/^[<>]/.test(w));
+    if (['cp', 'mv'].includes(cmdName) && args.length >= 2) out.push(args[args.length - 1]);
+    else if (cmdName === 'tee') out.push(...args);
+    else if (['rm', 'remove-item', 'set-content', 'out-file', 'add-content', 'new-item'].includes(cmdName)) out.push(...args);
+    else if (cmdName === 'sed' && /\s-i\b/.test(s)) out.push(...args.slice(1));
+    else if (cmdName === 'perl' && /\s-p?i\b/.test(s)) out.push(...args.slice(1));
+  }
+  return out.filter((t) => /[\\/.]/.test(t));
+}
+
+// Same rules as checkPath, for a path that may be relative ("apps/api/x.ts").
+function checkShellTarget(input, raw) {
+  const p = norm(raw);
+  if (/^[a-z]:\//.test(p) || p.startsWith('/')) return checkPath(input, raw);
+  const m = p.match(/(?:^|\/)((?:apps|packages|docs|release|\.github|\.claude)\/.*)$/);
+  if (!m) return; // a plain file name in the current folder: folder unknown, Edit/Write rules still apply
+  const own = OWN[input.agent_type];
+  const rel = m[1];
+  if (!own) deny(input, `Blocked: ${input.agent_type} is a read-only agent and may not write files (${raw}).`, 'READONLY');
+  if (own.allow && !own.allow.some((a) => rel.startsWith(a))) deny(input, `Blocked: shell write to ${rel} — ${input.agent_type} may change only ${own.allow.join(', ')} (folder ownership). STOP and report the exact change you would make.`, 'OWNERSHIP');
+  if (own.deny && own.deny.some((a) => rel.startsWith(a))) deny(input, `Blocked: shell write to ${rel} — not yours to change (folder ownership). STOP and report the exact change you would make.`, 'OWNERSHIP');
+}
+
 function modeAction(input) {
   const type = input.agent_type || '';
   if (!ERP_AGENTS.has(type)) return; // main session + built-in helpers: not guarded
@@ -160,6 +259,9 @@ function modeAction(input) {
     for (const [re, what] of PROD) if (re.test(cmd)) deny(input, `Blocked: ${what} — agents never touch PRODUCTION or run schema push/seed. TEST migrations go through apply-sql.ts without DB_TARGET=PROD.`, 'PROD');
     if (/innovicerp/i.test(cmd) && SHELL_WRITE.test(cmd)) deny(input, 'Blocked: shell command writes into innovicerp (the main checkout). Work in your WORKTREE.', 'INNOVICERP');
     if (/\.claude[\\/](settings|hooks|agents|CLAUDE\.md)/i.test(cmd) && SHELL_WRITE.test(cmd)) deny(input, 'Blocked: agents may not change Claude settings, hooks or agent files.', 'CLAUDE-DIR');
+    for (const [re, what] of BANNED) if (re.test(cmd)) deny(input, `Blocked: ${what} — agents never run this. Say in your report what should be run; the main session decides.`, 'BANNED');
+    // A shell write is held to the same folder rules as Edit/Write (2026-12-01).
+    if (SHELL_WRITE.test(cmd)) for (const tgt of shellTargets(cmd)) checkShellTarget(input, tgt);
     return;
   }
   if (['Edit', 'Write', 'NotebookEdit', 'MultiEdit'].includes(input.tool_name)) {

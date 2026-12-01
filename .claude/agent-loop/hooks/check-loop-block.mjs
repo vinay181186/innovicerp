@@ -2,6 +2,10 @@
 // Every ERP agent report must end with the LOOP block. If it is missing, the agent is sent
 // back once to add it; a second miss is let through with a warning. Every result is logged to
 // ~/.claude/agent-loop-log.tsv so the follow-up check can count them.
+// Step 3 (owner 2026-12-01, Coursera course 2 parse_response): an agent file BUILT by
+// .claude/agent-framework carries a REPORT-SECTIONS line. For those agents a "Stopped: DONE" report
+// is parsed into its sections and sent back once if any required section is missing.
+// Hand-written agent files (no line) keep the LOOP-only check.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +15,27 @@ const ERP_AGENTS = new Set([
   'erp-test', 'erp-work-orchestrator', 'form-behaviour', 'legacy-canonical-mapper',
   'legacy-page-refactor', 'page-registry-builder',
 ]);
+
+// ---- parse_response (course M2/M3): report text -> { sections, missing } ----
+function requiredSections(type) {
+  try {
+    const dir = process.env.ERP_GUARD_AGENTS_DIR || path.join(os.homedir(), '.claude', 'agents');
+    const m = fs.readFileSync(path.join(dir, `${type}.md`), 'utf8').match(/REPORT-SECTIONS:\s*([^\n]*?)\s*-->/);
+    return m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : [];
+  } catch { return []; }
+}
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function parseReport(text, keys) {
+  const sections = {};
+  const missing = [];
+  for (const k of keys) {
+    // a heading line: optional markdown (#, >, *, -, **) then the KEY then ":" (bold colon allowed)
+    const re = new RegExp(`^[\\s#>*_-]*\\**${esc(k).replace(/ /g, '\\s+')}\\**[ \\t]*(?::\\**[ \\t]*([^\\n]*)|$)`, 'im');   // "KEY: text" or "KEY" alone on its line
+    const m = text.match(re);
+    if (m) sections[k] = (m[1] || '').trim(); else missing.push(k);
+  }
+  return { sections, missing };
+}
 
 function lastAssistantText(file) {
   let last = '';
@@ -57,7 +82,10 @@ process.stdin.on('end', () => {
   // DONE needs a real proof: empty, "none", "-" or the template placeholder is not proof.
   const proofEmpty = !proof || /^(none|n\/?a|-+|—|<.*>|tbd)\.?$/i.test(proof);
   const doneNoProof = hasLoop && /^\s*DONE\b/i.test(stopped) && proofEmpty;
-  const ok = hasLoop && !doneNoProof;
+  // Sections are required only for a DONE report from a BUILT agent (BLOCKED / UNCLEAR need only LOOP).
+  const keys = type && hasLoop && /^\s*DONE\b/i.test(stopped) ? requiredSections(type) : [];
+  const parsed = parseReport(text, keys);
+  const ok = hasLoop && !doneNoProof && !parsed.missing.length;
 
   // Real action count, kept by erp-agent-guard.mjs (agents tend to under-report it).
   let real = '';
@@ -68,7 +96,8 @@ process.stdin.on('end', () => {
 
   try {
     const log = path.join(os.homedir(), '.claude', 'agent-loop-log.tsv');
-    const row = [new Date().toISOString(), type || '?', ok ? 'LOOP' : doneNoProof ? 'NO-PROOF' : 'MISSING',
+    const row = [new Date().toISOString(), type || '?',
+      ok ? 'LOOP' : doneNoProof ? 'NO-PROOF' : hasLoop ? `NO-SECTION:${parsed.missing.join('|')}` : 'MISSING',
       input.stop_hook_active ? 'retry' : 'first', input.session_id || '',
       `reported=${reported}`, `real=${real}`, `stopped=${stopped.trim().slice(0, 20)}`].join('\t');
     fs.appendFileSync(log, row + '\n');
@@ -84,9 +113,20 @@ process.stdin.on('end', () => {
     }));
     process.exit(0);
   }
+  if (hasLoop && !doneNoProof && parsed.missing.length && !input.stop_hook_active) {
+    process.stdout.write(JSON.stringify({
+      decision: 'block',
+      reason: `Your DONE report is missing these sections: ${parsed.missing.join(', ')}. ` +
+        'Do not redo any work. Print your final report again in the REPORT FORMAT from your instructions ' +
+        '(every section heading followed by a colon; write "none" when a section has nothing), ending with the LOOP block.',
+    }));
+    process.exit(0);
+  }
   if (input.stop_hook_active) {
     process.stdout.write(JSON.stringify({
-      systemMessage: `Agent ${type || ''} finished WITHOUT the LOOP block (after one reminder).`,
+      systemMessage: hasLoop
+        ? `Agent ${type || ''} finished with report sections still missing: ${parsed.missing.join(', ')} (after one reminder).`
+        : `Agent ${type || ''} finished WITHOUT the LOOP block (after one reminder).`,
     }));
     process.exit(0);
   }
