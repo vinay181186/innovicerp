@@ -22,6 +22,7 @@
 
 import { opSrNo } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
+import { drawingRevOf } from '../../../lib/drawing-rev';
 import type { RegisteredReport } from '../registry';
 import {
   dateCell,
@@ -117,7 +118,10 @@ export const machineProductionReport: RegisteredReport = {
         mg.code                                     AS machine_group,
         j.id                                        AS jc_id,
         j.code                                      AS jc_code,
-        i.code                                      AS item_code,
+        -- CODE/REV, the one way an item is written (same expression as wip-by-operation).
+        (i.code
+          || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`j.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
+                                                    AS item_code,
         i.name                                      AS item_name,
         o.op_seq,
         o.operation,
@@ -132,6 +136,10 @@ export const machineProductionReport: RegisteredReport = {
       JOIN public.jc_ops o     ON o.id = x.jc_op_id
       JOIN public.job_cards j  ON j.id = o.job_card_id
       LEFT JOIN public.items i ON i.id = j.item_id
+      LEFT JOIN public.sales_order_lines sol
+        ON sol.id = j.source_so_line_id AND sol.deleted_at IS NULL
+      LEFT JOIN public.job_work_order_lines jwl
+        ON jwl.id = j.source_jw_line_id AND jwl.deleted_at IS NULL
       LEFT JOIN public.machines m
         ON m.id = x.machine_id AND m.deleted_at IS NULL
       LEFT JOIN public.machine_groups mg
