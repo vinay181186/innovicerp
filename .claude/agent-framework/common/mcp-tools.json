@@ -1,0 +1,5 @@
+{
+  "_note": "A (actions) shared by every built agent: our own read-only ERP tools from mcp_server.py (step 5, Coursera course 2 M4 @register_tool). Claude Code names them mcp__<server>__<tool>.",
+  "server": "erp",
+  "tools": ["erp_rule", "naming_lookup", "page_lookup", "find_writers"]
+}

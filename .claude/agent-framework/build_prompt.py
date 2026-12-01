@@ -102,7 +102,23 @@ def load_agent(name: str):
     registry = ActionRegistry()
     for t in cfg["tools"]:
         registry.register(Action(t["name"], None, t["description"], {}))
+    for name_, desc in mcp_tools():                  # our own ERP tools (step 5), same for every agent
+        registry.register(Action(name_, None, desc, {}))
     return cfg, goals, extra, registry
+
+
+def mcp_tools() -> list:
+    """[(Claude Code tool name, first sentence of the @register_tool description)] from common/mcp-tools.json."""
+    import erp_tools  # noqa: F401  (lazy: erp_tools imports this module)
+    from framework import tools
+    spec = json.load(open(os.path.join(HERE, "common", "mcp-tools.json"), encoding="utf8"))
+    out = []
+    for t in spec["tools"]:
+        if t not in tools:
+            raise BuildError(f"common/mcp-tools.json lists {t}, but erp_tools.py has no such tool")
+        first = " ".join(tools[t]["description"].split())
+        out.append((f"mcp__{spec['server']}__{t}", "(ERP tool, read-only, origin/test) " + first))
+    return out
 
 
 # ---------------- AgentLanguage (course M3) ----------------
@@ -121,7 +137,13 @@ class ErpAgentLanguage(AgentLanguage):
         f = self.cfg["folder"]
         lines = ["ACTIONS — the only tools you have (Claude Code runs them; a guard checks every one):"]
         lines += [f"- {a.name}: {a.description}" for a in actions]
-        lines += ["", f"Your folder: you may change only {', '.join(f['allow'])}."]
+        allow = f.get("allow")
+        if allow is None:      # e.g. bug-tracer: the fix may be anywhere
+            lines += ["", "Your folder: any file inside the brief's WORKTREE — and only the files the brief names."]
+        elif not allow:        # read-only agents
+            lines += ["", "You are READ-ONLY: never create, edit or delete a project file (scratch files under %TEMP% only)."]
+        else:
+            lines += ["", f"Your folder: you may change only {', '.join(allow)}."]
         if f.get("deny"):
             lines += ["Never change: " + ", ".join(f["deny"]) + ".", f.get("deny_note", "")]
         lines += ["A `Blocked: …` reply from the guard is final — never work around it; report what the main session must do."]
@@ -134,7 +156,7 @@ class ErpAgentLanguage(AgentLanguage):
             items = extra if s["key"] == "@extra" else [s]
             for e in items:
                 out += [f"{e['key']}:", f"  <{e['hint']}>"]
-        out += [""] + [l.replace("<budget>", "150") for l in r["loop_block"]] + [""] + [f"- {x}" for x in r["rules"]]
+        out += [""] + [l.replace("<budget>", str(self.cfg.get("budget", 150))) for l in r["loop_block"]] + [""] + [f"- {x}" for x in r["rules"]]
         return [{"role": "system", "content": "\n".join(out)}]
 
     def format_memory(self, memory):
@@ -160,7 +182,8 @@ def build(name: str, card: str = SAMPLE_CARD):
         title, body = env.house_section(h)
         goals.append(Goal(20 + i, f"HOUSE RULE — {title}", body))
     if extra:
-        goals.append(Goal(40, "UI STANDARDS (not yet in CLAUDE.md)", extra.split("\n", 1)[1].strip()))
+        title, body = (extra.split("\n", 1) + [""])[:2]       # first line of extra-rules.md is its title
+        goals.append(Goal(40, title.lstrip("# ").strip(), body.strip()))
     for n in cfg.get("claude_md_sections", []):                       # 100+N: ERP rules, fresh
         title, body = env.claude_section(int(n))
         goals.append(Goal(100 + int(n), f"ERP RULE — CLAUDE.md {title}", body))
@@ -196,8 +219,8 @@ def agent_file(name: str) -> str:
     prompt, _ = build(name)
     env = prompt.metadata["env"]
     cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
-    head = ["---", f"name: {cfg['name']}", f"description: {cfg['description']}",
-            "tools: " + ", ".join(t["name"] for t in cfg["tools"]), f"maxTurns: {cfg['maxTurns']}", "---",
+    head = ["---", f"name: {cfg['name']}", "description: " + json.dumps(cfg["description"], ensure_ascii=False),
+            "tools: " + ", ".join([t["name"] for t in cfg["tools"]] + [n for n, _ in mcp_tools()]), f"maxTurns: {cfg['maxTurns']}", "---",
             f"<!-- RULES-STAMP: claude={env.claude_blob} house={env.house_blob} -->",
             f"<!-- BUILT by .claude/agent-framework/build_prompt.py {name} --install. Do not edit by hand: "
             f"edit agents/{name}/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md "

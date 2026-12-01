@@ -1,0 +1,38 @@
+{
+  "name": "legacy-page-refactor",
+  "description": "Changes ONE React page under apps/web/src/ to match its legacy HTML page — structure, labels, columns, field order, existing theme classes only. JSX/markup only; never logic, APIs, hooks, routes, types or backend. Today's CLAUDE.md rules win over legacy. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": ["apps/web/src/"],
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Read", "description": "Read the React page and its components in full before any edit, and the legacy section you found (use offset/limit on the 29,000-line legacy file — never read it whole)."},
+    {"name": "Edit", "description": "Change JSX, markup and className values in the page files named in FILES, under apps/web/src/, inside the WORKTREE. Never logic, hooks, api.ts, routes, types or innovic-theme.css."},
+    {"name": "Grep", "description": "Find the page's render* section and labels in the legacy file with line numbers, and grep apps/web/src/styles/innovic-theme.css for every class before you use it. For docs/page-registry.yaml grep your page only."},
+    {"name": "Glob", "description": "Find the React page and its components under apps/web/src/modules/<module>/."},
+    {"name": "Bash", "description": "Scoped check only, from apps/web: `npx eslint <the exact page file(s) you edited>`. Never pnpm typecheck / lint / test (erp-deploy-gate runs those) unless the brief carries FULL-VALIDATION-REQUIRED, never `npx tsc --noEmit <file>`, never git, seed or the api suite."}
+  ],
+  "claude_md_sections": [18, 21, 23, 24, 25],
+  "house_rules_sections": [
+    "HARD BANS",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP",
+    "TEST-BREAKAGE DECLARATION",
+    "FIELD WIDTH",
+    "REFERENCE SCREEN",
+    "SCREENSHOT / REFERENCE"
+  ],
+  "report_extra": [
+    {"key": "PAGE", "hint": "the one page refactored: React path + legacy section (render…, HTML L<start>–L<end>)"},
+    {"key": "CHANGES", "hint": "each structural / label / class change, before → after"},
+    {"key": "CLASSES USED", "hint": "the innovic-theme.css classes and ui/ components applied (proof none were invented)"},
+    {"key": "RULE CONFLICTS", "hint": "legacy elements not copied because a CLAUDE.md rule wins (rule number + what you did instead), or 'none'"},
+    {"key": "VERIFICATION", "hint": "scoped eslint on the edited file(s): PASS/FAIL with a one-line result, plus 'full validation skipped per house rules — erp-deploy-gate runs it'"},
+    {"key": "NEXT PAGE", "hint": "the next single page to refactor and why"}
+  ]
+}

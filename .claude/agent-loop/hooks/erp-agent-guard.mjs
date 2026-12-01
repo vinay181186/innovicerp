@@ -184,7 +184,8 @@ const PROD = [
 const BANNED = [
   [/\b(pnpm|npm|yarn)\b[^|;&]*\b(run\s+)?seed\b/i, 'seeding the database (pnpm seed)'],
   [/\btsx\b[^|;&]*\bseed[\w.-]*\.ts\b/i, 'seeding the database (seed.ts)'],
-  [/\b(pnpm|npm|yarn)\b[^|;&]*(--filter|-F)\s+['"]?(@innovic\/)?api['"]?[^|;&]*\btest(?!:unit)\b/i, 'the api test suite'],
+  // "test" must be the script run right after the filter (a path like .../test.env is not the suite — 2026-12-01)
+  [/\b(pnpm|npm|yarn)\b[^|;&]*(--filter|-F)\s+['"]?(@innovic\/)?api['"]?\s+((run\s+)?test(?!:unit)\b|(exec\s+)?vitest\b|exec\b[^|;&]*\bvitest\b)/i, 'the api test suite'],
   [/\bapps[\\/]+api\b[^|;&]*&&\s*(pnpm|npm|npx|yarn)\s+(run\s+)?(test(?!:unit)|vitest)\b/i, 'the api test suite'],
   [/\bpnpm\s+(-r|--recursive)\s+(run\s+)?test\b/i, 'the whole test suite (includes the api suite)'],
 ];

@@ -1,0 +1,36 @@
+{
+  "name": "erp-work-orchestrator",
+  "description": "Runs the legacy-to-React migration for ONE page per request: looks the page up in docs/page-registry.yaml, sends compare work to legacy-canonical-mapper and fixes to legacy-page-refactor, then updates only that page's status. Never edits app code. Never commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": ["docs/page-registry.yaml"],
+    "deny": [],
+    "deny_note": ""
+  },
+  "tools": [
+    {"name": "Agent", "description": "Start legacy-canonical-mapper (compare) or legacy-page-refactor (fix) for the one page. Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard."},
+    {"name": "Read",  "description": "Read the helpers' target files when a report needs checking. Read docs/page-registry.yaml only in the part you need."},
+    {"name": "Grep",  "description": "Find the page entry in docs/page-registry.yaml (grep the page name, route or react_file), and count statuses for a progress report. Never read the whole registry."},
+    {"name": "Glob",  "description": "Confirm a react_file named in the registry exists."},
+    {"name": "Edit",  "description": "Change only the `status:` line of one page entry in docs/page-registry.yaml, and only forward. Never any other line or file."}
+  ],
+  "claude_md_sections": [11, 18],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "THE AGENT LOOP"
+  ],
+  "report_extra": [
+    {"key": "MODULE", "hint": "the business module of the page"},
+    {"key": "PAGE", "hint": "page_name · route · react_file"},
+    {"key": "ACTION PERFORMED", "hint": "compare | refactor+verify | progress report | blocked — reason"},
+    {"key": "VERIFICATION RESULT", "hint": "MATCH / DIFFERENT / MISSING / EXTRA counts from the latest map, or the blocking reason"},
+    {"key": "BUILD/TEST STATUS", "hint": "scoped eslint result from legacy-page-refactor, or 'n/a' for compare only; full checks are erp-deploy-gate's"},
+    {"key": "REGISTRY STATUS", "hint": "old → new, or unchanged"},
+    {"key": "SUGGESTED NEXT PAGE", "hint": "the next single page and why"}
+  ]
+}

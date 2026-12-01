@@ -27,6 +27,17 @@ ids of CLAUDE.md and `_house-rules.md` on origin/test it was built from. The gua
 (`erp-agent-guard.mjs` card mode) compares the stamp in the LIVE agent file with origin/test and refuses
 the agent ("RULES STALE") when they differ. Files without a stamp are not checked; any git error lets it start.
 
-**Status (step 2):** erp-frontend is built and stamped. It still RUNS from the hand-written
-`.claude/agents/erp-frontend.md` (no stamp, so nothing changed) — switching it is step 4, after the lock test.
-Tracker: `agentic ai/Agent fixes - plan and progress.pdf`.
+**Report check (step 3):** line 9 of a built agent file lists its REPORT-SECTIONS. The exit hook
+(`check-loop-block.mjs`) parses a "Stopped: DONE" report into those sections (course `parse_response`) and
+sends it back once if one is missing.
+
+**Own ERP tools (step 5, course M4 `@register_tool`):** `erp_tools.py` defines 4 read-only tools that read
+origin/test — `erp_rule`, `naming_lookup`, `page_lookup`, `find_writers`; `mcp_server.py` serves them over
+stdio (standard library only); `common/mcp-tools.json` gives them to every built agent as `mcp__erp__<tool>`.
+Registered once per machine:
+`claude mcp add --scope user erp -- python C:/Innovic_projects/innovic-erp/wt-agents/.claude/agent-framework/mcp_server.py`
+
+**Status (step 6, 01-Dec-2026):** all 11 ERP agents are built from `agents/<name>/` and RUN from the built
+`.claude/agents/<name>.md`. After ANY change to CLAUDE.md, `_house-rules.md` or an agent folder:
+`for a in $(ls agents); do python build_prompt.py $a --install; done && python check.py`, commit, push to test,
+re-pin wt-agents. The guard refuses an agent whose stamp is stale.

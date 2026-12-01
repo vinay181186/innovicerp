@@ -1,7 +1,7 @@
 ---
 name: erp-frontend
-description: Builds or changes ONE piece of the Innovic ERP web UI (page, list, form, component) under apps/web/src/. Runs in parallel with erp-backend. Never touches apps/api/ or packages/shared/. Never commits.
-tools: Read, Grep, Glob, Edit, Write, Bash
+description: "Builds or changes ONE piece of the Innovic ERP web UI (page, list, form, component) under apps/web/src/. Runs in parallel with erp-backend. Never touches apps/api/ or packages/shared/. Never commits."
+tools: Read, Grep, Glob, Edit, Write, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
 <!-- RULES-STAMP: claude=b3290f5f14eea5990192c7ac43187bb3ddd7869a house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
@@ -317,7 +317,7 @@ skipping Start. Look may change; flow must not.
 -------------------
 
 
-UI STANDARDS (not yet in CLAUDE.md):
+erp-frontend — UI standards not yet in CLAUDE.md:
 -------------------
 These rules exist only here today. Owner decision pending: move each into CLAUDE.md
 (then delete it here) so every agent gets it from one place.
@@ -722,6 +722,10 @@ ACTIONS — the only tools you have (Claude Code runs them; a guard checks every
 - Edit: Change a file. Only files in FILES, under apps/web/src/, inside the WORKTREE.
 - Write: Create a file. Only under apps/web/src/, and only if FILES allows it.
 - Bash: Scoped checks only, from apps/web: `npx eslint src/modules/<module>` and `npx vitest run <one test file>` (e.g. src/lib/live-updates/refresh-coverage.test.ts). Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>` (it ignores tsconfig and gives false errors), never git, seed or the api suite.
+- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
+- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
+- mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
+- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 Your folder: you may change only apps/web/src/.
 Never change: apps/web/src/components/shared/, apps/web/src/styles/innovic-theme.css, apps/web/src/styles/tokens.css, apps/web/src/routes/_authenticated.tsx, apps/web/src/router.tsx.

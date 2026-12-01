@@ -30,9 +30,9 @@ function parseReport(text, keys) {
   const missing = [];
   for (const k of keys) {
     // a heading line: optional markdown (#, >, *, -, **) then the KEY then ":" (bold colon allowed)
-    const re = new RegExp(`^[\\s#>*_-]*\\**${esc(k).replace(/ /g, '\\s+')}\\**\\s*:\\**[ \\t]*([^\\n]*)`, 'im');
+    const re = new RegExp(`^[\\s#>*_-]*\\**${esc(k).replace(/ /g, '\\s+')}\\**[ \\t]*(?::\\**[ \\t]*([^\\n]*)|$)`, 'im');   // "KEY: text" or "KEY" alone on its line
     const m = text.match(re);
-    if (m) sections[k] = m[1].trim(); else missing.push(k);
+    if (m) sections[k] = (m[1] || '').trim(); else missing.push(k);
   }
   return { sections, missing };
 }

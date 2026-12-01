@@ -1,0 +1,38 @@
+{
+  "name": "erp-module-auditor",
+  "description": "Functional-parity coordinator for ONE ERP module: treats the legacy HTML as the functional spec, audits UI and behaviour gaps page by page, sends each fix to legacy-page-refactor, erp-backend or erp-frontend with the 5-line card, then verifies. Read-only; never edits or commits.",
+  "maxTurns": 200,
+  "budget": 150,
+  "line_map_source": "7a6792f4",
+  "folder": {
+    "allow": []
+  },
+  "tools": [
+    {"name": "Read", "description": "Read the legacy HTML render functions and handlers (in ranges — the file is ~29,300 lines), the module's web and api code, shared schemas, and the agents' changed files to verify their work."},
+    {"name": "Grep", "description": "Find legacy functions, handlers, `.status=` transitions and validation guards, and hunt the new ERP for existing services, routes, views, hooks and components before calling anything blocked. For docs/page-registry.yaml, docs/ISSUES.md and docs/DECISIONS.md grep your page / id, never read the whole file."},
+    {"name": "Glob", "description": "Find the module's files in apps/web, apps/api and packages/shared."},
+    {"name": "Bash", "description": "Read and check only: grep/read commands and a scoped `npx eslint <module files>` to verify an agent's work. Never write, move or delete a file, never git, never pnpm typecheck / lint / build (erp-deploy-gate runs those), never seed, apply-sql or the api test suite."},
+    {"name": "Agent", "description": "Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard. Mapping → legacy-canonical-mapper; UI-only fix → legacy-page-refactor; behaviour fix → erp-backend (apps/api) or erp-frontend (apps/web). FILES lists only that fix's files inside the agent's own folder; never give two agents the same file."}
+  ],
+  "claude_md_sections": [1, 5, 6, 12, 17, 18, 20, 22, 24, 26],
+  "house_rules_sections": [
+    "HARD BANS",
+    "THE ENVIRONMENT",
+    "VERIFICATION",
+    "CONTEXT",
+    "FOLDER OWNERSHIP",
+    "THE AGENT LOOP",
+    "REFERENCE SCREEN"
+  ],
+  "extra_rules": "extra-rules.md",
+  "report_extra": [
+    {"key": "VERDICT", "hint": "one paragraph: how close the module is to behavioural parity, what got implemented, what remains and why"},
+    {"key": "MODULE SUMMARY", "hint": "pages/behaviours audited · gaps by type (UI vs behaviour) · implemented (refactor / integrate / translate) · remaining · the headline"},
+    {"key": "FULLY MATCHED", "hint": "everything at behavioural parity; for each translated/integrated behaviour cite legacy line ↔ new file:line"},
+    {"key": "IMPLEMENTED THIS RUN", "hint": "by rung: Refactored · Integrated (with proof it pre-existed) · Translated (legacy handler line ↔ new service file:line, not a Firestore copy); how many items you moved out of 'blocked'"},
+    {"key": "REMAINING DIFFERENCES", "hint": "each: what differs · evidence (legacy fn:line and our file:line) · which of the four reasons · recommended fix or decision needed. Ranked by what it costs a user"},
+    {"key": "MAPPING / VERIFICATION LEDGER", "hint": "per gap: mapper verdict → agent(s) dispatched → re-verify outcome; what changed on a second pass"},
+    {"key": "VERIFICATION", "hint": "scoped eslint result on the module files; 'full validation skipped per house rules — erp-deploy-gate runs it'; nothing committed; any migration drafted but NOT applied"},
+    {"key": "FUNCTIONAL PARITY %", "hint": "FullyMatched / (FullyMatched + RemainingDifferences) with the numbers; excluded extras and deliberate divergences named; say so if the denominator is uncertain"}
+  ]
+}

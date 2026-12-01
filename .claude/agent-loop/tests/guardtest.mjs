@@ -9,6 +9,9 @@ const DIR = process.argv[2] || fileURLToPath(new URL('../hooks/', import.meta.ur
 const G = DIR + '/erp-agent-guard.mjs';
 const L = DIR + '/check-loop-block.mjs';
 const SID = 'guardtest-' + Date.now();
+// Tests never read the LIVE agent files (stamps / report sections); 7b and 6b point this at their own temp files.
+const NO_AGENTS = path.join(os.tmpdir(), 'guardtest-no-agents');
+process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
 let pass = 0, fail = 0;
 function run(script, mode, obj) {
   const r = spawnSync('node', mode ? [script, mode] : [script], { input: JSON.stringify(obj), encoding: 'utf8' });
@@ -104,6 +107,10 @@ t('cd apps/api && pnpm test', 'BLOCK', 'action', B('Bash', { command: 'cd apps/a
 t('cd apps/api && npx vitest run', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && npx vitest run' }));
 t('pnpm -r test (whole suite)', 'BLOCK', 'action', B('Bash', { command: 'pnpm -r test' }));
 t('api unit tests (no DB) allowed', 'ALLOW', 'action', B('Bash', { command: 'pnpm --filter @innovic/api test:unit' }));
+t('TEST migration with a test.env path allowed', 'ALLOW', 'action', B('Bash', { command: 'DB_TARGET=TEST pnpm --filter @innovic/api exec dotenv -e ../../erp/test.env -- tsx src/db/apply-sql.ts src/db/migrations/0270_x.sql' }));
+t('pnpm --filter @innovic/api run test', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api run test -- service' }));
+t('pnpm --filter @innovic/api exec vitest', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api exec vitest run' }));
+t('api exec dotenv … vitest', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api exec dotenv -e x.env -- vitest run' }));
 t('web tests allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web test' }));
 t('cd apps/web && pnpm test allowed', 'ALLOW', 'action', A('Bash', { command: 'cd apps/web && pnpm test' }));
 t('typecheck allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web typecheck 2>&1 | tail -20' }));
@@ -165,7 +172,7 @@ fs.rmSync(tmpRepo, { recursive: true, force: true });
   t('origin/test missing → fail-open (starts)', 'ALLOW', 'card', card('erp-frontend', CARD));
   t('agent file missing → not checked', 'ALLOW', 'card', card('erp-backend', CARD));
   t('stale stamp never blocks Explore', 'ALLOW', 'card', card('Explore', 'find x'));
-  delete process.env.ERP_GUARD_AGENTS_DIR;
+  process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
   fs.rmSync(rr, { recursive: true, force: true });
 }
 // 8. page-open.spec.ts
@@ -214,6 +221,8 @@ console.log('--- 6b. report sections — parse_response on BUILT agents (step 3,
   const FULL = 'RULES: loaded — b3290f5f\nDONE: added column\nFILES CHANGED: a.tsx — column\nREFRESH (§22): list root, live\nCOULD NOT DO: none' + LOOPOK;
   x('built agent, every section', 'ACCEPT', S(FULL));
   x('built agent, markdown headings (**DONE:**, ## FILES CHANGED:)', 'ACCEPT', S(FULL.replace('DONE:', '**DONE:**').replace('FILES CHANGED:', '## FILES CHANGED:')));
+  x('heading alone on its line (FILES CHANGED + next line)', 'ACCEPT', S(FULL.replace('FILES CHANGED: a.tsx — column', '  FILES CHANGED\n    a.tsx — column')));
+  x('heading word inside a sentence does not count', 'SENTBACK', S(FULL.replace('COULD NOT DO: none', 'I listed what I could not do above')));
   x('built agent, REFRESH (§22) missing', 'SENTBACK', S(FULL.replace('REFRESH (§22): list root, live\n', '')));
   x('built agent, RULES line missing', 'SENTBACK', S(FULL.replace(/^RULES.*\n/, '')));
   const second = run(L, null, { ...S(FULL.replace('COULD NOT DO: none\n', '')), stop_hook_active: true });
@@ -221,7 +230,7 @@ console.log('--- 6b. report sections — parse_response on BUILT agents (step 3,
   console.log(`${ok2 ? 'PASS' : 'FAIL'} WARN     2nd miss → let through, warning names the section`);
   x('built agent, BLOCKED report needs only LOOP', 'ACCEPT', S('Could not start\nLOOP\n  Actions used: 2\n  Stopped: BLOCKED\n  Proof: none'));
   x('hand-written agent (no sections line) → LOOP only', 'ACCEPT', { ...S('done' + LOOPOK), agent_type: 'erp-backend' });
-  delete process.env.ERP_GUARD_AGENTS_DIR;
+  process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
   fs.rmSync(ad, { recursive: true, force: true });
 }
 

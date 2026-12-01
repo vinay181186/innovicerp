@@ -71,3 +71,43 @@ class AgentLanguage:
 
     def parse_response(self, response: str) -> dict:
         raise NotImplementedError
+
+
+# ---------------- Course 2 module 4: tool registration (@register_tool) ----------------
+# Same shape as the course's readme-agent-tool-management: the decorator reads the function's
+# name, docstring and type hints, builds the JSON schema, and files the tool under its tags.
+import inspect
+from typing import get_type_hints
+
+tools: Dict[str, dict] = {}
+tools_by_tag: Dict[str, List[str]] = {}
+
+_JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
+
+
+def get_tool_metadata(func, tool_name=None, description=None, parameters_override=None, terminal=False, tags=None):
+    tool_name = tool_name or func.__name__
+    description = description or (inspect.getdoc(func) or "No description provided.")
+    if parameters_override is None:
+        hints = get_type_hints(func)
+        schema = {"type": "object", "properties": {}, "required": []}
+        for pname, p in inspect.signature(func).parameters.items():
+            if pname in ("action_context", "action_agent"):
+                continue
+            schema["properties"][pname] = {"type": _JSON_TYPES.get(hints.get(pname, str), "string")}
+            if p.default is inspect.Parameter.empty:
+                schema["required"].append(pname)
+    else:
+        schema = parameters_override
+    return {"tool_name": tool_name, "description": description, "parameters": schema,
+            "function": func, "terminal": terminal, "tags": tags or []}
+
+
+def register_tool(tool_name=None, description=None, parameters_override=None, terminal=False, tags=None):
+    def decorator(func):
+        m = get_tool_metadata(func, tool_name, description, parameters_override, terminal, tags)
+        tools[m["tool_name"]] = {k: m[k] for k in ("description", "parameters", "function", "terminal", "tags")}
+        for tag in m["tags"]:
+            tools_by_tag.setdefault(tag, []).append(m["tool_name"])
+        return func
+    return decorator

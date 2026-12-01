@@ -102,6 +102,35 @@ def check_built(name):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_mcp():
+    """Step 5: the MCP server answers like Claude Code will ask it (stdio JSON-RPC)."""
+    print("--- ERP tools MCP server (step 5)")
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 20}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 99}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "naming_lookup", "arguments": {"words": "drawing rev"}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "page_lookup", "arguments": {"name": "Vendors"}}},
+            {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "find_writers", "arguments": {"field": "approvedQty"}}},
+            {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "rm_rf", "arguments": {}}}]
+    r = subprocess.run([sys.executable, os.path.join(HERE, "mcp_server.py")], capture_output=True, text=True, encoding="utf8",
+                       input="\n".join(json.dumps(m) for m in msgs) + "\n", timeout=60)
+    out = {o.get("id"): o for o in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}
+    text = lambda i: out.get(i, {}).get("result", {}).get("content", [{}])[0].get("text", "")
+    spec = json.load(open(os.path.join(HERE, "common", "mcp-tools.json"), encoding="utf8"))
+    names = [t["name"] for t in out.get(2, {}).get("result", {}).get("tools", [])]
+    ok("one reply per request, none for the notification", sorted(out) == [1, 2, 3, 4, 5, 6, 7, 8], str(sorted(out)))
+    ok("tools/list = common/mcp-tools.json", names == spec["tools"], str(names))
+    ok("every tool is marked read-only", all(t["annotations"]["readOnlyHint"] for t in out[2]["result"]["tools"]))
+    ok("erp_rule 20 returns §20 from origin/test", "Section 20" in text(3) and "origin/test" in text(3))
+    ok("erp_rule 99 is an error, not a crash", out[4]["result"]["isError"] is True)
+    ok("naming_lookup finds a row", "row(s) in docs/NAMING.md" in text(5))
+    ok("page_lookup puts the named page first", "page_name: Vendors" in text(6).split("\n\n")[1])
+    ok("find_writers searches code, not migrations", "line(s) mention" in text(7) and "/migrations/" not in text(7))
+    ok("unknown tool refused", "error" in out[8])
+
+
 def check_refusals():
     print("--- refusals (never build with half the rules)")
     env = bp.RulesSource()
@@ -126,6 +155,7 @@ if __name__ == "__main__":
     for a in agents:
         check_agent(a)
         check_built(a)
+    check_mcp()
     check_refusals()
     print(f"\nRESULT: {sum(results)} passed, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)
