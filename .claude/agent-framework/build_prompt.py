@@ -12,9 +12,9 @@ Usage:
     python build_prompt.py erp-frontend                 # print the built prompt
     python build_prompt.py erp-frontend --card card.txt # with a real task card
     python build_prompt.py erp-frontend --out p.md      # write it to a file
-    python build_prompt.py erp-frontend --install       # write the ready agent file built/<name>.md
-Step 2: --install writes built/<name>.md with a RULES-STAMP; the guard refuses a stamped file whose rules
-changed on test. The agent still runs from .claude/agents/<name>.md until step 4 switches it.
+    python build_prompt.py erp-frontend --install       # write the LIVE agent file .claude/agents/<name>.md
+Step 4: --install writes .claude/agents/<name>.md (what Claude Code runs) with a RULES-STAMP; the guard refuses
+it when CLAUDE.md or _house-rules.md changed on test after the build.
 """
 import argparse
 import json
@@ -178,7 +178,16 @@ def as_text(prompt: Prompt) -> str:
     return head + "\n\n".join(f"===== {m['role'].upper()} =====\n{m['content']}" for m in prompt.messages)
 
 
-BUILT_DIR = os.path.join(HERE, "built")
+BUILT_DIR = os.path.normpath(os.path.join(HERE, "..", "agents"))   # the live agents folder (step 4)
+
+
+def report_keys(cfg: dict) -> list:
+    """L as data: the section headings a DONE report must have (checked by check-loop-block.mjs)."""
+    report = json.load(open(os.path.join(HERE, "common", "report-format.json"), encoding="utf8"))
+    keys = ["RULES"]
+    for s in report["sections"]:
+        keys += [e["key"] for e in cfg.get("report_extra", [])] if s["key"] == "@extra" else [s["key"]]
+    return keys
 
 
 def agent_file(name: str) -> str:
@@ -192,7 +201,8 @@ def agent_file(name: str) -> str:
             f"<!-- RULES-STAMP: claude={env.claude_blob} house={env.house_blob} -->",
             f"<!-- BUILT by .claude/agent-framework/build_prompt.py {name} --install. Do not edit by hand: "
             f"edit agents/{name}/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md "
-            "on test no longer match the stamp. -->", "", ""]
+            "on test no longer match the stamp. -->",
+            "<!-- REPORT-SECTIONS: " + " | ".join(report_keys(cfg)) + " -->", "", ""]
     body = "\n\n".join(m["content"] for m in prompt.messages if m["role"] == "system")
     return "\n".join(head) + body.rstrip() + "\n"
 
@@ -203,7 +213,7 @@ def main():
     ap.add_argument("agent")
     ap.add_argument("--card")
     ap.add_argument("--out")
-    ap.add_argument("--install", action="store_true", help="write built/<agent>.md")
+    ap.add_argument("--install", action="store_true", help="write .claude/agents/<agent>.md")
     a = ap.parse_args()
     try:
         card = open(a.card, encoding="utf8").read() if a.card else SAMPLE_CARD

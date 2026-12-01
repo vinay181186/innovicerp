@@ -205,4 +205,24 @@ x('no LOOP block', 'SENTBACK', S('all done'));
 x('BLOCKED with proof none (fine)', 'ACCEPT', S('LOOP\n  Actions used: 3\n  Stopped: BLOCKED\n  Proof: none'));
 x('Explore helper, no LOOP (not checked)', 'ACCEPT', { agent_id: 'E', agent_type: 'Explore', last_assistant_message: 'x' });
 
+console.log('--- 6b. report sections — parse_response on BUILT agents (step 3, 2026-12-01)');
+{
+  const ad = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-report-'));
+  fs.writeFileSync(path.join(ad, 'erp-frontend.md'), '---\nname: erp-frontend\n---\n<!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | REFRESH (§22) | COULD NOT DO -->\nbody');
+  process.env.ERP_GUARD_AGENTS_DIR = ad;
+  const LOOPOK = '\nLOOP\n  Actions used: 9\n  Stopped: DONE\n  Proof: column visible on TEST';
+  const FULL = 'RULES: loaded — b3290f5f\nDONE: added column\nFILES CHANGED: a.tsx — column\nREFRESH (§22): list root, live\nCOULD NOT DO: none' + LOOPOK;
+  x('built agent, every section', 'ACCEPT', S(FULL));
+  x('built agent, markdown headings (**DONE:**, ## FILES CHANGED:)', 'ACCEPT', S(FULL.replace('DONE:', '**DONE:**').replace('FILES CHANGED:', '## FILES CHANGED:')));
+  x('built agent, REFRESH (§22) missing', 'SENTBACK', S(FULL.replace('REFRESH (§22): list root, live\n', '')));
+  x('built agent, RULES line missing', 'SENTBACK', S(FULL.replace(/^RULES.*\n/, '')));
+  const second = run(L, null, { ...S(FULL.replace('COULD NOT DO: none\n', '')), stop_hook_active: true });
+  const ok2 = !second.includes('"block"') && second.includes('COULD NOT DO'); ok2 ? pass++ : fail++;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} WARN     2nd miss → let through, warning names the section`);
+  x('built agent, BLOCKED report needs only LOOP', 'ACCEPT', S('Could not start\nLOOP\n  Actions used: 2\n  Stopped: BLOCKED\n  Proof: none'));
+  x('hand-written agent (no sections line) → LOOP only', 'ACCEPT', { ...S('done' + LOOPOK), agent_type: 'erp-backend' });
+  delete process.env.ERP_GUARD_AGENTS_DIR;
+  fs.rmSync(ad, { recursive: true, force: true });
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);

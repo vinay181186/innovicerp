@@ -41,7 +41,8 @@ def check_agent(name):
     # line map covers every line of the agent's current .md exactly once
     lm = os.path.join(HERE, "agents", name, "line-map.md")
     if os.path.exists(lm):
-        src = env._git("show", f"{env.ref}:.claude/agents/{name}.md")
+        src_ref = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8")).get("line_map_source", env.ref)
+        src = env._git("show", f"{src_ref}:.claude/agents/{name}.md")   # the OLD hand-written file
         n = len(src.split("\n"))
         seen = {}
         for a, b in re.findall(r"^\| (\d+)(?:-(\d+))? \|", open(lm, encoding="utf8").read(), re.M):
@@ -56,7 +57,7 @@ def check_agent(name):
 def check_built(name):
     """Step 2: the ready agent file is fresh, stamped, and the guard refuses it once rules move."""
     print(f"--- {name}: built agent file + RULES-STAMP")
-    built = os.path.join(HERE, "built", f"{name}.md")
+    built = os.path.join(bp.BUILT_DIR, f"{name}.md")
     fresh = bp.agent_file(name)
     ok("built file exists", os.path.exists(built), "run: python build_prompt.py " + name + " --install")
     if not os.path.exists(built):
@@ -69,6 +70,12 @@ def check_built(name):
        f"RULES-STAMP: claude={env.claude_blob} house={env.house_blob}" in fresh)
     ok("frontmatter first (Claude Code can load it)", fresh.startswith("---\nname: " + name + "\n"))
     ok("no task card inside (it comes from the brief)", "TASK CARD:" not in fresh)
+    cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
+    keys = bp.report_keys(cfg)
+    ok("REPORT-SECTIONS line = every L section (exit hook checks these)",
+       "<!-- REPORT-SECTIONS: " + " | ".join(keys) + " -->" in fresh)
+    ok("L tells the agent every section it will be checked for",
+       all(f"{k}:" in fresh for k in keys if k != "RULES") and "RULES: loaded" in fresh)
 
     # the real guard against the real repo: fresh stamp starts, an old stamp is refused
     guard = os.path.join(HERE, "..", "agent-loop", "hooks", "erp-agent-guard.mjs")
@@ -86,7 +93,7 @@ def check_built(name):
         return "BLOCK" if '"deny"' in r.stdout else "ALLOW"
 
     ok("guard starts the fresh built file", guard_says(os.path.dirname(built)) == "ALLOW")
-    tmp = tempfile.mkdtemp(dir=os.path.dirname(built))     # inside the repo, so git sees origin/test
+    tmp = tempfile.mkdtemp(dir=HERE)     # inside the repo, so git sees origin/test
     try:
         old = fresh.replace(f"claude={env.claude_blob}", "claude=" + "0" * 40)
         open(os.path.join(tmp, f"{name}.md"), "w", encoding="utf8").write(old)

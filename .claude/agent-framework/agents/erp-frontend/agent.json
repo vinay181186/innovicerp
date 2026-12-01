@@ -2,6 +2,7 @@
   "name": "erp-frontend",
   "description": "Builds or changes ONE piece of the Innovic ERP web UI (page, list, form, component) under apps/web/src/. Runs in parallel with erp-backend. Never touches apps/api/ or packages/shared/. Never commits.",
   "maxTurns": 200,
+  "line_map_source": "42401c17",
   "folder": {
     "allow": ["apps/web/src/"],
     "deny": [
