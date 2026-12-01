@@ -24,6 +24,9 @@ export const reportColumnSchema = z.object({
   label: z.string(),
   /** Type drives the cell renderer (text left-aligned; number/date/datetime mono-right). */
   type: reportColumnTypeSchema,
+  /** false = never totalled, on screen or in Excel: a per-document figure that
+   *  repeats on several rows (e.g. JC Qty on one row per machine). */
+  sum: z.boolean().optional(),
 });
 export type ReportColumn = z.infer<typeof reportColumnSchema>;
 
@@ -32,9 +35,13 @@ export const reportFilterFieldSchema = z.object({
   label: z.string(),
   /** Date renders as a date input; enum as a Select; text as a free-text Input
    *  (substring match — case-insensitive against the report's chosen columns). */
-  kind: z.enum(['date', 'enum', 'text']),
+  kind: z.enum(['date', 'enum', 'text', 'search']),
   /** Required only for kind='enum'. */
   options: z.array(z.string()).optional(),
+  /** Required only for kind='search': the master/document list the
+   *  type-to-search box (SearchableSelect) picks from. The filter value is the
+   *  picked row's CODE (machine code, machine group code, Job Card No.). */
+  source: z.enum(['machine', 'machineGroup', 'jobCard']).optional(),
   /** Default value pre-filled into the form. */
   defaultValue: z.string().optional(),
   /** Optional placeholder for kind='text'. */

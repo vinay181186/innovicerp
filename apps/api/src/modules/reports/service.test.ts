@@ -52,6 +52,7 @@ describe('reports service', () => {
       'jc-status-summary',
       'jwso-balance',
       'late-delivery',
+      'machine-production',
       'machine-utilisation',
       'master-completeness',
       'material-consumption',

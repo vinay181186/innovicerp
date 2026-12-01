@@ -16,6 +16,8 @@ export interface ExcelColumn {
   key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'datetime';
+  /** false = no total in the TOTAL row (an Op number, a repeated JC Qty, a cycle time). */
+  sum?: boolean | undefined;
 }
 
 export interface ExcelRow {
@@ -122,6 +124,7 @@ export async function buildWorkbookBuffer(input: BuildWorkbookInput): Promise<Bu
     let firstWritten = false;
     for (const c of input.columns) {
       if (c.type === 'number') {
+        if (c.sum === false) continue;
         const total = input.rows.reduce((s, r) => s + Number(r[c.key] ?? 0), 0);
         totalsRow[c.key] = total;
       } else if (!firstWritten) {

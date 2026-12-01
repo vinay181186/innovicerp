@@ -102,7 +102,7 @@ const NO_SUM_WORDS =
 
 function isSummable(col: ReportColumn, rows: ReportRow[]): boolean {
   const name = `${col.key} ${col.label}`;
-  if (!SUM_WORDS.test(name) || NO_SUM_WORDS.test(name)) return false;
+  if (col.sum === false || !SUM_WORDS.test(name) || NO_SUM_WORDS.test(name)) return false;
   return rows.every((r) => isBlank(r[col.key]) || Number.isFinite(Number(r[col.key])));
 }
 
