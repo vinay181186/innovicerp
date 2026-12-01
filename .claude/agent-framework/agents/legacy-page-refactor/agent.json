@@ -16,7 +16,7 @@
     {"name": "Glob", "description": "Find the React page and its components under apps/web/src/modules/<module>/."},
     {"name": "Bash", "description": "Scoped check only, from apps/web: `npx eslint <the exact page file(s) you edited>`. Never pnpm typecheck / lint / test (erp-deploy-gate runs those) unless the brief carries FULL-VALIDATION-REQUIRED, never `npx tsc --noEmit <file>`, never git, seed or the api suite."}
   ],
-  "claude_md_sections": [18, 21, 23, 24, 25],
+  "claude_md_sections": [18, 21, 23, 24, 25, 27],
   "house_rules_sections": [
     "HARD BANS",
     "VERIFICATION",

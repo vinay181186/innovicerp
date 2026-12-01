@@ -14,7 +14,7 @@
     {"name": "Bash", "description": "Read and check only: grep/read commands and a scoped `npx eslint <module files>` to verify an agent's work. Never write, move or delete a file, never git, never pnpm typecheck / lint / build (erp-deploy-gate runs those), never seed, apply-sql or the api test suite."},
     {"name": "Agent", "description": "Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard. Mapping → legacy-canonical-mapper; UI-only fix → legacy-page-refactor; behaviour fix → erp-backend (apps/api) or erp-frontend (apps/web). FILES lists only that fix's files inside the agent's own folder; never give two agents the same file."}
   ],
-  "claude_md_sections": [1, 5, 6, 12, 17, 18, 20, 22, 24, 26],
+  "claude_md_sections": [1, 5, 6, 12, 17, 18, 20, 22, 24, 26, 27],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

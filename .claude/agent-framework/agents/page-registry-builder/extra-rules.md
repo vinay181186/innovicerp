@@ -1,7 +1,4 @@
-# page-registry-builder — registry rules not yet in CLAUDE.md
-
-These rules exist only here today. Owner decision pending: move them into CLAUDE.md (or a
-docs file the builder reads) and delete them here.
+# page-registry-builder — its own registry rules (owner 2026-12-01: kept with the agent, not a rule for everyone)
 
 ## Module folder → business module
 - Masters: companies, users, clients, vendors, operators, machines, cost-centers, items, bom-master, route-cards, doc-numbers, report-types

@@ -22,7 +22,7 @@
     {"name": "Write", "description": "Create a file. Only under apps/web/src/, and only if FILES allows it."},
     {"name": "Bash",  "description": "Scoped checks only, from apps/web: `npx eslint src/modules/<module>` and `npx vitest run <one test file>` (e.g. src/lib/live-updates/refresh-coverage.test.ts). Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>` (it ignores tsconfig and gives false errors), never git, seed or the api suite."}
   ],
-  "claude_md_sections": [6, 16, 18, 20, 21, 22, 23, 24, 25, 26],
+  "claude_md_sections": [6, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 29],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",
@@ -35,7 +35,6 @@
     "DEPENDENT FIELD SYNCHRONIZATION",
     "SCREENSHOT / REFERENCE"
   ],
-  "extra_rules": "extra-rules.md",
   "report_extra": [
     {"key": "READ FROM THE CONTRACT", "hint": "field names / types you relied on from packages/shared"},
     {"key": "GLOBAL STANDARDS", "hint": "Search / Header / Alignment: untouched or what you changed; the filters and permission checks you kept"},

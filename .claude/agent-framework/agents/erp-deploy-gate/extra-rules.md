@@ -1,7 +1,4 @@
-# erp-deploy-gate — gate procedure not yet in CLAUDE.md
-
-These rules exist only here today. Owner decision pending: move each into CLAUDE.md
-(then delete it here) so every agent gets it from one place.
+# erp-deploy-gate — its own gate procedure (owner 2026-12-01: kept with the agent, not a rule for everyone)
 
 ## Step 1 — the checks (all four, from the repo root)
 - `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm --filter web test` (the web suite includes refresh-coverage, §22).

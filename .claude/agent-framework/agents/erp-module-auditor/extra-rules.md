@@ -1,7 +1,4 @@
-# erp-module-auditor — legacy parity rules not yet in CLAUDE.md
-
-These rules exist only here today. Owner decision pending: move into CLAUDE.md (or a parity
-section there), then delete them here so every agent gets them from one place.
+# erp-module-auditor — its own legacy parity rules (owner 2026-12-01: kept with the agent, not a rule for everyone)
 
 ## The legacy file is the functional specification
 - File: `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (~29,300 lines). READ-ONLY. Its name is newer than the one CLAUDE.md §1 gives — it is the right file; do not "correct" it.

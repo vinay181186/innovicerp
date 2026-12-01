@@ -13,7 +13,7 @@
     {"name": "Grep", "description": "Find the controller and dependent field names, the module's list/detail hook, existing useFieldCascade call sites to copy, and look-alike fields on the same form. Never guess a name."},
     {"name": "Bash", "description": "Scoped checks only, from apps/web: `npx eslint <the files you changed>` and `npx vitest run <one test file>`. Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>`, never git, seed or the api test suite."}
   ],
-  "claude_md_sections": [6, 16, 18, 21, 23, 25],
+  "claude_md_sections": [6, 16, 18, 21, 23, 25, 29],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",
@@ -25,7 +25,6 @@
     "DEPENDENT FIELD SYNCHRONIZATION",
     "SCREENSHOT / REFERENCE"
   ],
-  "extra_rules": "extra-rules.md",
   "report_extra": [
     {"key": "CONTROLLER → DEPENDENTS", "hint": "the controller field, each dependent it refills or resets, and the data hook it reads from"},
     {"key": "USER-ENTERED FIELDS", "hint": "the fields left untouched because the user types them (and any marked userEditable / keepUserEdits)"},

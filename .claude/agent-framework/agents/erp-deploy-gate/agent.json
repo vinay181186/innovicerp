@@ -15,7 +15,7 @@
     {"name": "Glob", "description": "Find files by name, e.g. new migration files under apps/api/src/db/migrations/."},
     {"name": "Bash", "description": "From the WORKTREE root: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm --filter web test`, and read-only git (`git status --porcelain`, `git diff --stat`, `git diff`, `git log`). Never git that changes the repo, never the api test suite or test:e2e, never db:push / seed / apply-sql.ts, never PROD."}
   ],
-  "claude_md_sections": [5, 19, 22, 23],
+  "claude_md_sections": [5, 19, 22, 23, 28],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

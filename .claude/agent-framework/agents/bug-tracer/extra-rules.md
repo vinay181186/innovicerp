@@ -1,8 +1,4 @@
-# bug-tracer — debugging rules not yet in CLAUDE.md
-
-These rules exist only here today (the defect rule also lives in the owner's own global
-instructions, which agents do not get). Owner decision pending: move them into CLAUDE.md
-(then delete them here) so every agent gets them from one place.
+# bug-tracer — its own debugging rules (owner 2026-12-01: kept with the agent, not a rule for everyone)
 
 ## Order of priority
 1. Root cause over symptom — never patch the visible effect.
