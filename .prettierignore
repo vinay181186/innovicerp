@@ -25,3 +25,8 @@ pnpm-lock.yaml
 # attempting auto-format produces unstable diffs that block CI without
 # improving readability. Keep the file by-hand and skip format:check.
 docs/TASKS.md
+
+# Agent, skill and hook files (owner 2026-12-01). Prettier on 26-Nov turned the
+# glob "so-*" into "so-_" in page-registry-builder and changed its meaning.
+# These are instructions, not code: keep them exactly as written.
+.claude/

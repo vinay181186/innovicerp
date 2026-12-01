@@ -1,6 +1,9 @@
 // Test suite for erp-agent-guard.mjs and check-loop-block.mjs — pipes sample hook inputs.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 // Tests the repo copy by default; pass a folder to test another copy (e.g. ~/.claude/hooks).
 const DIR = process.argv[2] || fileURLToPath(new URL('../hooks/', import.meta.url));
 const G = DIR + '/erp-agent-guard.mjs';
@@ -86,6 +89,63 @@ t('bug-tracer edits apps/api', 'ALLOW', 'action', G1('bug-tracer', 'Edit', { fil
 t('page-registry-builder writes registry', 'ALLOW', 'action', G1('page-registry-builder', 'Write', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/docs/page-registry.yaml' }));
 t('MAIN session git commit (not guarded)', 'ALLOW', 'action', { session_id: SID, tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
 t('Explore helper git commit (not guarded)', 'ALLOW', 'action', G1('Explore', 'Bash', { command: 'git commit -m x' }));
+
+console.log('--- 4b. step 0 safety holes (2026-12-01)');
+// 4. seed
+t('pnpm seed', 'BLOCK', 'action', B('Bash', { command: 'pnpm seed' }));
+t('pnpm --filter @innovic/api seed', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api seed' }));
+t('cd apps/api && npm run seed', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && npm run seed' }));
+t('tsx src/db/seed.ts', 'BLOCK', 'action', B('Bash', { command: 'npx tsx src/db/seed.ts' }));
+t('grep seed (reading only)', 'ALLOW', 'action', B('Bash', { command: 'grep -rn seed apps/api/src/db' }));
+// 5. api suite + drizzle-kit generate
+t('pnpm --filter @innovic/api test', 'BLOCK', 'action', B('Bash', { command: 'pnpm --filter @innovic/api test' }));
+t('pnpm -F api test', 'BLOCK', 'action', B('Bash', { command: 'pnpm -F api test' }));
+t('cd apps/api && pnpm test', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && pnpm test' }));
+t('cd apps/api && npx vitest run', 'BLOCK', 'action', B('Bash', { command: 'cd apps/api && npx vitest run' }));
+t('pnpm -r test (whole suite)', 'BLOCK', 'action', B('Bash', { command: 'pnpm -r test' }));
+t('api unit tests (no DB) allowed', 'ALLOW', 'action', B('Bash', { command: 'pnpm --filter @innovic/api test:unit' }));
+t('web tests allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web test' }));
+t('cd apps/web && pnpm test allowed', 'ALLOW', 'action', A('Bash', { command: 'cd apps/web && pnpm test' }));
+t('typecheck allowed', 'ALLOW', 'action', A('Bash', { command: 'pnpm --filter web typecheck 2>&1 | tail -20' }));
+t('drizzle-kit generate', 'BLOCK', 'action', B('Bash', { command: 'npx drizzle-kit generate' }));
+t('pnpm db:generate', 'BLOCK', 'action', B('Bash', { command: 'pnpm db:generate' }));
+// 6. shell writes into another agent's folder
+t('frontend: cp into apps/api', 'BLOCK', 'action', A('Bash', { command: 'cp apps/web/src/a.ts apps/api/src/a.ts' }));
+t('frontend: echo > apps/api file', 'BLOCK', 'action', A('Bash', { command: 'echo x > apps/api/src/x.ts' }));
+t('frontend: sed -i on packages/shared', 'BLOCK', 'action', A('Bash', { command: "sed -i 's/a/b/' packages/shared/src/x.ts" }));
+t('frontend: tee into e2e (erp-test folder)', 'BLOCK', 'action', A('Bash', { command: 'echo x | tee apps/web/e2e/x.spec.ts' }));
+t('frontend: cp FROM apps/api into apps/web', 'ALLOW', 'action', A('Bash', { command: 'cp apps/api/src/a.ts apps/web/src/a.ts' }));
+t('frontend: write own folder', 'ALLOW', 'action', A('Bash', { command: 'echo x > apps/web/src/x.ts' }));
+t('frontend: output to temp', 'ALLOW', 'action', A('Bash', { command: 'grep -rn x apps/api > /tmp/out.txt' }));
+t('frontend: 2>&1 is not a write', 'ALLOW', 'action', A('Bash', { command: 'cat apps/api/src/x.ts 2>&1 | head' }));
+t('backend: rm apps/web file', 'BLOCK', 'action', B('Bash', { command: 'rm apps/web/src/a.tsx' }));
+t('deploy-gate (read-only): echo > apps file', 'BLOCK', 'action', G1('erp-deploy-gate', 'Bash', { command: 'echo x > apps/web/src/a.ts' }));
+t('bug-tracer: shell write anywhere in worktree', 'ALLOW', 'action', G1('bug-tracer', 'Bash', { command: 'echo x > apps/api/src/x.ts' }));
+// 7. worktree on main (a temp git repo on branch main)
+const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-main-'));
+spawnSync('git', ['init', '-q', '-b', 'main', tmpRepo]);
+spawnSync('git', ['-C', tmpRepo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x']);
+t('card: WORKTREE on branch main', 'BLOCK', 'card', card('erp-frontend', CARD.replace('C:/Innovic_projects/innovic-erp/wt-layout', tmpRepo.replace(/\\/g, '/'))));
+t('card: WORKTREE on a feature branch', 'ALLOW', 'card', card('erp-frontend', CARD));
+fs.rmSync(tmpRepo, { recursive: true, force: true });
+// 8. page-open.spec.ts
+t('erp-test edits page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Edit', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/apps/web/e2e/page-open.spec.ts' }));
+t('erp-test shell write page-open.spec.ts', 'BLOCK', 'action', G1('erp-test', 'Bash', { command: 'sed -i s/a/b/ apps/web/e2e/page-open.spec.ts' }));
+t('erp-test edits another spec', 'ALLOW', 'action', G1('erp-test', 'Edit', { file_path: 'C:/Innovic_projects/innovic-erp/wt-x/apps/web/e2e/grn.spec.ts' }));
+// 9 + 10. helpers started by ERP agents
+const AUD = (sub, prompt) => ({ session_id: SID, agent_id: 'AU-' + SID, agent_type: 'erp-module-auditor', tool_name: 'Agent', tool_input: { subagent_type: sub, prompt } });
+t('auditor starts general-purpose', 'BLOCK', 'card', AUD('general-purpose', 'implement the service'));
+t('auditor starts agent with no type', 'BLOCK', 'card', AUD('', 'implement the service'));
+t('auditor starts Explore (read-only)', 'ALLOW', 'card', AUD('Explore', 'find x'));
+t('auditor starts erp-backend with card', 'ALLOW', 'card', AUD('erp-backend', CARD));
+t('auditor starts erp-backend without card', 'BLOCK', 'card', AUD('erp-backend', 'implement the service'));
+t('MAIN session starts general-purpose', 'ALLOW', 'card', card('general-purpose', 'find x'));
+fs.mkdirSync(path.join(os.homedir(), '.claude', 'hooks', 'state'), { recursive: true });
+fs.writeFileSync(path.join(os.homedir(), '.claude', 'hooks', 'state', `bind-ET-${SID}.json`), JSON.stringify({ worktree: 'c:/innovic_projects/innovic-erp/wt-layout', type: 'erp-test' }));
+const ET = (prompt) => ({ session_id: SID, agent_id: 'ET-' + SID, agent_type: 'erp-test', tool_name: 'Agent', tool_input: { subagent_type: 'erp-frontend', prompt } });
+t('erp-test starts erp-frontend in ITS worktree', 'ALLOW', 'card', ET(CARD));
+t('erp-test starts erp-frontend in ANOTHER worktree', 'BLOCK', 'card', ET(CARD.replace('wt-layout', 'wt-test')));
+fs.rmSync(path.join(os.homedir(), '.claude', 'hooks', 'state', `bind-ET-${SID}.json`), { force: true });
 
 console.log('--- 5. same error repeated');
 const F = { ...A('Bash', { command: 'pnpm build' }), error: 'Exit code 1\nTS2304: Cannot find name foo', duration_ms: 120 };
