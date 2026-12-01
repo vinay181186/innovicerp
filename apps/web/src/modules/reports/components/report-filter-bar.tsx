@@ -1,12 +1,14 @@
 // ERPNext-style filter bar: one wrapping row of compact controls, each with a
 // tiny caption. Filters apply on their own — a select on change, a date once
-// it is a complete, sane date (and on blur), a text box after a ~400ms pause —
+// it is a complete, sane date (and on blur), a text box after a ~400ms pause,
+// a 'search' picker (SearchableSelect) the moment a row is picked —
 // so there is no Apply button. "Clear filters" shows once any filter is set.
 // The caller keeps the URL = the filters.
 import type { ReportFilterField } from '@innovic/shared';
 import { useEffect, useState } from 'react';
 import { statusText } from '@/lib/status-text';
 import { SearchInput } from '@/ui/forms/SearchInput';
+import { ReportSearchFilter } from './report-search-filter';
 
 const TEXT_DEBOUNCE_MS = 400;
 /** A typed year below this is a half-typed year (0002, 0202), not a filter. */
@@ -56,6 +58,16 @@ export function ReportFilterBar({
                 width="full"
                 placeholder={filter.placeholder ?? filter.label}
                 aria-label={filter.label}
+                onChange={(v) => onChange(filter.key, v)}
+              />
+            ) : filter.kind === 'search' ? (
+              <ReportSearchFilter
+                // Clear filters remounts the box, dropping a half-typed search.
+                key={resetKey}
+                filter={filter}
+                id={id}
+                label={filter.label}
+                value={value}
                 onChange={(v) => onChange(filter.key, v)}
               />
             ) : (

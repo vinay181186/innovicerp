@@ -48,6 +48,7 @@ import { unplannedSoLinesReport } from './definitions/unplanned-so-lines';
 import { designHoursVsEstimateReport } from './definitions/design-hours-vs-estimate';
 import { wipByOperationReport } from './definitions/wip-by-operation';
 import { machineUtilisationReport } from './definitions/machine-utilisation';
+import { machineProductionReport } from './definitions/machine-production';
 import { receivableAgeingReport } from './definitions/receivable-ageing';
 import { dispatchedNotInvoicedReport } from './definitions/dispatched-not-invoiced';
 import { gstSalesRegisterReport } from './definitions/gst-sales-register';
@@ -110,6 +111,8 @@ export const REPORTS: Record<string, RegisteredReport> = {
   [designHoursVsEstimateReport.definition.slug]: designHoursVsEstimateReport,
   [wipByOperationReport.definition.slug]: wipByOperationReport,
   [machineUtilisationReport.definition.slug]: machineUtilisationReport,
+  // F4 (owner 2026-11-30) — Machine-wise Production.
+  [machineProductionReport.definition.slug]: machineProductionReport,
   [receivableAgeingReport.definition.slug]: receivableAgeingReport,
   [dispatchedNotInvoicedReport.definition.slug]: dispatchedNotInvoicedReport,
   [gstSalesRegisterReport.definition.slug]: gstSalesRegisterReport,
