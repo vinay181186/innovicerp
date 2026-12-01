@@ -41,3 +41,7 @@ Registered once per machine:
 `.claude/agents/<name>.md`. After ANY change to CLAUDE.md, `_house-rules.md` or an agent folder:
 `for a in $(ls agents); do python build_prompt.py $a --install; done && python check.py`, commit, push to test,
 re-pin wt-agents. The guard refuses an agent whose stamp is stale.
+
+**Changing CLAUDE.md or `_house-rules.md`** (the builder reads test, so build from your local commit):
+1. commit the rule change; 2. `ERP_RULES_REF=HEAD` + rebuild all + `python check.py` (only "guard starts the
+fresh built file" fails until the push); 3. commit the agents; 4. push both; 5. re-pin wt-agents; 6. `python check.py` = all pass.
