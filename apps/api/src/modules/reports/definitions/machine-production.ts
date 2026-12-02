@@ -72,8 +72,8 @@ export const machineProductionReport: RegisteredReport = {
   definition: {
     slug: 'machine-production',
     title: 'Machine-wise Production',
-    description:
-      'Pieces each machine made on each Job Card operation, and how long the machine ran (Start to Stop). Completed, Production Deviated and Entries count only the entries logged between From Date and To Date; Run Time only the Start / Stop time inside them. Actual CT = Run Time ÷ (Completed + Production Deviated).',
+    // No line under the title (owner 2026-12-02).
+    description: '',
     group: 'Production',
     dept: 'production',
     filters: [
