@@ -1,6 +1,15 @@
 // Machine-wise Production (F4, owner 2026-11-30) — one row per Job Card
 // operation × the machine that made the pieces: Completed, Production
-// Deviated, entry count, first / last Log Date and the op's planned cycle time.
+// Deviated, entry count, first / last Log Date, and the machine's Run Time
+// (Start → Stop) with the Actual Cycle Time worked out from it.
+//
+// RUN TIME (owner 2026-12-02, replaces Planned Cycle Time): the Op Entry run
+// sessions (running_ops) of THIS op on THIS machine. A session counts from
+// start_date + start_time (shop-floor IST wall clock) to ended_at, clipped to
+// the From / To Date range the same way machine-utilisation clips it. Only
+// stopped sessions count; a session still running flags the row "Running"
+// and adds nothing until Stop. OSP sessions are never machine time.
+// Actual CT (min) = Run Time ÷ (Completed + Production Deviated) of the row.
 //
 // THE SAME RULES AS v_op_machine_output (0179) — the JC Operations "Qty per
 // Machine" cell and Machine › Production history read that view, and this
@@ -39,12 +48,32 @@ function codeFilter(v: string | undefined): string | null {
   return s ? s : null;
 }
 
+/** Minutes as "12 h 05 m". */
+function hm(min: number): string {
+  const m = min % 60;
+  return `${Math.floor(min / 60)} h ${m < 10 ? '0' : ''}${m} m`;
+}
+
+/** Run Time text and Actual CT for one row: run minutes of stopped sessions,
+ *  whether a session is still running, and the row's pieces. */
+function runTimeCells(
+  runMin: number,
+  running: boolean,
+  pcs: number,
+): { run_time: string | null; actual_cycle_time: number | null } {
+  const parts = [runMin > 0 ? hm(runMin) : null, running ? 'Running' : null].filter(Boolean);
+  return {
+    run_time: parts.length ? parts.join(' + ') : null,
+    actual_cycle_time: runMin > 0 && pcs > 0 ? Math.round((runMin / pcs) * 10) / 10 : null,
+  };
+}
+
 export const machineProductionReport: RegisteredReport = {
   definition: {
     slug: 'machine-production',
     title: 'Machine-wise Production',
     description:
-      'Pieces each machine made on each Job Card operation: Completed, Production Deviated and Entries count only the entries logged between From Date and To Date. Actual cycle time will be added later with Run Time.',
+      'Pieces each machine made on each Job Card operation, and how long the machine ran (Start to Stop). Completed, Production Deviated and Entries count only the entries logged between From Date and To Date; Run Time only the Start / Stop time inside them. Actual CT = Run Time ÷ (Completed + Production Deviated).',
     group: 'Production',
     dept: 'production',
     filters: [
@@ -69,7 +98,10 @@ export const machineProductionReport: RegisteredReport = {
       { key: 'entry_count', label: 'Entries', type: 'number' },
       { key: 'first_log_date', label: 'First Log Date', type: 'date' },
       { key: 'last_log_date', label: 'Last Log Date', type: 'date' },
-      { key: 'planned_cycle_time', label: 'Planned Cycle Time (min)', type: 'number', sum: false },
+      { key: 'start_stop_count', label: 'Start / Stop', type: 'number' },
+      // "12 h 00 m", "Running", or both; blank when no Start / Stop was pressed.
+      { key: 'run_time', label: 'Run Time', type: 'text' },
+      { key: 'actual_cycle_time', label: 'Actual CT (min)', type: 'number', sum: false },
     ],
     rowLink: { column: 'jc_code', route: '/job-cards/$id', idKey: 'jc_id' },
   },
@@ -79,6 +111,13 @@ export const machineProductionReport: RegisteredReport = {
     const groupCode = codeFilter(filters['machineGroup']);
     const machineCode = codeFilter(filters['machine']);
     const jcCode = codeFilter(filters['jcNo']);
+    // The range as IST instants for clipping Start / Stop time; open ends are unbounded.
+    const fromTs = fromDate
+      ? sql`(${fromDate}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`
+      : sql`'-infinity'::timestamptz`;
+    const toTs = toDate
+      ? sql`((${toDate}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`
+      : sql`'infinity'::timestamptz`;
 
     const result = await tx.execute(sql`
       WITH outp AS (
@@ -112,6 +151,29 @@ export const machineProductionReport: RegisteredReport = {
           COALESCE(l.machine_id, o.machine_id),
           COALESCE(m.code, l.machine_code_text, o.machine_code_text, '—')
         HAVING SUM(l.qty) <> 0
+      ),
+      runs AS (
+        -- Op Entry run sessions of each op × machine, clipped to the range.
+        SELECT
+          ro.jc_op_id,
+          ro.machine_id,
+          COUNT(*) FILTER (WHERE s.t_end IS NOT NULL)::integer AS sessions,
+          ROUND(SUM(GREATEST(0, EXTRACT(EPOCH FROM (
+            LEAST(s.t_end, ${toTs}) - GREATEST(s.t_start, ${fromTs})
+          )) / 60.0)) FILTER (WHERE s.t_end IS NOT NULL))::integer AS run_min,
+          BOOL_OR(ro.status = 'running')                        AS is_running
+        FROM public.running_ops ro
+        CROSS JOIN LATERAL (
+          SELECT
+            ((ro.start_date + ro.start_time) AT TIME ZONE 'Asia/Kolkata') AS t_start,
+            CASE WHEN ro.status <> 'running' THEN ro.ended_at END         AS t_end
+        ) s
+        WHERE ro.company_id = ${companyId}::uuid
+          AND ro.is_osp = false
+          AND ro.machine_id IS NOT NULL
+          AND (s.t_end IS NULL OR (s.t_end > ${fromTs} AND s.t_start < ${toTs}))
+          AND (ro.status = 'running' OR s.t_end IS NOT NULL)
+        GROUP BY ro.jc_op_id, ro.machine_id
       )
       SELECT
         x.machine_code,
@@ -131,8 +193,12 @@ export const machineProductionReport: RegisteredReport = {
         x.entry_count,
         x.first_log_date::text                      AS first_log_date,
         x.last_log_date::text                       AS last_log_date,
-        NULLIF(o.cycle_time_min, 0)::float          AS planned_cycle_time
+        COALESCE(rs.sessions, 0)                    AS start_stop_count,
+        rs.run_min,
+        COALESCE(rs.is_running, false)              AS is_running
       FROM outp x
+      LEFT JOIN runs rs
+        ON rs.jc_op_id = x.jc_op_id AND rs.machine_id = x.machine_id
       JOIN public.jc_ops o     ON o.id = x.jc_op_id
       JOIN public.job_cards j  ON j.id = o.job_card_id
       LEFT JOIN public.items i ON i.id = j.item_id
@@ -166,7 +232,12 @@ export const machineProductionReport: RegisteredReport = {
       entry_count: numCell(r['entry_count']),
       first_log_date: dateCell(r['first_log_date']),
       last_log_date: dateCell(r['last_log_date']),
-      planned_cycle_time: r['planned_cycle_time'] == null ? null : numCell(r['planned_cycle_time']),
+      ...runTimeCells(
+        r['run_min'] == null ? 0 : numCell(r['run_min']),
+        r['is_running'] === true,
+        numCell(r['completed_qty']) + numCell(r['reject_qty']),
+      ),
+      start_stop_count: numCell(r['start_stop_count']),
     }));
 
     return { columns: machineProductionReport.definition.columns, rows };
