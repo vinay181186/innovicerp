@@ -30,7 +30,7 @@ export function figureColumns<T>(
 }
 
 /** Days list: Date | Type | Orders | 11 figures. The day's first row carries
- *  "23-11-2026 Mon" and opens the day (not a day still to come). */
+ *  "23-11-2026 Mon" (+ "Live" on today) and opens the day. */
 export function daysColumns(): DataTableColumn<DayRow>[] {
   return [
     {
@@ -39,8 +39,16 @@ export function daysColumns(): DataTableColumn<DayRow>[] {
       kind: 'date',
       nowrap: true,
       opensRow: true,
-      render: (r) => (r.first ? dateWithDay(r.date) : ''),
-      title: (r) => (r.first && !r.future ? `Open ${fmtDate(r.date)}` : ''),
+      render: (r) =>
+        r.first ? (
+          <>
+            {dateWithDay(r.date)}
+            {r.live ? <span className="sjs-live">Live</span> : null}
+          </>
+        ) : (
+          ''
+        ),
+      title: (r) => (r.first ? `Open ${fmtDate(r.date)}` : ''),
     },
     { id: 'type', header: 'Type', kind: 'code', nowrap: true, render: (r) => r.kind },
     {

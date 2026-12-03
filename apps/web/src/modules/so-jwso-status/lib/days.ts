@@ -2,6 +2,7 @@
 // server's; these turn loaded days into rows, week headings, ranges and cell text.
 
 import {
+  ORDER_STATUS_FIGURE_KEYS,
   type OrderKind,
   type OrderStatusFigures,
   type OrderStatusSummary,
@@ -12,7 +13,7 @@ import {
 import { addDaysLocal, daysBetweenLocal, fmtDate, fmtTime } from '@/lib/date';
 import { fmtQty } from '@/lib/qty-format';
 
-/** Every day, or only the newest day of each Mon–Sun week. */
+/** Every day, or only the newest shown day of each Mon–Sun week. */
 export const DAYS_MODES = ['all', 'weekEnd'] as const;
 export type DaysMode = (typeof DAYS_MODES)[number];
 
@@ -113,96 +114,85 @@ export function dateWithDay(date: string): string {
   return `${fmtDate(date)} ${weekdayShort(date)}`;
 }
 
-/** ISO week number (weeks start Monday; week 1 holds the year's first Thursday). */
-export function isoWeekNo(date: string): number {
-  const thursday = addDaysLocal(mondayOf(date), 3);
-  const jan1 = `${thursday.slice(0, 4)}-01-01`;
-  return Math.floor((daysBetweenLocal(jan1, thursday) ?? 0) / 7) + 1;
-}
-
-export interface WeekGroup {
-  key: string;
-  no: number;
-  start: string;
-  end: string;
-  dayCount: number;
-}
-
 export interface DayRow {
   key: string;
   date: string;
   kind: OrderKind;
-  /** The server's day; null for a day of this week still to come. */
-  day: SoJwsoStatusDay | null;
+  /** The server's day (always one with figures: live or saved). */
+  day: SoJwsoStatusDay;
   summary: OrderStatusSummary | null;
-  weekKey: string;
   /** The day's first row on screen — it carries the date and opens the day. */
   first: boolean;
-  /** A day of this week still to come: "—" and never opens. */
-  future: boolean;
+  /** The day's last row on screen — the dark line under it ends the day. */
+  last: boolean;
+  /** Today: the figures are live. */
+  live: boolean;
 }
 
-/** Days newest first → a row per shown kind a day (SO, then JWSO) and the week
- *  each sits in. When To is today, the week runs to Sunday: this week's days
- *  still to come are added as "—" rows (the server never sends a future day).
- *  Week end only keeps the newest day of each week, so this week shows today,
- *  not the Sunday still to come. */
+/** Orders + the 11 figures equal for SO and for JWSO on both days? (All are
+ *  counts of the documents' state — none moves with the date alone.) */
+function sameFigures(a: SoJwsoStatusDay, b: SoJwsoStatusDay): boolean {
+  const keys = ['orders', ...ORDER_STATUS_FIGURE_KEYS] as const;
+  const eq = (x: OrderStatusSummary | null, y: OrderStatusSummary | null): boolean =>
+    !!x && !!y && keys.every((k) => x[k] === y[k]);
+  return eq(a.so, b.so) && eq(a.jwso, b.jwso);
+}
+
+/** The From to ask the server for: one day earlier, so a Sunday on From still
+ *  has its Saturday to compare with — unless that would pass the day limit. */
+export function fetchFrom(r: DaysRange): string {
+  const n = daysBetweenLocal(r.from, r.to);
+  return n !== null && n + 2 <= SO_JWSO_STATUS_MAX_DAYS ? addDaysLocal(r.from, -1) : r.from;
+}
+
+/** Days newest first → a row per shown kind a day (SO, then JWSO). Owner
+ *  03-12-2026 (mockup approved):
+ *   - only days with figures — today (live) and past days with a saved copy;
+ *     no "no copy saved" rows, no days still to come, no week heading rows;
+ *   - a Sunday shows only when entries were made on it: its figures differ
+ *     from Saturday's. A Sunday whose Saturday is not loaded (or has no copy)
+ *     is kept — there is nothing to compare (the list asks for the day before
+ *     From, fetchFrom, so this happens only at the day limit); today always shows;
+ *   - Week end only keeps the newest shown day of each Mon–Sun week. */
 export function buildDayRows(
   days: readonly SoJwsoStatusDay[],
   range: DaysRange,
   today: string,
-): { rows: DayRow[]; weeks: Map<string, WeekGroup>; dayCount: number } {
-  const all: { date: string; day: SoJwsoStatusDay | null }[] = days.map((day) => ({
-    date: day.date,
-    day,
-  }));
-  // Only once the loaded days reach today — not while the previous range's
-  // days are still on screen during a load.
-  const reachesToday = days.some((d) => d.date === today);
-  if (range.mode === 'all' && range.to === today && reachesToday) {
-    const sunday = addDaysLocal(mondayOf(today), 6);
-    for (let d = addDaysLocal(today, 1); d <= sunday; d = addDaysLocal(d, 1))
-      all.push({ date: d, day: null });
-  }
-  all.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+): { rows: DayRow[]; dayCount: number } {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const shown = days
+    .filter((d) => d.source !== 'none' && d.date >= range.from && d.date <= range.to)
+    .filter((d) => {
+      if (d.date === today || dow(d.date) !== 0) return true;
+      const sat = byDate.get(addDaysLocal(d.date, -1));
+      return !sat || sat.source === 'none' || !sameFigures(d, sat);
+    })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const weeksSeen = new Set<string>();
   const kinds = (['SO', 'JWSO'] as const).filter((k) => showsKind(range.show, k));
-  const weeks = new Map<string, WeekGroup>();
   const rows: DayRow[] = [];
   let dayCount = 0;
-  for (const { date, day } of all) {
-    const key = mondayOf(date);
-    const week = weeks.get(key);
-    if (week && range.mode === 'weekEnd') continue;
-    if (week) week.dayCount += 1;
-    else
-      weeks.set(key, {
-        key,
-        no: isoWeekNo(date),
-        start: key,
-        end: addDaysLocal(key, 6),
-        dayCount: 1,
-      });
+  for (const day of shown) {
+    if (range.mode === 'weekEnd') {
+      const wk = mondayOf(day.date);
+      if (weeksSeen.has(wk)) continue;
+      weeksSeen.add(wk);
+    }
     dayCount += 1;
     kinds.forEach((kind, i) => {
-      const summary = !day || day.source === 'none' ? null : kind === 'SO' ? day.so : day.jwso;
       rows.push({
-        key: `${date}-${kind}`,
-        date,
+        key: `${day.date}-${kind}`,
+        date: day.date,
         kind,
         day,
-        summary,
-        weekKey: key,
+        summary: kind === 'SO' ? day.so : day.jwso,
         first: i === 0,
-        future: day === null,
+        last: i === kinds.length - 1,
+        live: day.source === 'live',
       });
     });
   }
-  return { rows, weeks, dayCount };
-}
-
-/** "Week 48 · 23-11-2026 to 29-11-2026 (4 days)". */
-export function weekHeading(w: WeekGroup): string {
-  return `Week ${w.no} · ${fmtDate(w.start)} to ${fmtDate(w.end)} (${w.dayCount} ${w.dayCount === 1 ? 'day' : 'days'})`;
+  return { rows, dayCount };
 }
 
 /** "live" · "saved 11:50 PM" · "no copy saved". */

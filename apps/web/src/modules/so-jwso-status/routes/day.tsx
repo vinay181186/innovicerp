@@ -1,6 +1,7 @@
 // SO / JWSO status on one day (ADR-325/326): a row per SO, then a row per
 // JWSO (or only the kind Show picks), each table named on its toolbar line and
-// with a Total row. The page scrolls as a whole; the column
+// with a Total row; Back sits with Refresh / Print / Export, "Saved at …" /
+// "Live" under the title (owner mockup 03-12-2026). The page scrolls as a whole; the column
 // headings stay frozen under the page header (DataTable `pageStickyTop`).
 
 import type { OrderStatusRow } from '@innovic/shared';
@@ -11,7 +12,7 @@ import { addDaysLocal, todayIst } from '@/lib/date';
 import { usePersistentState } from '@/lib/use-persistent-state';
 import { useMyCompany } from '@/modules/settings/api';
 import { authenticatedRoute } from '@/routes/_authenticated';
-import { Badge, Icon } from '@/ui/core';
+import { Icon } from '@/ui/core';
 import { DataTable, EmptyState, Panel } from '@/ui/data';
 import { ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
@@ -131,11 +132,6 @@ function SoJwsoDayPage(): React.JSX.Element {
   };
 
   const hasRows = !!d && d.source !== 'none';
-  const badge = d ? (
-    <Badge tone={d.source === 'live' ? 'green' : d.source === 'saved' ? 'blue' : 'grey'}>
-      {sourceLine(d)}
-    </Badge>
-  ) : null;
 
   let body: React.ReactNode;
   if (q.isLoading) body = <PageState state="loading" />;
@@ -168,6 +164,7 @@ function SoJwsoDayPage(): React.JSX.Element {
               totalsLabel="Total"
               emptyText="No SO on this day."
               onRowClick={openOrder}
+              spreadSpare
             />
           </Panel>
         ) : null}
@@ -184,6 +181,7 @@ function SoJwsoDayPage(): React.JSX.Element {
               totalsLabel="Total"
               emptyText="No JWSO on this day."
               onRowClick={openOrder}
+              spreadSpare
             />
           </Panel>
         ) : null}
@@ -195,10 +193,13 @@ function SoJwsoDayPage(): React.JSX.Element {
       <ReportShell
         title={dayTitle(date)}
         icon="📅"
-        backLabel={fromHome ? 'Back to Home' : 'Back to SO / JWSO Status'}
-        onBack={goBack}
+        subtitle={d && d.source !== 'none' ? sourceLine(d) : undefined}
         actions={
           <>
+            <button type="button" className="btn btn-ghost" onClick={goBack}>
+              <Icon name="arrow-left" size={13} />{' '}
+              {fromHome ? 'Back to Home' : 'Back to SO / JWSO Status'}
+            </button>
             <button
               type="button"
               className="btn btn-ghost"
@@ -245,7 +246,6 @@ function SoJwsoDayPage(): React.JSX.Element {
             <FilterGroup label="Show">
               <SegButtons options={SHOW_OPTIONS} value={show} onChange={setShow} />
             </FilterGroup>
-            {badge ? <FilterGroup label="Figures">{badge}</FilterGroup> : null}
           </>
         }
       >

@@ -1,8 +1,34 @@
 /* SO / JWSO status by day (ADR-325/326). Theme tokens only. */
 
-/* A collapsed week: its heading row stays, its day rows are hidden. */
-.innovic-table > tbody > tr.sjs-hidden {
-  display: none;
+/* The last row of a day (JWSO under All): a dark line ends the day. */
+.innovic-table > tbody > tr.sjs-day-end > td {
+  border-bottom: 2px solid var(--blue2);
+}
+
+/* "Live" beside today's date. */
+.sjs-live {
+  display: inline-block;
+  margin-left: var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: 999px;
+  background: var(--green3);
+  color: var(--green2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+/* Home menu view: the page keeps a gap from the left menu and the right edge,
+   like the department views (dh-check-line padding), and still fills the board. */
+.dh-main > .sjs-home {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+}
+.sjs-home > .page-fill {
+  flex: 1;
+  min-height: 0;
 }
 
 /* A filter group: label above, control at the input's height (FilterGroup). */
@@ -25,9 +51,6 @@
 }
 .sjs-ctl > .innovic-input {
   width: var(--field-md);
-}
-.sjs-f.sjs-end {
-  margin-left: auto;
 }
 
 /* One-of-several buttons joined into one strip (SegButtons). */

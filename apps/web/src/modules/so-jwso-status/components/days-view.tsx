@@ -1,8 +1,8 @@
 // SO / JWSO status by day (ADR-325) — the days list. ONE component, used by
 // Reports › SO / JWSO Status (range kept in the address) and by the Home menu
 // view of the same name (range kept on the page). One table, its header the
-// frozen heading bar; weeks Mon–Sun newest first, each a heading row that
-// hides / shows its days; each day an SO row then a JWSO row.
+// frozen heading bar; days newest first, only days with figures (owner
+// 03-12-2026); each day an SO row then a JWSO row, a dark line after the last.
 
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
@@ -26,9 +26,9 @@ import {
   SHOW_OPTIONS,
   type ShowKind,
   buildDayRows,
+  fetchFrom,
   quickRange,
   rangeProblem,
-  weekHeading,
 } from '../lib/days';
 import { exportDaysExcel, printDays, REPORT_TITLE } from '../lib/export';
 import '../so-jwso-status.css';
@@ -56,11 +56,10 @@ export function SoJwsoDaysView({
   const toast = useToast();
   const { data: company } = useMyCompany();
   const problem = rangeProblem(range);
-  const q = useSoJwsoDays(range.from, range.to, problem === null);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const q = useSoJwsoDays(fetchFrom(range), range.to, problem === null);
   const [exporting, setExporting] = useState(false);
   const today = q.data?.today ?? todayIst();
-  const { rows, weeks, dayCount } = useMemo(
+  const { rows, dayCount } = useMemo(
     () =>
       buildDayRows(
         q.data?.days ?? [],
@@ -71,20 +70,11 @@ export function SoJwsoDaysView({
   );
   const columns = useMemo(() => daysColumns(), []);
 
-  const anyCollapsed = collapsed.size > 0;
   const quickOn =
     QUICK_RANGES.find((r) => {
       const qr = quickRange(r.key, today);
       return qr.from === range.from && qr.to === range.to;
     })?.key ?? null;
-
-  const toggleWeek = (key: string): void =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
 
   const openDay = (r: DayRow): void => {
     void navigate({
@@ -108,7 +98,7 @@ export function SoJwsoDaysView({
   };
 
   const onPrint = (): void => {
-    if (!printDays(rows, weeks, range, company)) toast.error('Allow popups to print.');
+    if (!printDays(rows, range, company)) toast.error('Allow popups to print.');
   };
 
   return (
@@ -116,7 +106,6 @@ export function SoJwsoDaysView({
       fill
       title={REPORT_TITLE}
       icon="📅"
-      subtitle="SO and JWSO figures day by day — today live, past days from the copy saved that day."
       actions={
         <>
           <button
@@ -186,22 +175,9 @@ export function SoJwsoDaysView({
               onChange={(show) => onRange({ ...range, show })}
             />
           </FilterGroup>
-          <div className="sjs-f sjs-end">
-            <span className="form-label">&nbsp;</span>
-            <div className="sjs-ctl">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={weeks.size === 0}
-                onClick={() => setCollapsed(anyCollapsed ? new Set() : new Set(weeks.keys()))}
-              >
-                {anyCollapsed ? 'Expand all' : 'Collapse all'}
-              </button>
-            </div>
-          </div>
         </>
       }
-      rowCount={problem || q.isError ? undefined : dayCount}
+      rowCount={problem || q.isError || q.isLoading ? undefined : dayCount}
       rowNoun="day"
     >
       {problem ? (
@@ -224,24 +200,9 @@ export function SoJwsoDaysView({
             sortFilter={false}
             emptyText="No days in this range."
             onRowClick={openDay}
-            isRowClickable={(r) => r.first && !r.future}
-            rowClassName={(r) => (collapsed.has(r.weekKey) ? 'sjs-hidden' : undefined)}
-            groupRow={(r, _i, prev) => {
-              if (prev?.weekKey === r.weekKey) return null;
-              const w = weeks.get(r.weekKey);
-              if (!w) return null;
-              const shut = collapsed.has(w.key);
-              return (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-expanded={!shut}
-                  onClick={() => toggleWeek(w.key)}
-                >
-                  <Icon name={shut ? 'chevron-right' : 'chevron-down'} size={12} /> {weekHeading(w)}
-                </button>
-              );
-            }}
+            isRowClickable={(r) => r.first}
+            rowClassName={(r) => (r.last ? 'sjs-day-end' : undefined)}
+            spreadSpare
           />
         </Panel>
       )}
@@ -262,5 +223,9 @@ export function SoJwsoDaysHome(): React.JSX.Element {
     setRange(rest);
     setShow(nextShow);
   };
-  return <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home />;
+  return (
+    <div className="sjs-home">
+      <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home />
+    </div>
+  );
 }
