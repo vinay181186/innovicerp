@@ -21,7 +21,6 @@ import {
   type DayRow,
   type DaysRange,
   type ShowKind,
-  type WeekGroup,
   dateWithDay,
   figureText,
   figureValue,
@@ -29,7 +28,6 @@ import {
   showsKind,
   sumFigure,
   weekdayShort,
-  weekHeading,
 } from './days';
 
 export const REPORT_TITLE = 'SO / JWSO Status';
@@ -132,7 +130,6 @@ const PRINT_STYLE = `
   table.sjs th,table.sjs td{border:1px solid var(--paper-rule);padding:1mm 1.4mm;vertical-align:top;text-align:left}
   table.sjs th{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
   table.sjs .ctr{text-align:center;font-variant-numeric:tabular-nums}
-  table.sjs tr.wk td{font-weight:700;background:var(--paper-band)}
   table.sjs tr.tot td{font-weight:700}
   h3.sjs-h{font-size:10.5pt;margin:4mm 0 1.5mm}
   p.sjs-foot{margin:2mm 0 0;font-size:8.5pt}
@@ -158,26 +155,17 @@ function sheet(
   </article>`;
 }
 
-/** The days list, week headings included. False when the pop-up was blocked. */
+/** The days list, as on screen. False when the pop-up was blocked. */
 export function printDays(
   rows: readonly DayRow[],
-  weeks: ReadonlyMap<string, WeekGroup>,
   range: DaysRange,
   company: Company | null | undefined,
 ): boolean {
-  const cols = 3 + FIG_HEADS.length;
-  let lastWeek = '';
   const body = rows
     .map((r) => {
-      const w = weeks.get(r.weekKey);
-      const head =
-        r.weekKey !== lastWeek && w
-          ? `<tr class="wk"><td colspan="${cols}">${esc(weekHeading(w))}</td></tr>`
-          : '';
-      lastWeek = r.weekKey;
       const dateCell = r.first ? dateWithDay(r.date) : '';
       const orders = r.summary ? String(r.summary.orders) : '—';
-      return `${head}<tr><td class="ctr">${esc(dateCell)}</td><td>${esc(r.kind)}</td><td class="ctr">${esc(orders)}</td>${numTds(r.summary)}</tr>`;
+      return `<tr><td class="ctr">${esc(dateCell)}</td><td>${esc(r.kind)}</td><td class="ctr">${esc(orders)}</td>${numTds(r.summary)}</tr>`;
     })
     .join('');
   const html = sheet(

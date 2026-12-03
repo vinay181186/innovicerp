@@ -35,6 +35,7 @@ export type Open =
   | 'raiser_po_approved'
   | 'raiser_rc'
   | 'raiser_rc_approved'
+  | 'raiser_rc_changed'
   | 'raiser_rev'
   | 'raiser_ecr'
   | 'raiser_stock_count'
@@ -105,6 +106,12 @@ export interface NoteRule {
   /** ADR-311 — an extra gate beside `right` (the Drawing Release switch is a
    *  per-person flag, not a form tick). */
   gate?: (a: DashAccess) => boolean;
+  /** ADR-329 — words after the number for the event's change count (the
+   *  approverEdit marker): " with 3 changes". Absent / no count = none. */
+  countWords?: (n: number) => string;
+  /** ADR-329 — only an event carrying a change count (the in-memory twin of
+   *  changesHas APPROVER_EDIT, for events read without ruleKeys). */
+  needsChangeCount?: true;
 }
 
 /** ADR-253 — the one `changes` entry a resubmitted Route Card's EDIT carries
@@ -118,6 +125,12 @@ export const RC_TO_PENDING_CHANGE = JSON.stringify([
 const RC_TO_DRAFT_CHANGE = JSON.stringify([
   { field: 'approvalStatus', after: ROUTE_CARD_APPROVAL_LABEL.draft },
 ]);
+
+/** ADR-329 — the approver changed a card waiting for approval
+ *  (route-cards/service.ts approverEditChange). */
+export const APPROVER_EDIT_CHANGE = JSON.stringify([{ field: 'approverEdit' }]);
+
+const changesWord = (n: number): string => `${n} change${n === 1 ? '' : 's'}`;
 
 /** approvePurchaseOrder / rejectPurchaseOrder: PO Status from Draft (the same
  *  filter approvals/history.ts uses). */
@@ -399,6 +412,28 @@ export const NOTE_RULES: readonly NoteRule[] = [
     tone: 'ok',
     changesHas: RC_DECISION,
     raiser: { table: 'public.route_cards', owner: 'created_by' },
+    // ADR-329 — Save & Approve: "… approved IN-RC-9 with 3 changes — …".
+    countWords: (n) => ` with ${changesWord(n)}`,
+  },
+  {
+    // ADR-329 — the approver corrected the creator's card waiting for approval
+    // (a plain Save; Save & Approve tells them on the APPROVE note above). Not
+    // when the creator is the one who changed it (their own card, their edit).
+    entity: 'RouteCard',
+    action: 'EDIT',
+    right: ['routecard_create', 'view'],
+    open: 'raiser_rc_changed',
+    verb: 'changed your Route Card',
+    tail: ' — waiting for approval',
+    tone: 'due',
+    changesHas: APPROVER_EDIT_CHANGE,
+    needsChangeCount: true,
+    when: (cid) => sql`NOT EXISTS (
+      SELECT 1 FROM public.route_cards own
+      WHERE own.id = a.entity_id AND own.company_id = ${cid}::uuid
+        AND own.created_by = a.user_id)`,
+    raiser: { table: 'public.route_cards', owner: 'created_by' },
+    countWords: (n) => ` (${changesWord(n)})`,
   },
   // ADR-323 — a Drawing Rev Verified: the people who raised the SO / JWSO
   // lines on it hear it (decision-notify rule, even self-verify).

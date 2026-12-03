@@ -6,7 +6,7 @@
 // 409 (already decided, no right …) is thrown and the dialog shows it as-is.
 
 import { Icon } from '@/ui/core';
-import type { RouteCard, RouteCardDetail } from '@innovic/shared';
+import type { RouteCard, RouteCardDetail, RouteCardEditRights } from '@innovic/shared';
 import {
   ROUTE_CARD_APPROVAL_LABEL,
   ROUTE_CARD_RETURN_ACTION,
@@ -55,7 +55,7 @@ export function rcSavedMessage(rc: Pick<RouteCard, 'code' | 'approvalStatus'>): 
 export function canSubmitRouteCard(
   card: Pick<RouteCard, 'approvalStatus' | 'createdBy'>,
   userId: string | null | undefined,
-  rights: { entry: boolean; edit: boolean },
+  rights: RouteCardEditRights,
 ): boolean {
   return canSubmitRouteCardStatus(card.approvalStatus) && canEditRouteCard(card, userId, rights);
 }
@@ -76,8 +76,8 @@ export function RcApprovalBanner({
         </Banner>
       ) : detail.approvalStatus === 'pending' ? (
         <Banner tone="warn" role="status" flush>
-          Waiting for approval — this Route Card cannot be edited or used for a Production Order
-          until the approver decides.
+          Waiting for approval — only the approver can change it, and it cannot be used for a
+          Production Order until it is approved.
         </Banner>
       ) : (
         <Banner tone="error" role="status" flush>
@@ -133,7 +133,7 @@ export function RcSubmitAction({
   detail: RouteCardDetail;
   userId: string | null | undefined;
   /** effectiveFormPerms(eff, 'routecard_create') */
-  rights: { entry: boolean; edit: boolean };
+  rights: RouteCardEditRights;
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   if (!canSubmitRouteCard(detail, userId, rights)) return null;

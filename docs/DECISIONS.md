@@ -17004,3 +17004,51 @@ table `dashboard_config`) stayed. Several figures were wrong (§26 audit, mockup
 
 - Positive: no new table or endpoint; the screen never offers a page the person cannot open.
 - Negative: Home's first view changes from My to-do to My widgets for everyone.
+
+## ADR-329: Route Card — the approver may edit a card waiting for approval (Save Changes / Save & Approve)
+
+**Date:** 2026-12-03
+**Status:** Accepted (owner: "Edit + Return", plan approved 2026-12-03, "yes the creator also get a bell. go")
+
+### Context
+
+ADR-277 locked a Pending Approval card for everybody, approver included. For a one-box fix (a cycle
+time, a machine) the approver had to Return to Creator and wait for a resubmit, so small mistakes were
+approved as they were.
+
+### Decision
+
+- A Pending card opens for edit only for someone with BOTH the Edit and the Approve tick on Route Card
+  Master (`canApproverEditRouteCard` in `packages/shared/src/enums/route-card-approval.ts`; the one
+  `canEditRouteCard` rule now reads the Approve tick). The creator with Entry only, Delete and the
+  edit-approval replay stay locked.
+- Form buttons for this case: **Save Changes** (stays Pending) and **Save & Approve** (the edit and the
+  approval in one transaction, `approveAfterSave` on `PUT /route-cards/:id`). Return to Creator stays for
+  big rework.
+- The card keeps its Route Card Rev (never live). The Item cannot change. Every change is in History,
+  old → new, under the approver's name.
+- Bells to the creator: Save & Approve → "approved with N changes"; Save Changes by an approver who is
+  not the creator → `raiser_rc_changed`.
+- §20: plans → card lock order, `expectedUpdatedAt` required for Save & Approve, status re-checked under
+  the row lock, conditional UPDATE, save key for retries. 0 migrations.
+
+### Consequences
+
+- Positive: small fixes no longer need a round trip; the creator still sees every change.
+- Negative: an approver's own edit is approved by the same person (allowed, like self-approval ADR-198).
+
+## ADR-330: SO / JWSO Status — only days with figures, no week rows, Sunday rule, layout fixes
+
+**Date:** 2026-12-03
+**Status:** Accepted (owner approved the Claude Design mockup "SO / JWSO Status — layout fixes", 03-12-2026)
+
+### Decision
+
+Display only — no figure, API or database change (figures stay ADR-325 `figures.ts`).
+
+- Days list (Reports page and Home view) shows only days with figures: today (live) and past days with a saved copy. No "no copy saved" rows, no days still to come, no week heading rows, no Expand / Collapse all.
+- A Sunday shows only when entries were made on it: its Orders + 11 figures (SO and JWSO) differ from Saturday's. The list asks the server for the day before From (`fetchFrom`) so a Sunday on From can be compared; today always shows. Week end only = newest shown day of each Mon–Sun week.
+- Date + weekday on the day's first row, green "Live" on today, dark line (2px blue2) after the day's last row.
+- No narration line under the title (owner: no such lines anywhere). Day page: Back sits with Refresh / Print / Export; "Saved at hh:mm AM/PM" / "Live" is the subtitle; breadcrumb ends with the date, not "Detail".
+- Home view gets 16px side padding like the department views.
+- New opt-in DataTable prop `spreadSpare`: the fit engine's spare width is shared over the columns instead of an empty end column. Used by the three SO / JWSO tables; no other table changes.

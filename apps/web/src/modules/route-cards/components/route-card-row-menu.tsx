@@ -5,7 +5,8 @@
 // No View — the row click already opens the card.
 //
 // ADR-232: the Access Control ticks alone decide — Edit shows per the shared
-// canEditRouteCard rule (ADR-277), Move to Trash only for Super Admin (the caller
+// canEditRouteCard rule (ADR-277; ADR-329: on a Pending card only for the
+// approver, Edit + Approve ticks), Move to Trash only for Super Admin (the caller
 // passes onDelete only then), greyed on a card with the approver. Submit for
 // Approval: the caller passes onSubmitForApproval only when it is allowed.
 // Preview / Download PDF run usePrintRouteCard

@@ -21,6 +21,9 @@
 //   FormActions the first validation message (why Save is off) · then, ADR-277:
 //               create or a Draft / Rejected card: Cancel · Save · Save & Submit
 //               an Approved card: Cancel · Save Changes
+//               ADR-329 — a Pending card opened by the approver (Edit +
+//               Approve ticks): Cancel · Save Changes (stays Pending) ·
+//               Save & Approve; Item Code read-only, Rev unchanged
 //               Save is the one type="submit": Enter and Ctrl+S only ever Save,
 //               they never send a card for approval.
 // Validation, save payloads, copy-ops, op numbering and every message are the
@@ -174,7 +177,12 @@ interface RouteCardFormProps {
     revisionNote: string | null,
     /** ADR-277 — true = Save & Submit, false = Save / Save Changes. */
     submitForApproval: boolean,
+    /** ADR-329 — true = Save & Approve (approver editing a Pending card). */
+    approveAfterSave?: boolean,
   ) => Promise<void>;
+  /** ADR-329 — the approver (Edit + Approve ticks) is correcting a Pending
+   *  card: canApproverEditRouteCard(card, perms). Edit mode only. */
+  approverEdit?: boolean;
   submitting: boolean;
   submitError: string | null;
   onCancel: () => void;
@@ -310,17 +318,27 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
     submitError,
     onCancel,
     onBack,
+    approverEdit: approverEditProp = false,
   } = props;
   const [header, setHeader] = useState<RouteCardFormHeaderDraft>(initialHeader);
   const [ops, setOps] = useState<RouteCardFormOpDraft[]>(initialOps);
   const [revisionNote, setRevisionNote] = useState('');
   // ADR-277 — which button started the save in flight, for its "Saving…".
   const [sendingForApproval, setSendingForApproval] = useState(false);
+  // ADR-329 — which approver button started the save in flight.
+  const [savingApproval, setSavingApproval] = useState(false);
   const isDraft = mode === 'edit' && routeCard?.approvalStatus === 'draft';
-  // A Draft save adds no revision, so there is nothing for a Revision Note to name.
-  const showRevisionNote = mode === 'edit' && !isDraft;
+  // ADR-329 — the approver correcting a Pending card. The card keeps its Rev
+  // and its Item (the server refuses an Item change).
+  const approverEdit =
+    approverEditProp && mode === 'edit' && routeCard?.approvalStatus === 'pending';
+  // A Draft save adds no revision, so there is nothing for a Revision Note to
+  // name; nor does the approver's save of a Pending card (ADR-329).
+  const showRevisionNote = mode === 'edit' && !isDraft && !approverEdit;
   const offerSubmit =
-    mode === 'create' || (routeCard != null && canSubmitRouteCardStatus(routeCard.approvalStatus));
+    !approverEdit &&
+    (mode === 'create' ||
+      (routeCard != null && canSubmitRouteCardStatus(routeCard.approvalStatus)));
 
   // Master-only item picker, same as Create SO: type to search the server, the
   // dropdown lists "CODE — Name", the field shows the code once picked. Server
@@ -623,14 +641,16 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
     return null;
   }, [header, ops, blockingCard, revError]);
 
-  const save = async (submitForApproval: boolean): Promise<void> => {
+  const save = async (submitForApproval: boolean, approveAfterSave = false): Promise<void> => {
     if (validationError || submitting) return;
     setSendingForApproval(submitForApproval);
+    setSavingApproval(approveAfterSave);
     await onSubmit(
       header,
       ops,
       showRevisionNote && revisionNote.trim() ? revisionNote.trim() : null,
       submitForApproval,
+      approverEdit && approveAfterSave,
     );
   };
   const submit = async (e: React.FormEvent): Promise<void> => {
@@ -702,7 +722,7 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
         </h1>
         {/* A save of an existing card is a new revision — say which. Not on a
             Draft: its saves add no revision (ADR-277). */}
-        {isDraft && routeCard ? (
+        {(isDraft || approverEdit) && routeCard ? (
           <span className="badge b-grey">Route Card Rev {routeCard.currentRevision}</span>
         ) : mode === 'edit' && routeCard ? (
           <span className="badge b-amber">
@@ -721,6 +741,11 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
           </button>
         )}
       </div>
+      {approverEdit ? (
+        <Banner tone="warn" role="status">
+          Waiting for approval — your changes are recorded and the creator is notified.
+        </Banner>
+      ) : null}
       {submitError ? (
         <Banner tone="error" role="alert">
           {submitError}
@@ -815,6 +840,8 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
             onChange={onPickItem}
             onSearch={setItemSearch}
             loading={itemsFetching}
+            // ADR-329 — the approver's save of a Pending card keeps its Item.
+            disabled={approverEdit}
             options={(itemsList?.items ?? []).map((i) => ({
               id: i.id,
               code: i.code,
@@ -1134,7 +1161,29 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
-        {offerSubmit ? (
+        {approverEdit ? (
+          <>
+            {/* ADR-329 — Save Changes keeps the card Pending; Save & Approve
+                saves and approves it in one step. */}
+            <button
+              type="submit"
+              className="btn btn-ghost"
+              disabled={Boolean(validationError) || submitting}
+              title={validationError ?? 'Save — the card stays waiting for approval'}
+            >
+              {submitting && !savingApproval ? 'Saving…' : 'Save Changes'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-success"
+              disabled={Boolean(validationError) || submitting}
+              title={validationError ?? 'Save and approve this Route Card'}
+              onClick={() => void save(false, true)}
+            >
+              {submitting && savingApproval ? 'Saving…' : 'Save & Approve'}
+            </button>
+          </>
+        ) : offerSubmit ? (
           <>
             <button
               type="submit"

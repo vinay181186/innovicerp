@@ -189,7 +189,10 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
   // that width instead, so the sheet (header line, row lines, row colour)
   // still runs edge to edge while every data column stays tight.
   const fill = fit?.fill ?? 0;
-  const spare = fill > 0 && !rowActions;
+  // spreadSpare: the spare width goes to the data columns, evenly, instead.
+  const spread = fill > 0 && !rowActions && props.spreadSpare === true && visible.length > 0;
+  const extra = spread ? Math.floor(fill / visible.length) : 0;
+  const spare = fill > 0 && !rowActions && !spread;
   const nCols = visible.length + (rowActions ? 1 : 0) + (selectable ? 1 : 0) + (spare ? 1 : 0);
   const hasRows = !loading && rows.length > 0;
   // `pageStickyTop` (ADR-325): headings stick under the page's own sticky
@@ -261,7 +264,16 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
             <colgroup>
               {selectable ? <col className="dt-sel-col" style={{ width: selW }} /> : null}
               {visible.map((k) => (
-                <col key={k} style={{ width: fit.w[k] }} />
+                <col
+                  key={k}
+                  style={{
+                    width: spread
+                      ? (fit.w[k] ?? 0) +
+                        extra +
+                        (k === visible[visible.length - 1] ? fill - extra * visible.length : 0)
+                      : fit.w[k],
+                  }}
+                />
               ))}
               {rowActions ? <col style={{ width: actionsW + fill }} /> : null}
               {spare ? <col style={{ width: fill }} /> : null}

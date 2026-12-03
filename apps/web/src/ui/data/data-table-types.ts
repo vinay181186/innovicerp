@@ -165,6 +165,11 @@ export interface DataTableProps<T> {
   /** Fit engine: the table's name, on the left of its Columns / density strip
    *  (e.g. "SO wise summary · 31 SOs"). Without it the strip is unchanged. */
   toolbarTitle?: ReactNode | undefined;
+  /** Fit engine: share the spare width evenly over the columns instead of
+   *  leaving an empty end column — for a table of only short number columns
+   *  that should run edge to edge (SO / JWSO Status, owner 03-12-2026).
+   *  Ignored when the table has row actions. Off → unchanged. */
+  spreadSpare?: boolean | undefined;
   /** Default pinned column ids (fit engine). Column 0 is always pinned. */
   defaultPinned?: string[] | undefined;
   /** Default hidden column ids (fit engine). */

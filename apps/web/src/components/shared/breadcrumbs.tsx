@@ -59,7 +59,17 @@ function buildCrumbs(pathname: string): Crumb[] {
   const suffix = pathname.slice(best.base.length).split('/').filter(Boolean);
   if (suffix.length > 0) {
     const last = suffix[suffix.length - 1]!;
-    crumbs.push({ label: last === 'new' ? 'New' : last === 'edit' ? 'Edit' : 'Detail' });
+    // A day page (/so-jwso-status/2026-12-01) names its date, not "Detail".
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(last);
+    crumbs.push({
+      label: day
+        ? `${day[3]}-${day[2]}-${day[1]}`
+        : last === 'new'
+          ? 'New'
+          : last === 'edit'
+            ? 'Edit'
+            : 'Detail',
+    });
   }
   return crumbs;
 }
