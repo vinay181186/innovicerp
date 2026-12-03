@@ -60,7 +60,7 @@ function buildCrumbs(pathname: string): Crumb[] {
   if (suffix.length > 0) {
     const last = suffix[suffix.length - 1]!;
     // A day page (/so-jwso-status/2026-12-01) names its date, not "Detail".
-    const day = /^(d{4})-(d{2})-(d{2})$/.exec(last);
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(last);
     crumbs.push({
       label: day
         ? `${day[3]}-${day[2]}-${day[1]}`
