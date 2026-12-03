@@ -58,6 +58,7 @@ import { assertActiveParty } from '../../lib/active-party';
 import { assertClientPoNoFree, checkClientPoNo } from '../../lib/client-po-unique';
 import type { ClientPoCheckQuery, ClientPoCheckResponse } from '@innovic/shared';
 import { decideOrderTax, orderTotals, taxTypeText } from '../../lib/order-totals';
+import { taxOnSave, taxSplitLocked } from '../../lib/party-usage';
 import {
   AuthorizationError,
   ConflictError,
@@ -1435,7 +1436,10 @@ export async function updateJobWorkOrderTx(
       );
     }
 
-    // When the client changes, snapshot the customer name from the master.
+    // Customer name (owner plan 2026-12-03): a linked customer's name always
+    // comes from the master — a browser-sent customerName is ignored, and the
+    // 0271 trigger keeps it following later renames. Typed text only when no
+    // customer is linked.
     let snapshotClientName: string | null = null;
     if (h.clientId !== undefined && nextClientId) {
       snapshotClientName = await assertClientExists(
@@ -1454,7 +1458,9 @@ export async function updateJobWorkOrderTx(
     if (h.jwDate !== undefined) updates['jwDate'] = h.jwDate;
     if (h.clientId !== undefined) updates['clientId'] = nextClientId;
     if (snapshotClientName !== null) updates['customerName'] = snapshotClientName;
-    else if (h.customerName !== undefined) updates['customerName'] = h.customerName ?? null;
+    else if (nextClientId === null && h.customerName !== undefined) {
+      updates['customerName'] = h.customerName ?? null;
+    }
     // ADR-245 — re-checked when the number OR the customer changes.
     if (h.clientPoNo !== undefined || h.clientId !== undefined) {
       await assertClientPoNoFree(
@@ -1471,10 +1477,15 @@ export async function updateJobWorkOrderTx(
       updates['gstPercent'] = Number(h.gstPercent).toFixed(2);
     if (h.remarks !== undefined) updates['remarks'] = h.remarks ?? null;
 
-    // ADR-243 — re-decided on EVERY save (the customer or its State may have
+    // ADR-243 — re-decided on save (the customer or its State may have
     // changed), whatever the caller may see of prices; never from the browser.
+    // Owner D2 (2026-12-03): once a JW Invoice exists the stored split stays.
     // Set before the diff so a flip shows in History.
-    const tax = await decideOrderTax(tx, companyId, nextClientId);
+    const tax = await taxOnSave(
+      await taxSplitLocked(tx, 'jwso', id, companyId),
+      { taxType: existingHdr.taxType, placeOfSupply: existingHdr.placeOfSupply },
+      () => decideOrderTax(tx, companyId, nextClientId),
+    );
     updates['taxType'] = tax.taxType;
     updates['placeOfSupply'] = tax.placeOfSupply;
 

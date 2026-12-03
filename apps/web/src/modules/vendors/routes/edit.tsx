@@ -12,7 +12,8 @@ import { isStagedResult } from '@/modules/document-edits/api';
 import { useToast } from '@/ui/feedback';
 import { type ServerFieldErrors, serverFieldErrorsOf } from '@/modules/settings/master-rules-ui';
 import { authenticatedRoute } from '@/routes/_authenticated';
-import { useCreateVendor, useUpdateVendor, useVendor } from '../api';
+import { partyUsageNote } from '@/modules/clients/components/party-usage-note';
+import { useCreateVendor, useUpdateVendor, useVendor, useVendorUsage } from '../api';
 import { VendorForm } from '../components/vendor-form';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 import { usePageDraft } from '@/lib/use-form-draft';
@@ -103,6 +104,9 @@ function VendorEditPage(): React.JSX.Element {
   const { data: vendor, isLoading, isError, error } = query;
   const saveKey = useSaveKey();
   const update = useUpdateVendor(id, saveKey);
+  // Where this vendor is used — the line beside Save. Nothing while loading
+  // or on error (owner plan 2026-12-03).
+  const usage = useVendorUsage(id);
   // R5: the version this form was opened from — a save after someone else
   // changed the vendor is refused (409 edit_conflict) instead of overwriting it.
   const opened = useOpenedVersion(vendor?.updatedAt);
@@ -212,6 +216,7 @@ function VendorEditPage(): React.JSX.Element {
         }
         mode="edit"
         vendor={vendor}
+        actionsNote={partyUsageNote(usage.isSuccess ? usage.data : undefined)}
         onSubmit={onSubmit}
         submitError={submitError}
         serverFieldErrors={serverFieldErrors}

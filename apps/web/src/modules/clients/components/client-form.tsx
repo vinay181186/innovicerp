@@ -107,6 +107,8 @@ type EditMode = DraftProps & {
   mode: 'edit';
   header: ClientFormHeader;
   client: Client;
+  /** Left side of the Save bar — the "Used on …" line (owner plan 2026-12-03). */
+  actionsNote?: ReactNode;
   onSubmit: (values: UpdateClientInput) => Promise<void> | void;
   submitLabel?: string;
   submitError?: string | null;
@@ -291,6 +293,7 @@ function EditClientForm(props: EditMode): React.JSX.Element {
       submitError={props.submitError ?? null}
       onCancel={props.onCancel}
       band={draft.band}
+      note={props.actionsNote}
     >
       <ClientFields
         register={register}
@@ -321,6 +324,8 @@ function ClientFormShell(props: {
   submitError: string | null;
   onCancel: () => void;
   band?: ReactNode;
+  /** FormActions' left-side note (edit page: where the customer is used). */
+  note?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const formRef = useRef<HTMLFormElement>(null);
@@ -343,7 +348,7 @@ function ClientFormShell(props: {
         </Banner>
       ) : null}
       {props.children}
-      <FormActions dirty={props.dirty}>
+      <FormActions dirty={props.dirty} note={props.note}>
         <button type="button" className="btn btn-ghost" onClick={props.onCancel}>
           Cancel
         </button>

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AuthenticationError } from '../../lib/errors';
+import { AuthenticationError, ValidationError } from '../../lib/errors';
+import { EXPECTED_VERSION_MISSING } from '../../lib/party-usage';
 import {
   bulkCreateClientsInputSchema,
   createClientInputSchema,
@@ -33,6 +34,13 @@ export async function clientsRoutes(app: FastifyInstance): Promise<void> {
     return getClientRelated(id, req.user);
   });
 
+  // Where the customer is used (owner plan 2026-12-03).
+  app.get('/clients/:id/usage', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    const { id } = idParamSchema.parse(req.params);
+    return service.getClientUsage(id, req.user);
+  });
+
   app.get('/clients/:id', async (req) => {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
@@ -62,6 +70,9 @@ export async function clientsRoutes(app: FastifyInstance): Promise<void> {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
     const body = updateClientInputSchema.parse(req.body);
+    // §20.4: the edit page must say which version it opened. Enforced here, not
+    // in the service — Excel update and edit-approval replay call it without.
+    if (!body.expectedUpdatedAt) throw new ValidationError(EXPECTED_VERSION_MISSING);
     return service.updateClientOrStage(id, body, req.user);
   });
 

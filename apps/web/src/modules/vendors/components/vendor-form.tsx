@@ -65,6 +65,8 @@ type EditMode = {
   /** The title band of the form's panel; the form owns the panel so its button bar can sit outside it. */
   panelHeader: ReactNode;
   vendor: Vendor;
+  /** Left side of the Save bar — the "Used on …" line (owner plan 2026-12-03). */
+  actionsNote?: ReactNode;
   onSubmit: (values: UpdateVendorInput) => Promise<void> | void;
   submitLabel?: string;
   submitError?: string | null;
@@ -558,6 +560,7 @@ function EditVendorForm(props: EditMode): React.JSX.Element {
         submitLabel={props.submitLabel ?? 'Save Changes'}
         submitError={props.submitError ?? null}
         onCancel={props.onCancel}
+        note={props.actionsNote}
       />
     </form>
   );
@@ -700,6 +703,8 @@ function FormFooter(props: {
   submitLabel: string;
   submitError: string | null;
   onCancel?: (() => void) | undefined;
+  /** FormActions' left-side note (edit page: where the vendor is used). */
+  note?: ReactNode;
 }): React.JSX.Element {
   return (
     <>
@@ -718,7 +723,7 @@ function FormFooter(props: {
           {props.submitError}
         </div>
       ) : null}
-      <FormActions>
+      <FormActions note={props.note}>
         {props.onCancel ? (
           <button type="button" className="btn btn-ghost" onClick={props.onCancel}>
             Cancel
