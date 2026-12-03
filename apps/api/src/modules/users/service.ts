@@ -1,4 +1,5 @@
 import { and, count, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { ActivityAction } from '@innovic/shared';
 import { db } from '../../db/client';
 import { users } from '../../db/schema';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
@@ -23,8 +24,25 @@ import type {
   UpdateUserInput,
   User,
 } from './schema';
-import { softDeleteStamp } from '../../lib/audit-trail';
+import { diffFields, softDeleteStamp } from '../../lib/audit-trail';
+import { logger } from '../../lib/logger';
+import { appendActivityLog, emitActivityLog } from '../activity-log/service';
+import { USER_FIELDS } from './audit-fields';
 import { USER_SF_COLUMNS } from './sf-columns';
+
+/** C2: a log line written AFTER an Auth change that cannot be rolled back
+ *  (login created, password set). A failed log write must not report the
+ *  admin's action as failed — it is recorded in the server log instead. */
+async function logAfterAuthChange(
+  input: Parameters<typeof appendActivityLog>[0],
+  user: AuthContext,
+): Promise<void> {
+  try {
+    await appendActivityLog(input, user);
+  } catch (err) {
+    logger.error({ err, action: input.action, refId: input.refId }, 'activity log write failed');
+  }
+}
 
 const requireCompany = (user: AuthContext): string => {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -243,6 +261,16 @@ export async function createUser(input: CreateUserInput, user: AuthContext): Pro
   // document downloads) would be silently empty for them until somebody
   // backfilled their metadata by hand.
   await syncTokenIdentity(userId, { companyId, role: input.role });
+  await logAfterAuthChange(
+    {
+      action: ActivityAction.Create,
+      entity: 'User',
+      entityId: userId,
+      refId: email,
+      detail: `${email} — ${input.fullName.trim()} · ${input.role}`,
+    },
+    user,
+  );
   return row as unknown as User;
 }
 
@@ -292,6 +320,14 @@ export async function updateUser(
         companyId: users.companyId,
         updatedAt: users.updatedAt,
         updatedBy: users.updatedBy,
+        // C2: the before-values for the Activity Log "Edited" line
+        email: users.email,
+        fullName: users.fullName,
+        role: users.role,
+        phone: users.phone,
+        isActive: users.isActive,
+        approvalLimit: users.approvalLimit,
+        desktopPopups: users.desktopPopups,
       })
       .from(users)
       .where(and(eq(users.id, id), isNull(users.deletedAt)))
@@ -338,6 +374,23 @@ export async function updateUser(
     // Supabase, and a failed sync only lags the copy — `public.users` is already
     // correct and every route re-reads it.
     const after = updated[0];
+    // C2: same transaction as the update; only changed fields, none → no line.
+    const changes = diffFields(cur, updates, USER_FIELDS);
+    if (changes.length > 0) {
+      await emitActivityLog(
+        tx,
+        {
+          action: ActivityAction.Edit,
+          entity: 'User',
+          entityId: id,
+          refId: cur.email,
+          detail: `${cur.email} — ${changes.map((c) => c.label).join(', ')}`,
+          changes,
+        },
+        cur.companyId!,
+        user,
+      );
+    }
     if (after) {
       await syncTokenIdentity(id, { companyId: after.companyId, role: after.role });
     }
@@ -359,15 +412,16 @@ export async function setUserPassword(
 
   // Confirm the target is a live user in the admin's company BEFORE touching
   // Auth — prevents an admin in company A from resetting a user in company B.
-  await withUserContext(user, async (tx) => {
+  const target = await withUserContext(user, async (tx) => {
     const rows = await tx
-      .select()
+      .select({ companyId: users.companyId, email: users.email })
       .from(users)
       .where(and(eq(users.id, id), isNull(users.deletedAt)))
       .limit(1);
     const row = rows[0];
     if (!row || row.companyId !== user.companyId)
       throw new NotFoundError('User not found. Refresh the page.');
+    return row;
   });
 
   // email_confirm: true so a never-confirmed account becomes login-ready too —
@@ -377,6 +431,17 @@ export async function setUserPassword(
     email_confirm: true,
   });
   if (error) throw new ValidationError(error.message);
+  // C2: who reset whose password, and when. The password itself is never logged.
+  await logAfterAuthChange(
+    {
+      action: ActivityAction.PasswordReset,
+      entity: 'User',
+      entityId: id,
+      refId: target.email,
+      detail: `${target.email} — password set by admin`,
+    },
+    user,
+  );
   return { ok: true };
 }
 
@@ -403,6 +468,18 @@ export async function softDeleteUser(id: string, user: AuthContext): Promise<{ o
       .update(users)
       .set({ ...softDeleteStamp(user), isActive: false, updatedBy: user.id })
       .where(eq(users.id, id));
+    await emitActivityLog(
+      tx,
+      {
+        action: ActivityAction.Delete,
+        entity: 'User',
+        entityId: id,
+        refId: existing[0]!.email,
+        detail: `${existing[0]!.email} — login removed`,
+      },
+      user.companyId!,
+      user,
+    );
     return { ok: true };
   });
 }

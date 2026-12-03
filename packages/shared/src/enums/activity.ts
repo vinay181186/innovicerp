@@ -65,6 +65,8 @@ export const ActivityAction = {
   Post: 'POST',
   /** ADR-310: a list or report downloaded to Excel (read-only; who took what). */
   Export: 'EXPORT',
+  /** An admin set a new password for a login (the password itself is never logged). */
+  PasswordReset: 'PASSWORD_RESET',
 } as const;
 export type ActivityAction = (typeof ActivityAction)[keyof typeof ActivityAction];
 export const ACTIVITY_ACTIONS = Object.values(ActivityAction) as ActivityAction[];
@@ -98,6 +100,7 @@ export const ACTIVITY_ACTION_LABEL: Record<ActivityAction, string> = {
   PAYMENT: 'Payment recorded',
   POST: 'Posted',
   EXPORT: 'Exported',
+  PASSWORD_RESET: 'Password reset',
 };
 
 /** Actions that are refused without a reason (requirement §3.1 "Why"). */
@@ -259,6 +262,8 @@ export const ACTIVITY_ENTITIES = [
   'Machine',
   'Operator',
   'Task',
+  'CAPA',
+  'User',
 ] as const;
 export type ActivityEntity = (typeof ACTIVITY_ENTITIES)[number];
 
@@ -428,6 +433,9 @@ export const ACTIVITY_ENTITY_META: Record<ActivityEntity, ActivityEntityMeta> = 
   Client: { label: 'Customer', aliases: ['Customer'], searchKind: null, viewForm: 'client_create' },
   Machine: { label: 'Machine', aliases: [], searchKind: null, viewForm: 'machine_create' },
   Operator: { label: 'Operator', aliases: [], searchKind: null, viewForm: 'operator_create' },
+  CAPA: { label: 'CAPA', aliases: [], searchKind: null, viewForm: 'capa_create' },
+  /** A login (users row). History gate = the global Activity Log's. */
+  User: { label: 'User', aliases: [], searchKind: null, viewForm: null },
 };
 
 /** Stored entity (standard or legacy spelling) → the standard entity, or null
