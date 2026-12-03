@@ -191,6 +191,21 @@ span.dh-link {
   }
 }
 
+/* A Home view whose list fills the rest of the board (Approvals, SO / JWSO
+   Status, ADR-331): under the white title band, 12px / 16px in, the list's
+   own panel border kept, its table the only thing that scrolls. */
+.dh-main > .dh-fillbody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-3) var(--sp-4);
+}
+.dh-fillbody > .page-fill {
+  flex: 1;
+  min-height: 0;
+}
+
 /* ── view header ── */
 .dh-vh {
   display: flex;
