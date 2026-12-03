@@ -17,18 +17,13 @@
   font-weight: 700;
 }
 
-/* Home menu view: the page keeps a gap from the left menu and the right edge,
-   like the department views (dh-check-line padding), and still fills the board. */
-.dh-main > .sjs-home {
-  flex: 1;
-  min-height: 0;
+/* Home view filter row (the Reports page puts it in ReportShell's band). */
+.sjs-filters {
   display: flex;
-  flex-direction: column;
-  padding: var(--sp-2) var(--sp-4) var(--sp-3);
-}
-.sjs-home > .page-fill {
-  flex: 1;
-  min-height: 0;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
 }
 
 /* A filter group: label above, control at the input's height (FilterGroup). */

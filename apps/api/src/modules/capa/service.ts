@@ -2,17 +2,21 @@
 // _capaEdit (5-step). CRUD over capa_records (migration 0034).
 
 import { and, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
-import type {
-  CapaCounters,
-  CapaRecord,
-  CreateCapaInput,
-  ListCapaQuery,
-  ListCapaResponse,
-  UpdateCapaInput,
+import {
+  ActivityAction,
+  type CapaCounters,
+  type CapaRecord,
+  type CreateCapaInput,
+  type ListCapaQuery,
+  type ListCapaResponse,
+  type UpdateCapaInput,
 } from '@innovic/shared';
 import { capaRecords } from '../../db/schema';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { requireFormAccess } from '../../lib/access';
+import { diffFields } from '../../lib/audit-trail';
+import { emitActivityLog } from '../activity-log/service';
+import { CAPA_FIELDS } from './audit-fields';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
@@ -24,6 +28,11 @@ import { CAPA_NC_REFS_TEXT, CAPA_SF_COLUMNS } from './sf-columns';
 function requireCompany(user: AuthContext): string {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
   return user.companyId;
+}
+
+/** " · NC NC-0012, NC-0013" for the log line, or '' when the CAPA has no NC. */
+function ncText(refs: unknown): string {
+  return Array.isArray(refs) && refs.length > 0 ? ` · NC ${refs.join(', ')}` : '';
 }
 
 function todayIso(): string {
@@ -339,6 +348,19 @@ export async function createCapa(input: CreateCapaInput, user: AuthContext): Pro
       })
       .returning(CAPA_COLS);
     const created = inserted[0] as Row;
+    // C2: same transaction as the insert — no CAPA without its log line.
+    await emitActivityLog(
+      tx,
+      {
+        action: ActivityAction.Create,
+        entity: 'CAPA',
+        entityId: created.id,
+        refId: created.code,
+        detail: `${created.code} — ${created.type}${ncText(created.ncRefs)}`,
+      },
+      companyId,
+      user,
+    );
     const facts = await lineFactsByJcNo(tx, companyId, created.jcNo ? [created.jcNo] : []);
     const codesOf = await codeFactsOf(tx, companyId, [created]);
     return toRecord(
@@ -404,6 +426,23 @@ export async function updateCapa(
       .where(eq(capaRecords.id, id))
       .returning(CAPA_COLS);
     const row = updated[0] as Row;
+    // C2: log only the fields that really changed; nothing changed → no line.
+    const changes = diffFields(existing[0]!, patch, CAPA_FIELDS);
+    if (changes.length > 0) {
+      await emitActivityLog(
+        tx,
+        {
+          action: ActivityAction.Edit,
+          entity: 'CAPA',
+          entityId: row.id,
+          refId: row.code,
+          detail: `${row.code} — ${changes.map((c) => c.label).join(', ')}`,
+          changes,
+        },
+        companyId,
+        user,
+      );
+    }
     const facts = await lineFactsByJcNo(tx, companyId, row.jcNo ? [row.jcNo] : []);
     const codesOf = await codeFactsOf(tx, companyId, [row]);
     return toRecord(row, (row.jcNo && facts.get(row.jcNo)) || NO_LINE_FACTS, codesOf(row));

@@ -208,3 +208,60 @@
     width: calc(50% - var(--sp-2));
   }
 }
+
+/* ─── Way 4 (owner 2026-12-03): two-line headings, long text Show / Hide ── */
+.rpt-head-short {
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
+}
+/* A `longText: 'showHide'` cell: the text when it fits, else Show / Hide.
+   Never cut with "…". The invisible copy measures the full text. */
+.rpt-lt {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.rpt-lt-copy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rpt-lt-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--cyan);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rpt-lt-btn:hover {
+  text-decoration: underline;
+}
+.rpt-lt-btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.rpt-lt-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  text-align: left;
+}
+.rpt-lt-item {
+  display: flex;
+  gap: var(--sp-2);
+}
+.rpt-lt-label {
+  color: var(--text3);
+  font-weight: 700;
+  white-space: nowrap;
+}

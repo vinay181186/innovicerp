@@ -1,7 +1,7 @@
 // Machine-wise Production (F4, owner 2026-11-30) — one row per Job Card
 // operation × the machine that made the pieces: Completed, Production
-// Deviated, entry count, first / last Log Date, and the machine's Run Time
-// (Start → Stop) with the Actual Cycle Time worked out from it.
+// Deviated, first / last Log Date, and the machine's Total Run Time
+// (Start → Stop) with the Per Piece Cycle Time worked out from it.
 //
 // RUN TIME (owner 2026-12-02, replaces Planned Cycle Time): the Op Entry run
 // sessions (running_ops) of THIS op on THIS machine. A session counts from
@@ -9,14 +9,13 @@
 // the From / To Date range the same way machine-utilisation clips it. Only
 // stopped sessions count; a session still running flags the row "Running"
 // and adds nothing until Stop. OSP sessions are never machine time.
-// Actual CT (min) = Run Time ÷ (Completed + Production Deviated) of the row.
+// Per Piece Cycle Time (min) = Total Run Time ÷ (Completed + Production Deviated).
 //
 // THE SAME RULES AS v_op_machine_output (0179) — the JC Operations "Qty per
 // Machine" cell and Machine › Production history read that view, and this
 // report must agree with them (CLAUDE.md §26.3):
 //   • op_log rows with log_type = 'complete' and qty <> 0; reversal rows carry
 //     a NEGATIVE qty / reject_qty, so plain SUMs net them out;
-//   • entry count = +1 per entry, −1 per reversal;
 //   • machine = COALESCE(op_log.machine_id, jc_ops.machine_id), code
 //     COALESCE(machines.code, op_log text, jc_ops text, '—');
 //   • a group whose Completed nets to 0 drops out (HAVING SUM(qty) <> 0).
@@ -84,24 +83,39 @@ export const machineProductionReport: RegisteredReport = {
       { key: 'jcNo', label: 'JC No.', kind: 'search', source: 'jobCard' },
     ],
     columns: [
-      { key: 'machine_code', label: 'Actual Machine', type: 'text' },
-      { key: 'machine_group', label: 'Machine Group', type: 'text' },
+      // Way 4 (owner 2026-12-03): long headings on two lines, Production
+      // Deviated shortened with its full name on hover; Item Name never cut;
+      // a long Operation opens under the row with Show / Hide. Order: the
+      // machine → the job → pieces → Per Piece Cycle Time right after the
+      // pieces it is worked out from → Total Run Time → the Log dates.
+      { key: 'machine_code', label: 'Actual Machine', header: 'Actual\nMachine', type: 'text' },
+      { key: 'machine_group', label: 'Machine Group', header: 'Machine\nGroup', type: 'text' },
       { key: 'jc_code', label: 'JC No.', type: 'text' },
-      { key: 'item_code', label: 'Item Code', type: 'text' },
-      { key: 'item_name', label: 'Item Name', type: 'text' },
+      { key: 'item_code', label: 'Item Code', header: 'Item\nCode', type: 'text' },
+      {
+        key: 'item_name',
+        label: 'Item Name',
+        header: 'Item\nName',
+        type: 'text',
+        longText: 'full',
+      },
       { key: 'op_seq', label: 'Op', type: 'number', sum: false },
-      { key: 'operation', label: 'Operation', type: 'text' },
+      { key: 'operation', label: 'Operation', type: 'text', longText: 'showHide' },
       // Repeats on every machine row of the op — never totalled (§26.2).
-      { key: 'jc_qty', label: 'JC Qty', type: 'number', sum: false },
+      { key: 'jc_qty', label: 'JC Qty', header: 'JC\nQty', type: 'number', sum: false },
       { key: 'completed_qty', label: 'Completed', type: 'number' },
-      { key: 'reject_qty', label: 'Production Deviated', type: 'number' },
-      { key: 'entry_count', label: 'Entries', type: 'number' },
-      { key: 'first_log_date', label: 'First Log Date', type: 'date' },
-      { key: 'last_log_date', label: 'Last Log Date', type: 'date' },
-      { key: 'start_stop_count', label: 'Start / Stop', type: 'number' },
+      { key: 'reject_qty', label: 'Production Deviated', header: 'Prod.\nDev.', type: 'number' },
+      {
+        key: 'actual_cycle_time',
+        label: 'Per Piece Cycle Time (min)',
+        header: 'Per Piece\nCycle Time (min)',
+        type: 'number',
+        sum: false,
+      },
       // "12 h 00 m", "Running", or both; blank when no Start / Stop was pressed.
-      { key: 'run_time', label: 'Run Time', type: 'text' },
-      { key: 'actual_cycle_time', label: 'Actual CT (min)', type: 'number', sum: false },
+      { key: 'run_time', label: 'Total Run Time', header: 'Total\nRun Time', type: 'text' },
+      { key: 'first_log_date', label: 'First Log Date', header: 'First Log\nDate', type: 'date' },
+      { key: 'last_log_date', label: 'Last Log Date', header: 'Last Log\nDate', type: 'date' },
     ],
     rowLink: { column: 'jc_code', route: '/job-cards/$id', idKey: 'jc_id' },
   },
@@ -127,7 +141,6 @@ export const machineProductionReport: RegisteredReport = {
           COALESCE(m.code, l.machine_code_text, o.machine_code_text, '—')     AS machine_code,
           SUM(l.qty)::integer                                                 AS completed_qty,
           SUM(l.reject_qty)::integer                                          AS reject_qty,
-          SUM(CASE WHEN l.reversal_of_id IS NULL THEN 1 ELSE -1 END)::integer AS entry_count,
           MIN(COALESCE(orig.log_date, l.log_date))                            AS first_log_date,
           MAX(COALESCE(orig.log_date, l.log_date))                            AS last_log_date
         FROM public.op_log l
@@ -157,7 +170,6 @@ export const machineProductionReport: RegisteredReport = {
         SELECT
           ro.jc_op_id,
           ro.machine_id,
-          COUNT(*) FILTER (WHERE s.t_end IS NOT NULL)::integer AS sessions,
           ROUND(SUM(GREATEST(0, EXTRACT(EPOCH FROM (
             LEAST(s.t_end, ${toTs}) - GREATEST(s.t_start, ${fromTs})
           )) / 60.0)) FILTER (WHERE s.t_end IS NOT NULL))::integer AS run_min,
@@ -190,10 +202,8 @@ export const machineProductionReport: RegisteredReport = {
         j.order_qty                                 AS jc_qty,
         x.completed_qty,
         x.reject_qty,
-        x.entry_count,
         x.first_log_date::text                      AS first_log_date,
         x.last_log_date::text                       AS last_log_date,
-        COALESCE(rs.sessions, 0)                    AS start_stop_count,
         rs.run_min,
         COALESCE(rs.is_running, false)              AS is_running
       FROM outp x
@@ -229,7 +239,6 @@ export const machineProductionReport: RegisteredReport = {
       jc_qty: numCell(r['jc_qty']),
       completed_qty: numCell(r['completed_qty']),
       reject_qty: numCell(r['reject_qty']),
-      entry_count: numCell(r['entry_count']),
       first_log_date: dateCell(r['first_log_date']),
       last_log_date: dateCell(r['last_log_date']),
       ...runTimeCells(
@@ -237,7 +246,6 @@ export const machineProductionReport: RegisteredReport = {
         r['is_running'] === true,
         numCell(r['completed_qty']) + numCell(r['reject_qty']),
       ),
-      start_stop_count: numCell(r['start_stop_count']),
     }));
 
     return { columns: machineProductionReport.definition.columns, rows };

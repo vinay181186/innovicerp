@@ -36,12 +36,15 @@ export interface ActionMenuProps {
   label?: string | undefined;
   /** Drawn control icon before the button label. */
   icon?: IconName | undefined;
+  /** 'sm': the small button of a Home view title band (ViewHead). */
+  size?: 'sm' | undefined;
 }
 
 export function ActionMenu({
   items,
   label = 'Actions',
   icon,
+  size,
 }: ActionMenuProps): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   // Where the menu is drawn. `position: fixed` against the button's rectangle,
@@ -106,7 +109,7 @@ export function ActionMenu({
     <div ref={wrap} style={{ position: 'relative', display: 'inline-block' }}>
       <button
         type="button"
-        className="btn btn-ghost"
+        className={size === 'sm' ? 'btn btn-ghost btn-sm' : 'btn btn-ghost'}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}

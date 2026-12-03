@@ -64,6 +64,7 @@ const ACTION_BADGE: Record<ActivityAction, string> = {
   PAYMENT: 'b-green',
   POST: 'b-blue',
   EXPORT: 'b-grey',
+  PASSWORD_RESET: 'b-orange',
 };
 
 /** Legacy names with no standard equivalent that already had a colour on the

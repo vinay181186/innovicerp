@@ -68,6 +68,9 @@ export interface ListHeaderProps {
   /** Primary action button — always last, always btn-primary. */
   primary?: ReactNode | undefined;
   sticky?: boolean | undefined;
+  /** Home view: the view draws the white title band itself (ViewHead); this
+   *  keeps only the search / filter bar. */
+  hideTitle?: boolean | undefined;
   /** StatStrip or StatusPills row. */
   children?: ReactNode | undefined;
 }
@@ -92,6 +95,7 @@ export function ListHeader({
   filtersActive = true,
   primary,
   sticky = true,
+  hideTitle = false,
   children,
 }: ListHeaderProps): React.JSX.Element {
   const plural = nounPlural ?? `${noun}s`;
@@ -117,6 +121,7 @@ export function ListHeader({
       icon={icon}
       sticky={sticky}
       nowrapTitle
+      hideTitle={hideTitle}
       under={
         count != null ? (
           <>

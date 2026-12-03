@@ -14,7 +14,8 @@ import { DataTable, Panel } from '@/ui/data';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
-import { PageState } from '@/ui/layout';
+import { ActionMenu, ListFooter, PageState } from '@/ui/layout';
+import { ViewHead } from '@/modules/dashboard/components/view-head';
 import { useSoJwsoDays } from '../api';
 import {
   type DayRow,
@@ -101,111 +102,141 @@ export function SoJwsoDaysView({
     if (!printDays(rows, range, company)) toast.error('Allow popups to print.');
   };
 
+  const btn = home ? 'btn btn-ghost btn-sm' : 'btn btn-ghost';
+  const actions = (
+    <>
+      <button
+        type="button"
+        className={btn}
+        onClick={() => void q.refetch()}
+        disabled={problem !== null || q.isFetching}
+      >
+        <Icon name="refresh-cw" size={13} /> {q.isFetching ? 'Refreshing…' : 'Refresh'}
+      </button>
+      <button type="button" className={btn} onClick={onPrint} disabled={rows.length === 0}>
+        <Icon name="printer" size={13} /> Print
+      </button>
+    </>
+  );
+  const filters = (
+    <>
+      <ReportFilter label="From" htmlFor="sjs-from">
+        <input
+          id="sjs-from"
+          type="date"
+          className="innovic-input"
+          value={range.from}
+          max={range.to || today}
+          onChange={(e) => e.target.value && onRange({ ...range, from: e.target.value })}
+        />
+      </ReportFilter>
+      <ReportFilter label="To" htmlFor="sjs-to">
+        <input
+          id="sjs-to"
+          type="date"
+          className="innovic-input"
+          value={range.to}
+          max={today}
+          onChange={(e) =>
+            e.target.value && e.target.value <= today && onRange({ ...range, to: e.target.value })
+          }
+        />
+      </ReportFilter>
+      <FilterGroup label="Quick range">
+        <SegButtons
+          options={QUICK_RANGES.map((r) => ({ value: r.key, label: r.label }))}
+          value={quickOn}
+          onChange={(k) => onRange({ ...range, ...quickRange(k, today) })}
+        />
+      </FilterGroup>
+      <FilterGroup label="Days">
+        <SegButtons
+          options={MODES}
+          value={range.mode}
+          onChange={(mode) => onRange({ ...range, mode })}
+        />
+      </FilterGroup>
+      <FilterGroup label="Show">
+        <SegButtons
+          options={SHOW_OPTIONS}
+          value={range.show}
+          onChange={(show) => onRange({ ...range, show })}
+        />
+      </FilterGroup>
+    </>
+  );
+  const body = problem ? (
+    <PageState state="error" message={problem} />
+  ) : q.isError ? (
+    <PageState
+      state="error"
+      message={q.error instanceof Error ? q.error.message : 'Could not load the days. Try again.'}
+    />
+  ) : (
+    <Panel fill bodyPadding="none">
+      <DataTable<DayRow>
+        tableKey={TABLE_KEYS.soJwsoDays}
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.key}
+        loading={q.isLoading}
+        sortFilter={false}
+        emptyText="No days in this range."
+        onRowClick={openDay}
+        isRowClickable={(r) => r.first}
+        rowClassName={(r) => (r.last ? 'sjs-day-end' : undefined)}
+        spreadSpare
+      />
+    </Panel>
+  );
+  const shownDays = problem || q.isError || q.isLoading ? undefined : dayCount;
+
+  // Home menu view (ADR-331): the white Home title band like every other Home
+  // view, the filters and table 12px / 16px in under it.
+  if (home) {
+    return (
+      <>
+        <ViewHead title={REPORT_TITLE}>
+          <div className="dh-ctl">
+            {actions}
+            <ActionMenu
+              size="sm"
+              label={exporting ? 'Exporting…' : 'Export'}
+              items={[
+                {
+                  label: 'Excel',
+                  onClick: () => void onExcel(),
+                  disabled: rows.length === 0 || exporting,
+                  title: exporting ? 'Preparing the Excel file…' : undefined,
+                },
+              ]}
+            />
+          </div>
+        </ViewHead>
+        <div className="dh-fillbody">
+          <div className="page-fill">
+            <div className="sjs-filters">{filters}</div>
+            {body}
+            {shownDays != null ? <ListFooter total={shownDays} noun="day" /> : null}
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <ReportShell
       fill
       title={REPORT_TITLE}
       icon="📅"
-      actions={
-        <>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void q.refetch()}
-            disabled={problem !== null || q.isFetching}
-          >
-            <Icon name="refresh-cw" size={13} /> {q.isFetching ? 'Refreshing…' : 'Refresh'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={onPrint}
-            disabled={rows.length === 0}
-          >
-            <Icon name="printer" size={13} /> Print
-          </button>
-        </>
-      }
+      actions={actions}
       onExport={{ excel: () => void onExcel(), busy: exporting }}
       exportDisabled={rows.length === 0}
-      filters={
-        <>
-          <ReportFilter label="From" htmlFor="sjs-from">
-            <input
-              id="sjs-from"
-              type="date"
-              className="innovic-input"
-              value={range.from}
-              max={range.to || today}
-              onChange={(e) => e.target.value && onRange({ ...range, from: e.target.value })}
-            />
-          </ReportFilter>
-          <ReportFilter label="To" htmlFor="sjs-to">
-            <input
-              id="sjs-to"
-              type="date"
-              className="innovic-input"
-              value={range.to}
-              max={today}
-              onChange={(e) =>
-                e.target.value &&
-                e.target.value <= today &&
-                onRange({ ...range, to: e.target.value })
-              }
-            />
-          </ReportFilter>
-          <FilterGroup label="Quick range">
-            <SegButtons
-              options={QUICK_RANGES.map((r) => ({ value: r.key, label: r.label }))}
-              value={quickOn}
-              onChange={(k) => onRange({ ...range, ...quickRange(k, today) })}
-            />
-          </FilterGroup>
-          <FilterGroup label="Days">
-            <SegButtons
-              options={MODES}
-              value={range.mode}
-              onChange={(mode) => onRange({ ...range, mode })}
-            />
-          </FilterGroup>
-          <FilterGroup label="Show">
-            <SegButtons
-              options={SHOW_OPTIONS}
-              value={range.show}
-              onChange={(show) => onRange({ ...range, show })}
-            />
-          </FilterGroup>
-        </>
-      }
-      rowCount={problem || q.isError || q.isLoading ? undefined : dayCount}
+      filters={filters}
+      rowCount={shownDays}
       rowNoun="day"
     >
-      {problem ? (
-        <PageState state="error" message={problem} />
-      ) : q.isError ? (
-        <PageState
-          state="error"
-          message={
-            q.error instanceof Error ? q.error.message : 'Could not load the days. Try again.'
-          }
-        />
-      ) : (
-        <Panel fill bodyPadding="none">
-          <DataTable<DayRow>
-            tableKey={TABLE_KEYS.soJwsoDays}
-            columns={columns}
-            rows={rows}
-            rowKey={(r) => r.key}
-            loading={q.isLoading}
-            sortFilter={false}
-            emptyText="No days in this range."
-            onRowClick={openDay}
-            isRowClickable={(r) => r.first}
-            rowClassName={(r) => (r.last ? 'sjs-day-end' : undefined)}
-            spreadSpare
-          />
-        </Panel>
-      )}
+      {body}
     </ReportShell>
   );
 }
@@ -223,9 +254,5 @@ export function SoJwsoDaysHome(): React.JSX.Element {
     setRange(rest);
     setShow(nextShow);
   };
-  return (
-    <div className="sjs-home">
-      <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home />
-    </div>
-  );
+  return <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home />;
 }

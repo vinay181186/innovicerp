@@ -32,6 +32,9 @@ export interface HeaderBandProps {
   gap?: string | undefined;
   /** A list title holds one line; a long form title may wrap. */
   nowrapTitle?: boolean | undefined;
+  /** No title row: a Home view draws its own white title band (ViewHead) above
+   *  the list, so only the band's children (the filter bar) show here. */
+  hideTitle?: boolean | undefined;
 }
 
 export function HeaderBand({
@@ -44,6 +47,7 @@ export function HeaderBand({
   sticky = false,
   gap = 'var(--sp-2)',
   nowrapTitle = false,
+  hideTitle = false,
 }: HeaderBandProps): React.JSX.Element {
   const band: CSSProperties = sticky
     ? {
@@ -61,40 +65,47 @@ export function HeaderBand({
   return (
     <div style={band}>
       {lead}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: 'var(--sp-2)',
-          flexWrap: 'wrap',
-          marginBottom: children ? 'var(--sp-2)' : 0,
-        }}
-      >
-        <div style={nowrapTitle ? { flexShrink: 0 } : { minWidth: 0 }}>
-          <div
-            className="section-hdr"
-            style={nowrapTitle ? { marginBottom: 0, whiteSpace: 'nowrap' } : { marginBottom: 0 }}
-          >
-            {icon ? `${icon} ` : ''}
-            {title}
+      {hideTitle ? null : (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: 'var(--sp-2)',
+            flexWrap: 'wrap',
+            marginBottom: children ? 'var(--sp-2)' : 0,
+          }}
+        >
+          <div style={nowrapTitle ? { flexShrink: 0 } : { minWidth: 0 }}>
+            <div
+              className="section-hdr"
+              style={nowrapTitle ? { marginBottom: 0, whiteSpace: 'nowrap' } : { marginBottom: 0 }}
+            >
+              {icon ? `${icon} ` : ''}
+              {title}
+            </div>
+            {under != null ? (
+              // --sp-0 (2px) is scoped by the rules block to badges and compact /
+              // editable table cells; the first real step under a title is 4px.
+              <div className="text3" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--sp-1)' }}>
+                {under}
+              </div>
+            ) : null}
           </div>
-          {under != null ? (
-            // --sp-0 (2px) is scoped by the rules block to badges and compact /
-            // editable table cells; the first real step under a title is 4px.
-            <div className="text3" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--sp-1)' }}>
-              {under}
+          {actions ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--sp-2)',
+                flexWrap: 'wrap',
+              }}
+            >
+              {actions}
             </div>
           ) : null}
         </div>
-        {actions ? (
-          <div
-            style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' }}
-          >
-            {actions}
-          </div>
-        ) : null}
-      </div>
+      )}
       {children}
     </div>
   );

@@ -100,6 +100,7 @@ export function ApprovalsList({
   onClearExtra,
   extraActive = false,
   sticky = true,
+  homeView = false,
 }: {
   /** Settings → Approvals: the Show select, placed before Approval Type. */
   showSelect?: ReactNode;
@@ -107,6 +108,8 @@ export function ApprovalsList({
   onClearExtra?: () => void;
   extraActive?: boolean;
   sticky?: boolean;
+  /** Home › Approvals: the Home view draws the title band; no title here. */
+  homeView?: boolean;
 }): React.JSX.Element {
   const waiting = useWaitingApprovals();
   const all = waiting.data?.rows ?? EMPTY;
@@ -157,6 +160,7 @@ export function ApprovalsList({
         searchPlaceholder="Search document, request, item code, raised by…"
         updating={waiting.isFetching && !waiting.isLoading}
         sticky={sticky}
+        hideTitle={homeView}
         filters={
           <>
             {showSelect}
