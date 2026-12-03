@@ -878,11 +878,21 @@ describe('ADR-329 — the approver edits a card waiting for approval', () => {
   it('Save keeps it Pending and its Rev, records History, and bells the creator (not the creator editing their own)', async () => {
     const { itemId, card } = await newCard(approver());
     const creator = await anotherUser();
-    await db.update(routeCards).set({ createdBy: creator }).where(eq(routeCards.id, card.id));
+    // The updated_at trigger moves the row's version: read it back (§20.4).
+    const [moved] = await db
+      .update(routeCards)
+      .set({ createdBy: creator })
+      .where(eq(routeCards.id, card.id))
+      .returning({ updatedAt: routeCards.updatedAt });
 
     const saved = await service.updateRouteCard(
       card.id,
-      { code: card.code, itemId, ops: ops('fixed by approver'), expectedUpdatedAt: card.updatedAt },
+      {
+        code: card.code,
+        itemId,
+        ops: ops('fixed by approver'),
+        expectedUpdatedAt: moved!.updatedAt.toISOString(),
+      },
       approver(),
     );
     expect(saved.approvalStatus).toBe('pending');
