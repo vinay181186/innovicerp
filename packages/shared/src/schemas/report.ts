@@ -27,6 +27,14 @@ export const reportColumnSchema = z.object({
   /** false = never totalled, on screen or in Excel: a per-document figure that
    *  repeats on several rows (e.g. JC Qty on one row per machine). */
   sum: z.boolean().optional(),
+  /** On-screen heading when it differs from `label`: "\n" starts a second
+   *  line, and a shortened heading ("Prod.\nDev.") shows `label` on hover.
+   *  Columns ▾ and Excel always use `label` (owner 2026-12-03, Way 4). */
+  header: z.string().optional(),
+  /** A text column's long values: 'full' = never cut, the column takes its
+   *  full width like a code; 'showHide' = a value that does not fit its cell
+   *  opens on a line under the row with Show / Hide — never cut with "…". */
+  longText: z.enum(['full', 'showHide']).optional(),
 });
 export type ReportColumn = z.infer<typeof reportColumnSchema>;
 

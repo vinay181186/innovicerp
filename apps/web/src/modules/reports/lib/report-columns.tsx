@@ -4,8 +4,9 @@
 // type columns as pills with readable words; one 'Sr No' row-number column first.
 import type { ReportColumn, ReportRow, ReportRowLink } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Badge } from '@/ui/core';
+import { LongTextCell } from '../components/report-long-text';
 import type { DataTableColumn, DataTableColumnKind } from '@/ui/data';
 import {
   cellTone,
@@ -35,11 +36,15 @@ export interface ReportColumnsInput {
   firstRowNo: number;
   /** Formatted totals per column key — widens a column that needs it. */
   totals: ReadonlyMap<string, string>;
+  /** The grid's row key — names a row for a `longText: 'showHide'` cell. */
+  rowKeyOf?: ((row: ReportRow, index: number) => string | number) | undefined;
 }
 
 /** The engine's column kind for one report column. */
 export function reportColumnKind(col: ReportColumn, numeric: boolean): DataTableColumnKind {
   if (isStatusColumn(col) || isTypeColumn(col)) return 'badge';
+  // Never cut: the engine gives a 'code' column its full measured width.
+  if (col.longText === 'full') return 'code';
   if (isCodeColumn(col)) return 'code';
   if (numeric) return 'num';
   if (col.type === 'date' || col.type === 'datetime') return 'date';
@@ -93,12 +98,34 @@ function cellContent(
 
 function cellClass(col: ReportColumn, kind: DataTableColumnKind): string | undefined {
   if (col.key === 'item_code') return 'mono fw-700 rpt-item-code';
+  if (col.longText === 'full') return undefined;
   if (kind === 'code' || kind === 'date' || kind === 'num') return 'mono';
   return undefined;
 }
 
+/** The heading: `header` (a newline = next line) when the report sets one;
+ *  a shortened heading names the column in full on hover. */
+function headingOf(col: ReportColumn): ReactNode {
+  if (!col.header) return col.label;
+  const lines = col.header.split('\n');
+  const shortened = lines.join(' ') !== col.label;
+  return (
+    <span
+      className={shortened ? 'rpt-head rpt-head-short' : 'rpt-head'}
+      title={shortened ? col.label : undefined}
+    >
+      {lines.map((line, i) => (
+        <Fragment key={line}>
+          {i > 0 ? <br /> : null}
+          {line}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 export function buildReportColumns(input: ReportColumnsInput): DataTableColumn<ReportRow>[] {
-  const { columns, numericKeys, rowLink, firstRowNo, totals } = input;
+  const { columns, numericKeys, rowLink, firstRowNo, totals, rowKeyOf } = input;
   const rowNo: DataTableColumn<ReportRow> = {
     id: ROW_NO_ID,
     header: <span data-rpt-col={ROW_NO_ID}>Sr No</span>,
@@ -120,7 +147,7 @@ export function buildReportColumns(input: ReportColumnsInput): DataTableColumn<R
         key: col.key,
         // The data attribute lets the grid read the engine's visible column
         // order back off the header (Total row + column filters).
-        header: <span data-rpt-col={col.key}>{col.label}</span>,
+        header: <span data-rpt-col={col.key}>{headingOf(col)}</span>,
         label: col.label,
         kind,
         // The report's link column is the one that opens the row (ADR-296).
@@ -130,7 +157,20 @@ export function buildReportColumns(input: ReportColumnsInput): DataTableColumn<R
         sortField: col.key,
         ...(total !== undefined ? { minWidth: total.length * MONO_CHAR_W + CELL_PAD_W } : {}),
         title: (row) => cellText(col, row) ?? '',
-        render: (row) => cellContent(col, kind, row, numeric, rowLink),
+        render: (row, i) => {
+          const text = cellText(col, row);
+          if (col.longText === 'showHide' && text !== undefined && rowKeyOf) {
+            return (
+              <LongTextCell
+                rowKey={rowKeyOf(row, i)}
+                colKey={col.key}
+                label={col.label}
+                text={text}
+              />
+            );
+          }
+          return cellContent(col, kind, row, numeric, rowLink);
+        },
       };
     }),
   ];

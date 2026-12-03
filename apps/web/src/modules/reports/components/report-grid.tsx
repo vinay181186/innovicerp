@@ -30,6 +30,7 @@ import { isNumericColumn } from '../lib/report-format';
 import type { ReportGridState } from '../lib/use-report-grid';
 import { useVisibleColumnKeys } from '../lib/use-visible-columns';
 import { ReportColFilters } from './report-col-filters';
+import { LongTextLine, LongTextProvider, useLongText } from './report-long-text';
 import '../report-grid.css';
 
 const NO_ROWS: ReportRow[] = [];
@@ -92,9 +93,30 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
   }, [rows, rowLink, offset]);
 
   const tableColumns = useMemo(
-    () => buildReportColumns({ columns, numericKeys, rowLink, firstRowNo: offset + 1, totals }),
-    [columns, numericKeys, rowLink, offset, totals],
+    () =>
+      buildReportColumns({
+        columns,
+        numericKeys,
+        rowLink,
+        firstRowNo: offset + 1,
+        totals,
+        rowKeyOf,
+      }),
+    [columns, numericKeys, rowLink, offset, totals, rowKeyOf],
   );
+
+  // Long text (`longText: 'showHide'`): a value cut on screen opens on a line
+  // under its row instead of "…" (owner 2026-12-03).
+  const longText = useLongText();
+  const showHideCols = useMemo(() => columns.filter((c) => c.longText === 'showHide'), [columns]);
+  const renderLongLine = (row: ReportRow, i: number): React.ReactNode => {
+    const key = rowKeyOf(row, i);
+    if (!longText.isOpen(key)) return null;
+    const items = showHideCols
+      .filter((c) => longText.isLong(key, c.key))
+      .map((c) => ({ label: c.label, text: String(row[c.key] ?? '') }));
+    return items.length > 0 ? <LongTextLine items={items} /> : null;
+  };
 
   // The engine's on-screen column order, read back off its header — lines the
   // Total row up and orders the filter strip.
@@ -155,6 +177,17 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
         </span>
         {updated ? <span className="rpt-muted">Updated {updated}</span> : null}
         <div className="rpt-status-right">
+          {longText.anyLong ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-expanded={longText.anyOpen}
+              onClick={longText.toggleAll}
+            >
+              {longText.anyOpen ? '▾ Hide all' : '▸ Show all'}{' '}
+              {showHideCols.map((c) => c.label).join(' / ')}
+            </button>
+          ) : null}
           <button
             type="button"
             className={`btn btn-ghost btn-sm rpt-toggle${grid.showFilters ? ' is-on' : ''}`}
@@ -176,26 +209,29 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
       ) : null}
       <div className="rpt-grid-wrap" ref={rootRef}>
         {fetching ? <div className="rpt-bar" role="progressbar" aria-label="Loading" /> : null}
-        <DataTable
-          tableKey={reportTableKey(slug)}
-          columns={tableColumns}
-          rows={errorText ? NO_ROWS : rows}
-          // Reports keep their own filter strip, totals and count (ADR-200 S4);
-          // all three run on the server (ADR-201).
-          sortFilter={false}
-          rowKey={rowKeyOf}
-          defaultPinned={defaultPinned}
-          loading={loading && !errorText}
-          emptyText={emptyText}
-          empty={errorText ? <span className="rpt-error">{errorText}</span> : undefined}
-          sortBy={grid.sort?.key}
-          sortDir={grid.sort?.dir}
-          onSort={grid.toggleSort}
-          onRowClick={rowLink ? openRow : undefined}
-          footer={footer}
-          maxHeight={GRID_MAX_H}
-          wrapClassName="rpt-table"
-        />
+        <LongTextProvider value={longText.value}>
+          <DataTable
+            tableKey={reportTableKey(slug)}
+            columns={tableColumns}
+            rows={errorText ? NO_ROWS : rows}
+            // Reports keep their own filter strip, totals and count (ADR-200 S4);
+            // all three run on the server (ADR-201).
+            sortFilter={false}
+            rowKey={rowKeyOf}
+            defaultPinned={defaultPinned}
+            loading={loading && !errorText}
+            emptyText={emptyText}
+            empty={errorText ? <span className="rpt-error">{errorText}</span> : undefined}
+            sortBy={grid.sort?.key}
+            sortDir={grid.sort?.dir}
+            onSort={grid.toggleSort}
+            onRowClick={rowLink ? openRow : undefined}
+            footer={footer}
+            maxHeight={GRID_MAX_H}
+            wrapClassName="rpt-table"
+            renderExpanded={showHideCols.length > 0 ? renderLongLine : undefined}
+          />
+        </LongTextProvider>
       </div>
       {total > 0 ? (
         <ListFooter
