@@ -12,6 +12,7 @@ import type {
 import {
   ROUTE_CARD_APPROVAL_LABEL,
   ROUTE_CARD_LOCKED_MESSAGE,
+  canApproverEditRouteCard,
   isRouteCardLocked,
 } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
@@ -32,11 +33,28 @@ const strong = (code: string): React.JSX.Element => (
   </span>
 );
 
+/** ADR-277 / ADR-329 — a card waiting for approval opens in the form only for
+ *  the approver (Edit + Approve ticks on Route Card Master). */
+function rcLockedFor(
+  r: Pick<FixListRouteCard, 'approvalStatus'>,
+  canEditRc: boolean,
+  canApproveRc: boolean,
+): boolean {
+  return (
+    isRouteCardLocked(r.approvalStatus) &&
+    !canApproverEditRouteCard(r, { edit: canEditRc, approve: canApproveRc })
+  );
+}
+
 function isRcStatus(s: string): s is RouteCardApprovalStatus {
   return s in ROUTE_CARD_APPROVAL_LABEL;
 }
 
-export function routeCardColumns(canEditRc: boolean): DataTableColumn<FixListRouteCard>[] {
+export function routeCardColumns(
+  canEditRc: boolean,
+  /** effectiveFormPerms(eff, 'routecard_create').approve — ADR-329. */
+  canApproveRc = false,
+): DataTableColumn<FixListRouteCard>[] {
   return [
     // One unpaged list, so Sr No starts at 1.
     srNoColumn<FixListRouteCard>(1),
@@ -46,8 +64,9 @@ export function routeCardColumns(canEditRc: boolean): DataTableColumn<FixListRou
       kind: 'code',
       nowrap: true,
       render: (r) =>
-        // ADR-277 — a card with the approver cannot be edited, so no link to the form.
-        canEditRc && !isRouteCardLocked(r.approvalStatus) ? (
+        // ADR-277 — a card with the approver cannot be edited, so no link to the
+        // form — except for the approver (ADR-329).
+        canEditRc && !rcLockedFor(r, canEditRc, canApproveRc) ? (
           <Link
             to="/route-cards/$id/edit"
             params={{ id: r.routeCardId }}
@@ -94,7 +113,12 @@ export function routeCardColumns(canEditRc: boolean): DataTableColumn<FixListRou
 }
 
 /** Route Cards tab ⋯: Set Drawing Rev = the card's Edit page (Route Card Edit right). */
-export function routeCardRowMenu(r: FixListRouteCard, canEditRc: boolean): RowMenuItem[] {
+export function routeCardRowMenu(
+  r: FixListRouteCard,
+  canEditRc: boolean,
+  /** effectiveFormPerms(eff, 'routecard_create').approve — ADR-329. */
+  canApproveRc = false,
+): RowMenuItem[] {
   return [
     {
       key: 'set-rev',
@@ -102,7 +126,9 @@ export function routeCardRowMenu(r: FixListRouteCard, canEditRc: boolean): RowMe
       icon: 'pencil',
       to: `/route-cards/${r.routeCardId}/edit`,
       hidden: !canEditRc,
-      disabledReason: isRouteCardLocked(r.approvalStatus) ? ROUTE_CARD_LOCKED_MESSAGE : undefined,
+      disabledReason: rcLockedFor(r, canEditRc, canApproveRc)
+        ? ROUTE_CARD_LOCKED_MESSAGE
+        : undefined,
     },
   ];
 }

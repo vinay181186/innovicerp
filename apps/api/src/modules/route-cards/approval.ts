@@ -40,6 +40,7 @@ import {
 } from '../plans/rm-backfill';
 import type { RouteCardDetail } from './schema';
 import {
+  approverEditChange,
   assertRouteCardEditable,
   loadRouteCardDetail,
   loadUserNames,
@@ -227,48 +228,73 @@ export async function approveRouteCard(
 
   return withUserContext(user, async (tx) => {
     const card = await lockPendingCard(tx, companyId, id, 'approve', input.expectedUpdatedAt);
-    const now = new Date();
-    const updated = await tx
-      .update(routeCards)
-      .set({
-        approvalStatus: 'approved',
-        approvedBy: user.id,
-        approvedAt: now,
-        // §20.4 — a form opened on the pending card must reload before it saves.
-        updatedBy: user.id,
-        updatedAt: now,
-      })
-      .where(and(eq(routeCards.id, id), eq(routeCards.approvalStatus, 'pending')))
-      .returning({ id: routeCards.id });
-    assertRowUpdated(updated, `Route Card ${card.code}`);
-
-    // T2 (plan-rm-backfill) — the card is usable from this moment, so its raw
-    // material now goes to the item's blank, waiting plans (fill-blanks-only,
-    // never a plan whose Job Card exists — the guards live in
-    // backfillPlansFromRouteCard). Same calls createRouteCard used to make,
-    // inside THIS transaction: a failed backfill rolls the approval back.
-    // The card's own Item + Drawing Rev — read exactly this card, not the
-    // item's newest card of any Rev (one card per Item + Rev, 0232).
-    const rcRm = await readRouteCardRawMaterial(tx, companyId, card.itemId, card.itemRevisionId);
-    if (rcRm) await backfillPlansFromRouteCard(tx, companyId, card.itemId, rcRm, user);
-
-    const remarks = input.remarks?.trim() || null;
-    await emitActivityLog(
-      tx,
-      {
-        action: ActivityAction.Approve,
-        entity: 'RouteCard',
-        entityId: card.id,
-        refId: card.code,
-        changes: [rcStatusChange('pending', 'approved')],
-        reason: remarks,
-        detail: `${card.code} approved by ${user.fullName || user.email}${remarks ? ` — ${remarks}` : ''}`,
-      },
-      companyId,
-      user,
-    );
+    await approveRouteCardTx(tx, card, user, { remarks: input.remarks ?? null, changeCount: 0 });
     return loadRouteCardDetail(tx, id, companyId);
   });
+}
+
+/** ADR-253 / ADR-329 — the approval itself, inside the caller's transaction:
+ *  approveRouteCard (after lockPendingCard) and the approver's Save & Approve
+ *  (updateRouteCardTx, after its own edit). The caller holds the item's
+ *  backfill-candidate plans and then the card row (§20.3); the Approve tick is
+ *  the caller's to check. `changeCount` > 0 = the approver changed that many
+ *  boxes in the same save: the History row and the creator's bell say so. */
+export async function approveRouteCardTx(
+  tx: DbTransaction,
+  card: { id: string; code: string; itemId: string; itemRevisionId: string | null },
+  user: AuthContext,
+  opts: { remarks?: string | null; changeCount: number },
+): Promise<void> {
+  const companyId = requireCompany(user);
+  const now = new Date();
+  const updated = await tx
+    .update(routeCards)
+    .set({
+      approvalStatus: 'approved',
+      approvedBy: user.id,
+      approvedAt: now,
+      // §20.4 — a form opened on the pending card must reload before it saves.
+      updatedBy: user.id,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(routeCards.id, card.id),
+        eq(routeCards.companyId, companyId),
+        eq(routeCards.approvalStatus, 'pending'),
+      ),
+    )
+    .returning({ id: routeCards.id });
+  assertRowUpdated(updated, `Route Card ${card.code}`);
+
+  // T2 (plan-rm-backfill) — the card is usable from this moment, so its raw
+  // material now goes to the item's blank, waiting plans (fill-blanks-only,
+  // never a plan whose Job Card exists — the guards live in
+  // backfillPlansFromRouteCard). Same calls createRouteCard used to make,
+  // inside THIS transaction: a failed backfill rolls the approval back.
+  // The card's own Item + Drawing Rev — read exactly this card, not the
+  // item's newest card of any Rev (one card per Item + Rev, 0232).
+  const rcRm = await readRouteCardRawMaterial(tx, companyId, card.itemId, card.itemRevisionId);
+  if (rcRm) await backfillPlansFromRouteCard(tx, companyId, card.itemId, rcRm, user);
+
+  const remarks = opts.remarks?.trim() || null;
+  const n = opts.changeCount;
+  await emitActivityLog(
+    tx,
+    {
+      action: ActivityAction.Approve,
+      entity: 'RouteCard',
+      entityId: card.id,
+      refId: card.code,
+      changes: [rcStatusChange('pending', 'approved'), ...(n > 0 ? [approverEditChange(n)] : [])],
+      reason: remarks,
+      detail: `${card.code} approved by ${user.fullName || user.email}${
+        n > 0 ? ` with ${n} change${n === 1 ? '' : 's'}` : ''
+      }${remarks ? ` — ${remarks}` : ''}`,
+    },
+    companyId,
+    user,
+  );
 }
 
 export async function rejectRouteCard(

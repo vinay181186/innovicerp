@@ -32,7 +32,7 @@ import {
   users,
 } from '../../db/schema';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
-import { AppError, AuthorizationError, ConflictError } from '../../lib/errors';
+import { AppError, AuthorizationError, ConflictError, ValidationError } from '../../lib/errors';
 import { asAccess } from '../../lib/test-access';
 import { errorHandlerPlugin } from '../../plugins/error-handler';
 import { getApprovalInbox } from '../approvals/service';
@@ -656,7 +656,7 @@ describe('Route Card Draft, Submit and the lock while pending (ADR-277)', () => 
     expect(bad[0]!.reason).toBeInstanceOf(ConflictError);
   });
 
-  it('a Pending card is locked for everybody, even from a form opened before it was sent', async () => {
+  it('a Pending card is locked for Entry / Edit-only users and Delete; the approver gets the stale-form 409', async () => {
     const { itemId, card } = await newDraft(approver());
     const openedBefore = {
       code: card.code,
@@ -666,13 +666,23 @@ describe('Route Card Draft, Submit and the lock while pending (ADR-277)', () => 
     };
     await submitRouteCard(card.id, {}, approver());
 
-    for (const user of [admin, approver(), editorOnly(), entryOnly()]) {
+    for (const user of [editorOnly(), entryOnly()]) {
       await expect(service.updateRouteCard(card.id, openedBefore, user)).rejects.toThrow(
         ROUTE_CARD_LOCKED_MESSAGE,
       );
       await expect(service.updateRouteCardOrStage(card.id, openedBefore, user)).rejects.toThrow(
         ROUTE_CARD_LOCKED_MESSAGE,
       );
+    }
+    // ADR-329 — the approver (Edit + Approve) passes the lock, but a form opened
+    // before the card was sent is stale (§20.4).
+    for (const user of [admin, approver()]) {
+      const refused = await service
+        .updateRouteCard(card.id, openedBefore, user)
+        .then(() => null)
+        .catch((e: unknown) => e);
+      expect((refused as AppError).statusCode).toBe(409);
+      expect(String((refused as Error).message)).not.toContain(ROUTE_CARD_LOCKED_MESSAGE);
     }
     await expect(service.softDeleteRouteCard(card.id, admin)).rejects.toThrow(
       ROUTE_CARD_LOCKED_MESSAGE,
@@ -827,5 +837,284 @@ describe('Route Card Draft, Submit and the lock while pending (ADR-277)', () => 
     );
     const still = await service.getRouteCard(card.id, admin);
     expect(still.ops[0]!.operation).toBe('od turn');
+  });
+});
+
+describe('ADR-329 — the approver edits a card waiting for approval', () => {
+  const changedRule = NOTE_RULES.find((r) => r.open === 'raiser_rc_changed')!;
+  const APPROVER_EDIT = JSON.stringify([{ field: 'approverEdit' }]);
+
+  async function anotherUser(): Promise<string> {
+    const others = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.companyId, admin.companyId!), ne(users.id, admin.id)))
+      .limit(1);
+    if (!others[0]) throw new Error('Needs a second user in the company');
+    return others[0].id;
+  }
+
+  /** Would the creator's "changed your Route Card" bell fire for `me`? */
+  async function changedBellFires(cardId: string, me: string): Promise<boolean> {
+    const rows = await db.execute(sql`
+      SELECT 1 FROM public.activity_log a
+      WHERE a.entity_id = ${cardId}::uuid AND ${ruleCond(changedRule, admin.companyId!, me)}`);
+    return rows.length > 0;
+  }
+
+  async function markerRows(cardId: string, action: 'EDIT' | 'APPROVE') {
+    return db
+      .select({ changes: activityLog.changes })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityId, cardId),
+          eq(activityLog.action, action),
+          sql`${activityLog.changes} @> ${APPROVER_EDIT}::jsonb`,
+        ),
+      );
+  }
+
+  it('Save keeps it Pending and its Rev, records History, and bells the creator (not the creator editing their own)', async () => {
+    const { itemId, card } = await newCard(approver());
+    const creator = await anotherUser();
+    await db.update(routeCards).set({ createdBy: creator }).where(eq(routeCards.id, card.id));
+
+    const saved = await service.updateRouteCard(
+      card.id,
+      { code: card.code, itemId, ops: ops('fixed by approver'), expectedUpdatedAt: card.updatedAt },
+      approver(),
+    );
+    expect(saved.approvalStatus).toBe('pending');
+    expect(saved.currentRevision).toBe(card.currentRevision);
+    expect(saved.revisions).toHaveLength(1);
+    expect(saved.revisions[0]!.opsSnapshot[0]!.operation).toBe('fixed by approver');
+    expect(saved.ops[0]!.operation).toBe('fixed by approver');
+
+    const edits = await markerRows(card.id, 'EDIT');
+    expect(edits).toHaveLength(1);
+    expect(JSON.stringify(edits[0]!.changes)).not.toContain('currentRevision');
+    expect(await changedBellFires(card.id, creator)).toBe(true);
+    // Not a "waiting for your approval" resubmit.
+    expect(await bellFires(card.id, 'EDIT')).toBe(false);
+
+    // The creator editing their own pending card: History marker, no bell.
+    const own = await newCard(approver());
+    await service.updateRouteCard(
+      own.card.id,
+      {
+        code: own.card.code,
+        itemId: own.itemId,
+        ops: ops('own fix'),
+        expectedUpdatedAt: own.card.updatedAt,
+      },
+      approver(),
+    );
+    expect(await markerRows(own.card.id, 'EDIT')).toHaveLength(1);
+    expect(await changedBellFires(own.card.id, admin.id)).toBe(false);
+
+    // Still pending: it can be approved as usual.
+    await expect(approveRouteCard(card.id, {}, approver())).resolves.toMatchObject({
+      approvalStatus: 'approved',
+    });
+  });
+
+  it('Save & Approve: edit + approval in one go, Rev unchanged, RM backfilled, one marker on the APPROVE row', async () => {
+    const itemId = await newItem();
+    const plan = await db
+      .insert(plans)
+      .values({
+        companyId: admin.companyId!,
+        code: `${TEST_PREFIX}PLN${itemSeq}`,
+        planDate: '2026-12-03',
+        planStatus: 'planned',
+        planType: 'manufacture',
+        itemId,
+        orderQty: 5,
+        planQty: 5,
+        createdBy: admin.id,
+        updatedBy: admin.id,
+      })
+      .returning({ id: plans.id });
+    const card = await service.createRouteCard(
+      { code: `${TEST_PREFIX}RC-SA${itemSeq}`, itemId, ops: ops() },
+      approver(),
+    );
+    expect(card.approvalStatus).toBe('pending');
+
+    const res = (await service.updateRouteCardOrStage(
+      card.id,
+      {
+        code: card.code,
+        itemId,
+        ops: ops('approved fix'),
+        rawMaterialGradeText: 'EN8',
+        rawMaterialSizeText: 'DIA 20',
+        approveAfterSave: true,
+        expectedUpdatedAt: card.updatedAt,
+      },
+      approver(),
+    )) as Awaited<ReturnType<typeof service.updateRouteCard>>;
+    expect(res.approvalStatus).toBe('approved');
+    expect(res.approvedBy).toBe(admin.id);
+    expect(res.currentRevision).toBe(card.currentRevision);
+    expect(res.ops[0]!.operation).toBe('approved fix');
+
+    const rm = await db
+      .select({ g: plans.rawMaterialGradeText, s: plans.rawMaterialSizeText })
+      .from(plans)
+      .where(eq(plans.id, plan[0]!.id));
+    expect(rm[0]).toEqual({ g: 'EN8', s: 'DIA 20' });
+
+    const approves = await markerRows(card.id, 'APPROVE');
+    expect(approves).toHaveLength(1);
+    const marker = (approves[0]!.changes as Array<{ field: string; after: unknown }>).find(
+      (c) => c.field === 'approverEdit',
+    );
+    expect(Number(marker?.after)).toBeGreaterThan(0);
+    // One bell: the EDIT row carries no marker on Save & Approve.
+    expect(await markerRows(card.id, 'EDIT')).toHaveLength(0);
+  });
+
+  it('Save & Approve with nothing changed is a plain approval', async () => {
+    const { itemId, card } = await newCard(approver());
+    const res = await service.updateRouteCard(
+      card.id,
+      {
+        code: card.code,
+        itemId,
+        ops: ops(),
+        approveAfterSave: true,
+        expectedUpdatedAt: card.updatedAt,
+      },
+      approver(),
+    );
+    expect(res.approvalStatus).toBe('approved');
+    expect(res.currentRevision).toBe(card.currentRevision);
+    expect(await markerRows(card.id, 'APPROVE')).toHaveLength(0);
+  });
+
+  it('the approver cannot move a pending card to another item', async () => {
+    const { card } = await newCard(approver());
+    const otherItem = await newItem();
+    await expect(
+      service.updateRouteCard(
+        card.id,
+        { code: card.code, itemId: otherItem, ops: ops(), expectedUpdatedAt: card.updatedAt },
+        approver(),
+      ),
+    ).rejects.toThrow('cannot move a Route Card waiting for approval to another item');
+    const still = await service.getRouteCard(card.id, admin);
+    expect(still.itemId).toBe(card.itemId);
+    expect(still.approvalStatus).toBe('pending');
+  });
+
+  it('Save & Approve needs the Approve tick (403) and the opened updatedAt (400)', async () => {
+    const { itemId, card } = await newCard(approver());
+    const input = {
+      code: card.code,
+      itemId,
+      ops: ops('no right'),
+      approveAfterSave: true,
+      expectedUpdatedAt: card.updatedAt,
+    };
+    await expect(service.updateRouteCard(card.id, input, editorOnly())).rejects.toBeInstanceOf(
+      AuthorizationError,
+    );
+    await expect(
+      service.updateRouteCard(card.id, { ...input, expectedUpdatedAt: undefined }, approver()),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const still = await service.getRouteCard(card.id, admin);
+    expect(still.approvalStatus).toBe('pending');
+    expect(still.ops[0]!.operation).toBe('od turn');
+  });
+
+  it('Save & Approve is refused on a Draft and on an approved card', async () => {
+    const draft = await newDraft(approver());
+    await expect(
+      service.updateRouteCard(
+        draft.card.id,
+        {
+          code: draft.card.code,
+          itemId: draft.itemId,
+          ops: ops('x'),
+          approveAfterSave: true,
+          expectedUpdatedAt: draft.card.updatedAt,
+        },
+        approver(),
+      ),
+    ).rejects.toThrow('only for a Route Card waiting for approval');
+
+    const { itemId, card } = await newCard(approver());
+    const approved = await approveRouteCard(card.id, {}, approver());
+    await expect(
+      service.updateRouteCard(
+        card.id,
+        {
+          code: card.code,
+          itemId,
+          ops: ops('y'),
+          approveAfterSave: true,
+          expectedUpdatedAt: approved.updatedAt,
+        },
+        approver(),
+      ),
+    ).rejects.toThrow('only for a Route Card waiting for approval');
+    const still = await service.getRouteCard(card.id, admin);
+    expect(still.ops[0]!.operation).toBe('od turn');
+  });
+
+  it('a form opened before another approval gets 409 and saves nothing', async () => {
+    const { itemId, card } = await newCard(approver());
+    await approveRouteCard(card.id, {}, approver());
+    for (const approveAfterSave of [true, false]) {
+      const refused = await service
+        .updateRouteCard(
+          card.id,
+          {
+            code: card.code,
+            itemId,
+            ops: ops('stale'),
+            approveAfterSave,
+            expectedUpdatedAt: card.updatedAt,
+          },
+          approver(),
+        )
+        .then(() => null)
+        .catch((e: unknown) => e);
+      expect((refused as AppError).statusCode).toBe(409);
+    }
+    const still = await service.getRouteCard(card.id, admin);
+    expect(still.ops[0]!.operation).toBe('od turn');
+    expect(still.currentRevision).toBe(card.currentRevision);
+  });
+
+  it('two Save & Approve at once: exactly one wins, the other gets 409', async () => {
+    const { itemId, card } = await newCard(approver());
+    const save = (name: string) =>
+      service.updateRouteCard(
+        card.id,
+        {
+          code: card.code,
+          itemId,
+          ops: ops(name),
+          approveAfterSave: true,
+          expectedUpdatedAt: card.updatedAt,
+        },
+        approver(),
+      );
+    const results = await Promise.allSettled([save('first'), save('second')]);
+    const ok = results.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof save>>> =>
+        r.status === 'fulfilled',
+    );
+    const bad = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(ok).toHaveLength(1);
+    expect(bad).toHaveLength(1);
+    expect((bad[0]!.reason as AppError).statusCode).toBe(409);
+    const final = await service.getRouteCard(card.id, admin);
+    expect(final.approvalStatus).toBe('approved');
+    expect(final.ops[0]!.operation).toBe(ok[0]!.value.ops[0]!.operation);
+    expect(await markerRows(card.id, 'APPROVE')).toHaveLength(1);
   });
 });

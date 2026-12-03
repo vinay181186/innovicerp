@@ -56,6 +56,8 @@ function DrawingRevFixListPage(): React.JSX.Element {
   // cannot do. Setting an old card's Rev is a Route Card edit; moving old
   // stock onto a Rev is a store stock write (same tick as ± Adjust).
   const canEditRc = effectiveFormPerms(eff, 'routecard_create').edit;
+  // ADR-329 — the approver may also correct a card waiting for approval.
+  const canApproveRc = effectiveFormPerms(eff, 'routecard_create').approve;
   const canSetRev = effectiveFormPerms(eff, 'item_create').edit;
   const [tab, setTab] = usePersistentState<TabKey>(
     'fix-list:tab',
@@ -94,7 +96,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
   const total = routeCards.length + lines.length + stock.length;
   // ADR-310 — the shared Export: the open tab's rows after the search box (the
   // fix list is one unpaged read). Same columns + tableKey as that tab's table.
-  const rcCols = withFixRouteCardExportValues(routeCardColumns(canEditRc));
+  const rcCols = withFixRouteCardExportValues(routeCardColumns(canEditRc, canApproveRc));
   const lineCols = withFixLineExportValues(lineColumns());
   const stockCols = stockColumns();
   const exportSpec =
@@ -162,7 +164,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             rows={shown(routeCards)}
             loading={isLoading}
             rowKey={(r) => r.routeCardId}
-            rowMenu={(r) => routeCardRowMenu(r, canEditRc)}
+            rowMenu={(r) => routeCardRowMenu(r, canEditRc, canApproveRc)}
             renderLink={(p) => <Link {...p} />}
             emptyText={
               term.trim() ? 'No Route Cards match.' : 'Every Route Card has its Drawing Rev.'

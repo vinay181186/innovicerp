@@ -1,5 +1,10 @@
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
-import { ROUTE_CARD_LOCKED_MESSAGE, canEditRouteCard, isRouteCardLocked } from '@innovic/shared';
+import {
+  ROUTE_CARD_LOCKED_MESSAGE,
+  canApproverEditRouteCard,
+  canEditRouteCard,
+  isRouteCardLocked,
+} from '@innovic/shared';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
@@ -48,6 +53,9 @@ function RouteCardEditPage(): React.JSX.Element {
   // stays and its Save gets the server's refusal.
   const formOpened = useRef(false);
   const perms = effectiveFormPerms(eff, 'routecard_create');
+  // ADR-329 — the approver (Edit + Approve ticks) may correct a Pending card:
+  // Save Changes keeps it Pending, Save & Approve approves it.
+  const approverEdit = detail != null && canApproverEditRouteCard(detail, perms);
   const toast = useToast();
   const goBack = useCallback(
     () => void navigate({ to: '/route-cards/$id', params: { id } }),
@@ -70,6 +78,7 @@ function RouteCardEditPage(): React.JSX.Element {
     ops: RouteCardFormOpDraft[],
     revisionNote: string | null,
     submitForApproval: boolean,
+    approveAfterSave = false,
   ): Promise<void> => {
     setSubmitError(null);
     try {
@@ -82,7 +91,8 @@ function RouteCardEditPage(): React.JSX.Element {
         planType: header.planType,
         ops: opsToInput(ops),
         revisionNote,
-        submitForApproval,
+        submitForApproval: approverEdit ? false : submitForApproval,
+        ...(approverEdit ? { approveAfterSave } : {}),
         expectedUpdatedAt: opened.expected(),
       });
       if (isStagedResult(updated)) {
@@ -96,7 +106,13 @@ function RouteCardEditPage(): React.JSX.Element {
       opened.saved(updated.updatedAt);
       // ADR-277 — what the server says it did, not the button pressed: a
       // retried save can replay an earlier result.
-      toast.ok(rcSavedMessage(updated));
+      if (approverEdit && updated.approvalStatus === 'approved') {
+        toast.ok(`✓ ${updated.code} saved and approved`);
+      } else if (approverEdit && updated.approvalStatus === 'pending') {
+        toast.ok(`${updated.code} saved — still waiting for approval`);
+      } else {
+        toast.ok(rcSavedMessage(updated));
+      }
       exit.leave(() => void navigate({ to: '/route-cards/$id', params: { id: updated.id } }));
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'Could not save Route Card. Try again.');
@@ -130,7 +146,7 @@ function RouteCardEditPage(): React.JSX.Element {
   // ADR-277 — not while our own save is settling: Save & Submit makes this very
   // card locked a moment before the page navigates away from it.
   if (!formOpened.current && !update.isPending && !update.isSuccess) {
-    if (isRouteCardLocked(detail.approvalStatus)) {
+    if (isRouteCardLocked(detail.approvalStatus) && !approverEdit) {
       return (
         <div className="panel">
           <div className="panel-body">
@@ -190,6 +206,7 @@ function RouteCardEditPage(): React.JSX.Element {
         }}
         initialOps={initialOps}
         onSubmit={submit}
+        approverEdit={approverEdit}
         submitting={update.isPending}
         submitError={submitError}
         onCancel={() => exit.leave(goBack)}

@@ -317,6 +317,9 @@ export const updateRouteCardInputSchema = z.object({
   /** ADR-277 — false = Save (stays with the creator); true or left out = sent
    *  for approval (a browser tab open across the release keeps today's rule). */
   submitForApproval: z.boolean().optional(),
+  /** ADR-329 — the approver's Save & Approve on a card waiting for approval:
+   *  the edit and the approval in ONE transaction. Refused on any other card. */
+  approveAfterSave: z.boolean().optional(),
   expectedUpdatedAt: expectedUpdatedAtSchema,
 });
 export type UpdateRouteCardInput = z.infer<typeof updateRouteCardInputSchema>;

@@ -135,9 +135,10 @@ export function useUpdateRouteCard(id: string, saveKey?: SaveKey) {
           ...(headers ? { headers } : {}),
         }),
       ),
-    onSuccess: (updated) => {
+    onSuccess: (updated, input) => {
       void qc.invalidateQueries({ queryKey: routeCardsKeys.lists() });
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
+      // The Approvals inbox: a Pending card's row leaves it on Save & Approve.
       void qc.invalidateQueries({ queryKey: approvalsKeys.all });
       if ('staged' in updated) {
         // Nothing changed on the card itself — refresh so the detail page
@@ -147,6 +148,10 @@ export function useUpdateRouteCard(id: string, saveKey?: SaveKey) {
         return;
       }
       qc.setQueryData(routeCardsKeys.detail(updated.id), updated);
+      // ADR-329 — Save & Approve decides the card, as useApproveRouteCard does.
+      if (input.approveAfterSave) {
+        void qc.invalidateQueries({ queryKey: routeCardsKeys.detail(updated.id) });
+      }
     },
   });
 }

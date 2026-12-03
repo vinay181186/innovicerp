@@ -56,6 +56,7 @@ const ONE_NOTE_PER_DOC: ReadonlySet<Open> = new Set<Open>([
   'approval_rc',
   'raiser_rc',
   'raiser_rc_approved',
+  'raiser_rc_changed',
   'raiser_rev',
   'raiser_ecr',
 ]);
@@ -88,6 +89,9 @@ export interface ActivityEvent {
   toPending?: boolean;
   /** activity_log.reason (a rejection's reason). */
   reason?: string | null;
+  /** ADR-329 — how many boxes the approver changed (the approverEdit marker
+   *  in `changes`); null / absent = no marker. */
+  changeCount?: number | null;
   /** The rules (ruleId) whose full condition the activity read matched —
    *  changesHas / when / raiser are SQL-only, so an event read from the
    *  database carries this; absent = only the in-memory checks apply. */
@@ -117,6 +121,7 @@ export function candidates(
       if (ev.ruleKeys && !ev.ruleKeys.includes(ruleId(rule))) continue;
       if (rule.opQc && (!ev.opRef || !(Number(ev.qty) > 0))) continue;
       if (rule.toPending && !ev.toPending) continue;
+      if (rule.needsChangeCount && !(Number(ev.changeCount) > 0)) continue;
       out.push({ ev, rule, key: `${ev.id}:${rule.open}` });
     }
   }
@@ -156,10 +161,12 @@ export function openKindSql(
     return sql`SELECT d.id::text AS id FROM ${table} d
       WHERE d.company_id = ${c.cid}::uuid AND d.deleted_at IS NULL ${mine} ${idIn}`;
   }
-  if (open === 'raiser_rc' || open === 'raiser_rc_approved') {
+  if (open === 'raiser_rc' || open === 'raiser_rc_approved' || open === 'raiser_rc_changed') {
     // Still the caller's card, and still in the state the note announces — a
-    // rejection is dropped once the card is sent again (or approved).
-    const status = open === 'raiser_rc' ? 'rejected' : 'approved';
+    // rejection is dropped once the card is sent again (or approved); the
+    // approver's change (ADR-329) once the card is decided.
+    const status =
+      open === 'raiser_rc' ? 'rejected' : open === 'raiser_rc_changed' ? 'pending' : 'approved';
     return sql`SELECT d.id::text AS id FROM public.route_cards d
       WHERE d.company_id = ${c.cid}::uuid AND d.deleted_at IS NULL ${mine}
         AND d.approval_status = ${status} ${idIn}`;
@@ -208,10 +215,16 @@ export interface NoteCandidate {
 export function noteText(ev: ActivityEvent, rule: NoteRule, open: boolean): DashNote['text'] {
   const own = open ? rule.tail : (rule.doneTail ?? '');
   // Owner rule 1: someone else's document reads with its raiser's name.
-  const tail = rule.raiser && ev.raiserName ? othersTail(own, ev.raiserName) : own;
+  const others = rule.raiser && ev.raiserName ? ev.raiserName : null;
+  const tail = others ? othersTail(own, others) : own;
+  // ADR-329 — a verb that names the document ("changed your Route Card ").
+  const lead = others ? othersTail(noteLead(ev, rule), others) : noteLead(ev, rule);
+  const n = Number(ev.changeCount);
+  const count = rule.countWords && n > 0 ? rule.countWords(n) : '';
   return [
-    { text: noteLead(ev, rule) },
+    { text: lead },
     codePart(rule.refLabel?.(ev.refId) ?? ev.refId, noteHref(ev.entity, ev.entityId, ev.refId)),
+    ...(count ? [{ text: count }] : []),
     ...(tail ? [{ text: tail }] : []),
     ...(rule.withReason && ev.reason ? [{ text: ` · ${ev.reason}` }] : []),
   ];
@@ -313,6 +326,10 @@ export function activityReadSql(
         SELECT a.id::text AS id, a.ts, a.entity, a.action, a.entity_id::text AS entity_id,
                a.ref_id, a.user_id::text AS user_id, a.qty, a.op_ref, a.reason,
                COALESCE(a.changes @> ${RC_TO_PENDING_CHANGE}::jsonb, false) AS to_pending,
+               (SELECT (ch->>'after')::int FROM jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(a.changes) = 'array' THEN a.changes ELSE '[]'::jsonb END) ch
+                WHERE ch->>'field' = 'approverEdit' AND ch->>'after' ~ '^[0-9]+$'
+                LIMIT 1) AS change_count,
                array_remove(ARRAY[${sql.join(keys, sql`, `)}]::text[], NULL) AS rule_keys,
                COALESCE(u.full_name, a.user_full_name, a.user_name) AS actor
         FROM public.activity_log a
@@ -370,6 +387,10 @@ export function eventsOf(v: unknown): ActivityEvent[] {
     opRef: str(r['op_ref']),
     toPending: r['to_pending'] === true,
     reason: str(r['reason']),
+    changeCount:
+      r['change_count'] === null || r['change_count'] === undefined
+        ? null
+        : Number(r['change_count']),
     ruleKeys: Array.isArray(r['rule_keys']) ? (r['rule_keys'] as unknown[]).map(String) : [],
     raiserName: str(r['raiser_name']),
   }));

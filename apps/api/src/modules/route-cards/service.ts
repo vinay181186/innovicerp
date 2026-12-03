@@ -54,6 +54,7 @@ import {
   type ActivityChange,
   type DocumentEditStagedResult,
   ActivityAction,
+  canApproverEditRouteCard,
   canEditRouteCard,
   canSubmitRouteCardStatus,
   isRouteCardLocked,
@@ -66,6 +67,7 @@ import {
   ROUTE_CARD_APPROVAL_LABEL,
   ROUTE_CARD_LOCKED_MESSAGE,
   type RouteCardApprovalStatus,
+  type RouteCardEditRights,
   routeCardDrawingMissingMessage,
   routeCardRevMissingMessage,
 } from '@innovic/shared';
@@ -917,6 +919,14 @@ export function rcStatusChange(
   };
 }
 
+/** ADR-329 — the marker an approver's edit of a card waiting for approval
+ *  carries: on the EDIT row of a plain Save, on the APPROVE row of Save &
+ *  Approve. `after` = how many boxes changed; the creator's bell reads it
+ *  (note-rules raiser_rc_changed / raiser_rc_approved). */
+export function approverEditChange(count: number): ActivityChange {
+  return { field: 'approverEdit', label: 'Changes by approver', before: null, after: count };
+}
+
 interface RcOpLogRow {
   action: ActivityAction;
   opRef: string;
@@ -1349,29 +1359,31 @@ export async function validateRouteCardEdit(
   return { item, machinesLookup, vendorsLookup, rawMaterial };
 }
 
-/** ADR-277 — the caller's two rights canEditRouteCard reads, taken before the
- *  transaction opens. Neither right: the standard refusal, no row read. */
-export async function routeCardEditRights(
-  user: AuthContext,
-): Promise<{ entry: boolean; edit: boolean }> {
-  const rights = {
+/** ADR-277 / ADR-329 — the caller's three rights canEditRouteCard reads, taken
+ *  before the transaction opens. Neither Entry nor Edit: the standard refusal,
+ *  no row read. `approve` lets the approver correct a card waiting for approval. */
+export async function routeCardEditRights(user: AuthContext): Promise<RouteCardEditRights> {
+  const rights: RouteCardEditRights = {
     entry: await hasFormAccess(user, 'routecard_create', 'entry'),
     edit: await hasFormAccess(user, 'routecard_create', 'edit'),
+    approve: await hasFormAccess(user, 'routecard_create', 'approve'),
   };
   if (!rights.entry && !rights.edit) await requireFormAccess(user, 'routecard_create', 'edit');
   return rights;
 }
 
 /** ADR-277 — call under the card's row lock. A card with the approver is locked
- *  for everybody. `rights` absent = the edit-approval engine replaying an
- *  approved edit, which the approver's Approve tick already decided, or a
- *  delete, whose right is checked at its door. */
+ *  for everybody but the approver (ADR-329: Edit + Approve ticks, `rights`
+ *  given). `rights` absent = the edit-approval engine replaying an approved
+ *  edit, which the approver's Approve tick already decided, or a delete, whose
+ *  right is checked at its door — both stay locked on a pending card. */
 export async function assertRouteCardEditable(
   card: { approvalStatus: string; createdBy: string },
   user: AuthContext,
-  rights?: { entry: boolean; edit: boolean },
+  rights?: RouteCardEditRights,
 ): Promise<void> {
-  if (isRouteCardLocked(card.approvalStatus)) throw new ConflictError(ROUTE_CARD_LOCKED_MESSAGE);
+  if (isRouteCardLocked(card.approvalStatus) && !(rights && canApproverEditRouteCard(card, rights)))
+    throw new ConflictError(ROUTE_CARD_LOCKED_MESSAGE);
   if (rights && !canEditRouteCard(card, user.id, rights)) {
     await requireFormAccess(user, 'routecard_create', 'edit');
   }
@@ -1408,6 +1420,10 @@ export async function updateRouteCardOrStage(
   // An Entry-only user passes here for their own Draft / Rejected card. The
   // engine asks for `edit` before staging a live card, updateRouteCard for the rest.
   await routeCardEditRights(user);
+  // ADR-329 — Save & Approve is only for a card waiting for approval, which is
+  // never live, so it is never staged: straight to the writer (which refuses it
+  // on any other card).
+  if (input.approveAfterSave) return updateRouteCard(id, input, user);
   const companyId = requireCompany(user);
   // Imported dynamically: the engine's registry imports the Route Card entry,
   // which imports this file — a static import would be a cycle.
@@ -1464,9 +1480,24 @@ export async function updateRouteCardTx(
   /** `routingUnchanged`: see validateRouteCardEdit — set by the edit-approval
    *  applyEdit when only header boxes were approved. `rights`: see
    *  assertRouteCardEditable — set by a direct save, absent on a replay. */
-  opts?: { routingUnchanged?: boolean; rights?: { entry: boolean; edit: boolean } },
+  opts?: { routingUnchanged?: boolean; rights?: RouteCardEditRights },
 ): Promise<RouteCardDetail> {
   const companyId = requireCompany(user);
+  // ADR-329 — Save & Approve: a direct save only (never an engine replay), by a
+  // holder of the Approve tick, from a form that says what it loaded (§20.4 —
+  // nobody approves a routing they never saw).
+  const approveAfterSave = input.approveAfterSave === true;
+  if (approveAfterSave) {
+    if (!opts?.rights) {
+      throw new ConflictError('Save & Approve is only for a direct save of a Route Card.');
+    }
+    if (!opts.rights.approve) await requireFormAccess(user, 'routecard_create', 'approve');
+    if (!input.expectedUpdatedAt) {
+      throw new ValidationError(
+        'Save & Approve needs the Route Card as you opened it. Reload the page.',
+      );
+    }
+  }
   // LOCK ORDER — plans BEFORE route_cards (CLAUDE.md Section 20.3). This is
   // the FIRST statement of the transaction, ahead of the route_cards row lock
   // below, because this path ends in a T2 backfill that locks plan rows
@@ -1503,6 +1534,22 @@ export async function updateRouteCardTx(
   await assertRouteCardEditable(header, user, opts?.rights);
   // R5: refuse the save if someone else edited the Route Card after this form opened it.
   assertUnchangedSinceOpened(header.updatedAt, input.expectedUpdatedAt);
+
+  // ADR-329 — the approver's edit of a card waiting for approval.
+  const isPending = isRouteCardLocked(header.approvalStatus);
+  if (approveAfterSave && !isPending) {
+    throw new ConflictError(
+      `Save & Approve is only for a Route Card waiting for approval — Route Card ${header.code} is ${
+        ROUTE_CARD_APPROVAL_LABEL[header.approvalStatus as RouteCardApprovalStatus] ??
+        header.approvalStatus
+      }. Reload the page.`,
+    );
+  }
+  if (isPending && input.itemId !== header.itemId) {
+    throw new ConflictError(
+      'The approver cannot move a Route Card waiting for approval to another item. Create a Route Card for that item instead.',
+    );
+  }
 
   // Item, code, routing rule, machines / vendors, raw material — one place
   // (validateRouteCardEdit), shared with the edit-approval staging precheck.
@@ -1578,6 +1625,14 @@ export async function updateRouteCardTx(
   const revChanges: ActivityChange[] = [];
   const curDrawing = await readCardDrawing(tx, header.itemRevisionId);
   const revText = input.drawingRev ?? curDrawing.drawingRev;
+  // ADR-329 — the approver corrects a card waiting for approval but does not
+  // give it a Drawing Rev for the first time (a Rev change is already refused
+  // by assertDrawingRevEdit). Refused before the register writer runs.
+  if (isPending && !header.itemRevisionId && input.drawingRev) {
+    throw new ConflictError(
+      'The approver cannot set the Drawing Rev of a Route Card waiting for approval. Return it to the creator, or create a Route Card for that Item + Rev.',
+    );
+  }
   if (revText && input.drawingRev) {
     const r = await resolveItemRevision(tx, user, companyId, {
       itemId: input.itemId,
@@ -1684,6 +1739,17 @@ export async function updateRouteCardTx(
           `${rcDetailString(header.code, item.code)} — sent for approval again`,
         );
       }
+      // ADR-329 — Save & Approve with nothing changed is a plain approval.
+      if (approveAfterSave) {
+        const { approveRouteCardTx } = await import('./approval');
+        await approveRouteCardTx(
+          tx,
+          { id, code: header.code, itemId: header.itemId, itemRevisionId: header.itemRevisionId },
+          user,
+          { remarks: null, changeCount: 0 },
+        );
+        return loadRouteCardDetail(tx, id, companyId);
+      }
       // The T2 backfill below still runs: a plan waiting on this card still fills.
       if (isRouteCardUsable(header.approvalStatus)) {
         const rcRm = await readRouteCardRawMaterial(tx, companyId, input.itemId, itemRevisionId);
@@ -1716,7 +1782,8 @@ export async function updateRouteCardTx(
   // (replaceRouteCardOps) shared with the auto-save path below.
   // skipWhenUnchanged is false here: an unchanged save has already returned above
   // (ADR-282), so this one records a revision — except a Draft, which stays at
-  // its number (ADR-277).
+  // its number (ADR-277), nor a card waiting for approval (ADR-329: it was never
+  // live, so the approver's correction is still the Rev it was sent as).
   const replaced = await replaceRouteCardOps(
     tx,
     {
@@ -1728,30 +1795,58 @@ export async function updateRouteCardTx(
       vendorsLookup,
       note: input.revisionNote?.trim() || null,
       headerNote: headerChanges.length > 0 ? headerChanges.join(', ') : null,
-      keepRevision: isDraft,
+      keepRevision: isDraft || isPending,
+      insertMissingRevision: isPending,
     },
     user,
   );
 
-  // Any save that reaches here, but a Draft's, records a revision, so the header
-  // row carries at least the Route Card Rev bump. A Draft's logs only what changed.
+  // Any save that reaches here, but a Draft's or a pending card's, records a
+  // revision, so the header row carries at least the Route Card Rev bump. A
+  // Draft's / pending card's logs only what changed.
   const revisionNote = input.revisionNote?.trim();
+  const fieldChanges: ActivityChange[] = [
+    ...diffFields(beforeView, afterView, RC_HEADER_FIELDS),
+    ...revChanges,
+  ];
+  const opRows = routeCardOpLogRows(replaced.oldOps, replaced.newOps);
+  // ADR-329 — how many boxes the approver changed (header + ops).
+  const changeCount = fieldChanges.length + opRows.reduce((n, r) => n + r.changes.length, 0);
   await logRouteCardRevision(
     tx,
     companyId,
     user,
     { id, code: input.code },
     [
-      ...diffFields(beforeView, afterView, RC_HEADER_FIELDS),
-      ...revChanges,
-      ...(isDraft ? [] : [revChange(header.currentRevision, replaced.newRevision)]),
+      ...fieldChanges,
+      ...(isDraft || isPending ? [] : [revChange(header.currentRevision, replaced.newRevision)]),
       ...(submit ? [rcStatusChange(oldStatus, 'pending')] : []),
+      // ADR-329 — a plain Save by the approver tells the creator (bell
+      // raiser_rc_changed). Save & Approve writes it on the APPROVE row instead,
+      // so the creator gets one bell, not two.
+      ...(isPending && !approveAfterSave && changeCount > 0
+        ? [approverEditChange(changeCount)]
+        : []),
     ],
-    routeCardOpLogRows(replaced.oldOps, replaced.newOps),
+    opRows,
     `Edited ${rcDetailString(input.code, item.code)}${revisionNote ? ` — ${revisionNote}` : ''}${
       submit ? ` — sent for approval${isDraft ? '' : ' again'}` : ''
-    }`,
+    }${isPending ? ` — ${changeCount} change${changeCount === 1 ? '' : 's'} by the approver` : ''}`,
   );
+
+  // ADR-329 — Save & Approve: the approval in THIS transaction (the plans were
+  // locked at the top for this item, the card row is held — §20.3 order kept).
+  // Loaded dynamically: approval.ts imports this file.
+  if (approveAfterSave) {
+    const { approveRouteCardTx } = await import('./approval');
+    await approveRouteCardTx(
+      tx,
+      { id, code: input.code, itemId: input.itemId, itemRevisionId },
+      user,
+      { remarks: null, changeCount },
+    );
+    return loadRouteCardDetail(tx, id, companyId);
+  }
 
   // T2 (plan-rm-backfill) on the EDIT side — the create-only version of this
   // left a hole as wide as the one it closed: a card saved with blank raw
@@ -2184,6 +2279,10 @@ interface ReplaceRouteCardOpsParams {
   /** ADR-277 — a Draft: no bump and no new revision row; the current revision's
    *  ops snapshot is overwritten with the new ops. */
   keepRevision?: boolean;
+  /** ADR-329 — with keepRevision, on a card waiting for approval: an old
+   *  imported card may have no snapshot row at its current Rev; write it
+   *  instead of failing the save. */
+  insertMissingRevision?: boolean;
 }
 
 /** ADR-282 — what a Job Card / plan cannot carry but the card holds: each step's
@@ -2365,7 +2464,19 @@ async function replaceRouteCardOps(
         ),
       )
       .returning({ id: routeCardRevisions.id });
-    assertRowUpdated(saved, `Route Card Rev ${p.currentRevision}`);
+    if (saved.length === 0 && p.insertMissingRevision) {
+      // ADR-329 — same row the create paths write, at the card's current Rev.
+      await tx.insert(routeCardRevisions).values({
+        companyId: p.companyId,
+        routeCardId: p.routeCardId,
+        revisionNo: p.currentRevision,
+        notes: finalNote,
+        opsSnapshot,
+        createdBy: user.id,
+      });
+    } else {
+      assertRowUpdated(saved, `Route Card Rev ${p.currentRevision}`);
+    }
   } else {
     await tx.insert(routeCardRevisions).values({
       companyId: p.companyId,
