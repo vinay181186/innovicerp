@@ -79,6 +79,42 @@ describe('vendors service', () => {
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
+  // Owner plan 2026-12-03 — one vendor per name, as for customers.
+  it('createVendor / updateVendor refuse a name another live vendor has (trim, any case)', async () => {
+    const first = await service.createVendor(
+      { code: `${TEST_PREFIX}NM1`, name: 'T018 Twin Name Vendor', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    await expect(
+      service.createVendor(
+        {
+          code: `${TEST_PREFIX}NM2`,
+          name: '  t018 twin NAME vendor ',
+          isActive: true,
+          ...NO_GSTIN,
+        },
+        admin,
+      ),
+    ).rejects.toThrow(/already exists \(T018-NM1\)/);
+    const other = await service.createVendor(
+      { code: `${TEST_PREFIX}NM3`, name: 'T018 Other Name Vendor', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    await expect(
+      service.updateVendor(other.id, { name: 'T018 TWIN NAME VENDOR' }, admin),
+    ).rejects.toBeInstanceOf(ConflictError);
+    // A rename that keeps its own name (case only) is allowed.
+    const same = await service.updateVendor(first.id, { name: 'T018 Twin Name VENDOR' }, admin);
+    expect(same.name).toBe('T018 Twin Name VENDOR');
+    // Once the first vendor is in Trash its name is free again.
+    await service.softDeleteVendor(first.id, 'test cleanup', admin);
+    const reused = await service.createVendor(
+      { code: `${TEST_PREFIX}NM4`, name: 'T018 Twin Name Vendor', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    expect(reused.code).toBe(`${TEST_PREFIX}NM4`);
+  });
+
   it('createVendor preserves materialsSupplied + rating', async () => {
     const code = `${TEST_PREFIX}MAT`;
     const v = await service.createVendor(

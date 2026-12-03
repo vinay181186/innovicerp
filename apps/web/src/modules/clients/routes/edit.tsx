@@ -15,8 +15,9 @@ import { isStagedResult } from '@/modules/document-edits/api';
 import { useToast } from '@/ui/feedback';
 import { type ServerFieldErrors, serverFieldErrorsOf } from '@/modules/settings/master-rules-ui';
 import { authenticatedRoute } from '@/routes/_authenticated';
-import { useClient, useCreateClient, useUpdateClient } from '../api';
+import { useClient, useClientUsage, useCreateClient, useUpdateClient } from '../api';
 import { ClientForm } from '../components/client-form';
+import { partyUsageNote } from '../components/party-usage-note';
 
 export const clientNewRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -93,6 +94,9 @@ function ClientEditPage(): React.JSX.Element {
   const { data: client, isLoading, isError, error, isPlaceholderData } = useClient(id);
   const saveKey = useSaveKey();
   const update = useUpdateClient(id, saveKey);
+  // Where this customer is used — the line beside Save. Nothing while loading
+  // or on error (owner plan 2026-12-03).
+  const usage = useClientUsage(id);
   // R5: the version this form was opened from — a save after someone else
   // changed the client is refused (409 edit_conflict) instead of overwriting it.
   const opened = useOpenedVersion(client?.updatedAt);
@@ -184,6 +188,7 @@ function ClientEditPage(): React.JSX.Element {
           backLabel: 'Back to Customer',
         }}
         client={client}
+        actionsNote={partyUsageNote(usage.isSuccess ? usage.data : undefined)}
         onSubmit={onSubmit}
         submitError={submitError}
         serverFieldErrors={serverFieldErrors}

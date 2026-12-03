@@ -25,10 +25,12 @@ import { useMemo } from 'react';
 import { apiFetch } from '@/lib/api';
 import { activityLogKeys } from '@/modules/activity-log/api';
 import { approvalsKeys } from '@/modules/approvals/api';
+import { clientsKeys } from '@/modules/clients/api';
 import { dashboardKeys } from '@/modules/dashboard/api';
 import { jobWorkOrdersKeys } from '@/modules/job-work-orders/api';
 import { purchaseOrdersKeys } from '@/modules/purchase-orders/api';
 import { salesOrdersKeys } from '@/modules/sales-orders/api';
+import { vendorsKeys } from '@/modules/vendors/api';
 
 export const documentEditsKeys = {
   all: ['document-edits'] as const,
@@ -136,6 +138,10 @@ function useRefreshAfterChange(): () => void {
     void qc.invalidateQueries({ queryKey: salesOrdersKeys.lists() });
     void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.details() });
     void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.lists() });
+    // A Customer / Vendor edit can be staged too (ADR-202): once approved, the
+    // party's own list, detail and usage caches are stale.
+    void qc.invalidateQueries({ queryKey: clientsKeys.all });
+    void qc.invalidateQueries({ queryKey: vendorsKeys.all });
   };
 }
 

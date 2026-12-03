@@ -6,7 +6,7 @@ import {
   type MasterImportRowResult,
   type MasterRuleIssue,
 } from '@innovic/shared';
-import type { DocumentEditStagedResult } from '@innovic/shared';
+import type { DocumentEditStagedResult, PartyUsage } from '@innovic/shared';
 import { vendors } from '../../db/schema';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { primeAccess, requireDeleteRight, requireFormAccess } from '../../lib/access';
@@ -29,6 +29,7 @@ import {
   withWarnings,
   zodRowReason,
 } from '../../lib/master-rules';
+import { countNameFollowers, getPartyUsage, partyInUseMessage } from '../../lib/party-usage';
 import { emitActivityLog } from '../activity-log/service';
 import {
   applyImportUpdates,
@@ -188,6 +189,21 @@ export async function getVendor(id: string, user: AuthContext): Promise<Vendor> 
   });
 }
 
+/** Where this vendor is used — GET /vendors/:id/usage (owner plan 2026-12-03). */
+export async function getVendorUsage(id: string, user: AuthContext): Promise<PartyUsage> {
+  await requireFormAccess(user, 'vendor_create', 'view');
+  const companyId = requireCompany(user);
+  return withUserContext(user, async (tx) => {
+    const rows = await tx
+      .select({ id: vendors.id })
+      .from(vendors)
+      .where(and(eq(vendors.id, id), eq(vendors.companyId, companyId), isNull(vendors.deletedAt)))
+      .limit(1);
+    if (!rows[0]) throw new NotFoundError('Vendor not found. It may have been moved to Trash.');
+    return getPartyUsage(tx, 'vendor', id, companyId);
+  });
+}
+
 /** Next VND-### code in the company series (legacy _nextVendorCode, 3-digit). */
 async function nextVendorCode(tx: DbTransaction, companyId: string): Promise<string> {
   // ADR-227: ordered NUMERICALLY, over codes that are actually in the series.
@@ -220,6 +236,45 @@ async function nextVendorCode(tx: DbTransaction, companyId: string): Promise<str
 export async function getNextVendorCode(user: AuthContext): Promise<{ code: string }> {
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => ({ code: await nextVendorCode(tx, companyId) }));
+}
+
+/**
+ * One vendor per name (owner plan 2026-12-03) — the Customer rule
+ * (assertClientNameFree) and the Excel import's: a name a LIVE vendor (not in
+ * Trash) already carries, trimmed and case-insensitive, is refused. The 409
+ * carries the existing vendor. `exceptId` lets a rename keep its own name.
+ */
+async function assertVendorNameFree(
+  tx: DbTransaction,
+  companyId: string,
+  name: string,
+  exceptId?: string,
+): Promise<void> {
+  const key = vendorNameKey(name);
+  if (!key) return;
+  const conds: SQL[] = [
+    eq(vendors.companyId, companyId),
+    isNull(vendors.deletedAt),
+    sql`lower(trim(${vendors.name})) = ${key}`,
+  ];
+  if (exceptId) conds.push(sql`${vendors.id} <> ${exceptId}`);
+  const rows = await tx
+    .select({ id: vendors.id, code: vendors.code, name: vendors.name })
+    .from(vendors)
+    .where(and(...conds))
+    .limit(1);
+  const dup = rows[0];
+  if (dup) {
+    throw new ConflictError(
+      `A vendor named "${dup.name}" already exists (${dup.code}). Use that vendor instead of adding it again.`,
+      { existingVendor: { id: dup.id, code: dup.code, name: dup.name } },
+    );
+  }
+}
+
+/** The compare key of a vendor name: trimmed, lower case. */
+export function vendorNameKey(name: string): string {
+  return name.trim().toLowerCase();
 }
 
 export async function createVendor(
@@ -259,6 +314,7 @@ export async function createVendor(
         }
         throw new ConflictError(`Vendor Code "${code}" already exists.`);
       }
+      await assertVendorNameFree(tx, companyId, input.name);
 
       const inserted = await tx
         .insert(vendors)
@@ -691,6 +747,11 @@ export async function updateVendorTx(
   if (!before) throw new NotFoundError('Vendor not found. It may have been moved to Trash.');
   // R5: refuse the save if someone else edited the vendor after this form opened it.
   assertUnchangedSinceOpened(before.updatedAt, input.expectedUpdatedAt);
+  // Checked only when the name really changes, so a vendor saved before this
+  // rule with a twin name can still have its other fields edited.
+  if (input.name !== undefined && vendorNameKey(input.name) !== vendorNameKey(before.name)) {
+    await assertVendorNameFree(tx, companyId, input.name, id);
+  }
 
   const settings = await loadMasterRuleSettings(tx, companyId);
   const gst = vendorGstUpdate(before, input);
@@ -707,6 +768,12 @@ export async function updateVendorTx(
   };
 
   const changes = diffFields(before, updates, VENDOR_FIELDS);
+  // 0271: the rename follows onto JW DC Outward names (trigger) — counted first.
+  const newName = updates.name as string | undefined;
+  const followed =
+    newName !== undefined && newName !== before.name
+      ? `; ${await countNameFollowers(tx, 'vendor', id, companyId, newName)}`
+      : '';
   const updated = await tx.update(vendors).set(updates).where(eq(vendors.id, id)).returning();
   const row = updated[0] as unknown as Vendor;
   if (changes.length > 0) {
@@ -718,7 +785,7 @@ export async function updateVendorTx(
         entityId: row.id,
         refId: row.code,
         changes,
-        detail: `Edited ${row.code} — ${row.name}`,
+        detail: `Edited ${row.code} — ${row.name}${followed}`,
       },
       companyId,
       user,
@@ -790,6 +857,9 @@ export async function softDeleteVendor(
       .limit(1);
     const before = existing[0];
     if (!before) throw new NotFoundError('Vendor not found. It may have been moved to Trash.');
+    // Owner D3 (2026-12-03): a vendor on any document is not deleted.
+    const usage = await getPartyUsage(tx, 'vendor', id, companyId);
+    if (usage.total > 0) throw new ConflictError(partyInUseMessage(usage), { usage });
     await tx
       .update(vendors)
       .set({ ...softDeleteStamp(user), updatedBy: user.id })

@@ -6,7 +6,7 @@ import {
   type MasterImportRowResult,
   type MasterRuleIssue,
 } from '@innovic/shared';
-import type { DocumentEditStagedResult } from '@innovic/shared';
+import type { DocumentEditStagedResult, PartyUsage } from '@innovic/shared';
 import { clients } from '../../db/schema';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { primeAccess, requireDeleteRight, requireFormAccess } from '../../lib/access';
@@ -29,6 +29,7 @@ import {
   withWarnings,
   zodRowReason,
 } from '../../lib/master-rules';
+import { countNameFollowers, getPartyUsage, partyInUseMessage } from '../../lib/party-usage';
 import { emitActivityLog } from '../activity-log/service';
 import {
   applyImportUpdates,
@@ -181,6 +182,21 @@ export async function getClient(id: string, user: AuthContext): Promise<Client> 
     const row = rows[0];
     if (!row) throw new NotFoundError('Customer not found. It may have been moved to Trash.');
     return row as unknown as Client;
+  });
+}
+
+/** Where this customer is used — GET /clients/:id/usage (owner plan 2026-12-03). */
+export async function getClientUsage(id: string, user: AuthContext): Promise<PartyUsage> {
+  await requireFormAccess(user, 'client_create', 'view');
+  const companyId = requireCompany(user);
+  return withUserContext(user, async (tx) => {
+    const rows = await tx
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(eq(clients.id, id), eq(clients.companyId, companyId), isNull(clients.deletedAt)))
+      .limit(1);
+    if (!rows[0]) throw new NotFoundError('Customer not found. It may have been moved to Trash.');
+    return getPartyUsage(tx, 'client', id, companyId);
   });
 }
 
@@ -735,6 +751,12 @@ export async function updateClientTx(
   };
 
   const changes = diffFields(before, updates, CLIENT_FIELDS);
+  // 0271: the rename follows onto SO / JWSO names (trigger) — counted first.
+  const newName = updates.name as string | undefined;
+  const followed =
+    newName !== undefined && newName !== before.name
+      ? `; ${await countNameFollowers(tx, 'client', id, companyId, newName)}`
+      : '';
   const updated = await tx.update(clients).set(updates).where(eq(clients.id, id)).returning();
   const row = updated[0] as unknown as Client;
   if (changes.length > 0) {
@@ -746,7 +768,7 @@ export async function updateClientTx(
         entityId: row.id,
         refId: row.code,
         changes,
-        detail: `Edited ${row.code} — ${row.name}`,
+        detail: `Edited ${row.code} — ${row.name}${followed}`,
       },
       companyId,
       user,
@@ -818,6 +840,9 @@ export async function softDeleteClient(
       .limit(1);
     const before = existing[0];
     if (!before) throw new NotFoundError('Customer not found. It may have been moved to Trash.');
+    // Owner D3 (2026-12-03): a customer on any document is not deleted.
+    const usage = await getPartyUsage(tx, 'client', id, companyId);
+    if (usage.total > 0) throw new ConflictError(partyInUseMessage(usage), { usage });
     await tx
       .update(clients)
       .set({ ...softDeleteStamp(user), updatedBy: user.id })

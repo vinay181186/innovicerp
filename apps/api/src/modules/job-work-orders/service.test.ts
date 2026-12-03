@@ -365,7 +365,10 @@ describe('job-work-orders service', () => {
       { header: { customerName: 'After', remarks: 'changed' } },
       admin,
     );
-    expect(updated.customerName).toBe('After');
+    // Owner plan 2026-12-03: a linked customer's name comes from the master —
+    // the typed 'After' is ignored.
+    expect(updated.customerName).toBe(created.customerName);
+    expect(updated.customerName).not.toBe('After');
     expect(updated.remarks).toBe('changed');
     expect(updated.lines).toHaveLength(1);
     expect(updated.lines[0]?.id).toBe(created.lines[0]?.id);

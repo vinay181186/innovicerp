@@ -69,6 +69,7 @@ export * from './schemas/item';
 export * from './schemas/master-import';
 export * from './schemas/client';
 export * from './schemas/vendor';
+export * from './schemas/party-usage';
 export * from './schemas/machine';
 export * from './schemas/machine-group';
 export * from './schemas/material-grade';

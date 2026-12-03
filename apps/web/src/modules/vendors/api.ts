@@ -5,6 +5,7 @@ import type {
   DocumentEditStagedResult,
   ListVendorsQuery,
   ListVendorsResponse,
+  PartyUsage,
   UpdateVendorInput,
   Vendor,
 } from '@innovic/shared';
@@ -19,6 +20,8 @@ export const vendorsKeys = {
   list: (q: ListVendorsQuery) => [...vendorsKeys.lists(), q] as const,
   details: () => [...vendorsKeys.all, 'detail'] as const,
   detail: (id: string) => [...vendorsKeys.details(), id] as const,
+  /** Where the vendor is used (GET /vendors/:id/usage) — the edit page's usage line. */
+  usage: (id: string) => [...vendorsKeys.all, 'usage', id] as const,
 };
 
 function toQueryString(q: ListVendorsQuery): string {
@@ -111,9 +114,16 @@ export function useBulkCreateVendors() {
           ...(headers ? { headers } : {}),
         }),
       ),
-    onSuccess: (_res, input) => {
+    onSuccess: (res, input) => {
       // A preview (dryRun) writes nothing — nothing to reload.
       if (input.dryRun) return;
+      // Rows that UPDATED an existing party can change a name shown on open
+      // documents (SO, JWSO, PO, GRN, JW DC …) — refresh every screen, the
+      // same "refresh everything" live-sync uses (owner plan 2026-12-03).
+      if (res.updated > 0) {
+        void qc.invalidateQueries();
+        return;
+      }
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
       void qc.invalidateQueries({ queryKey: vendorsKeys.lists() });
     },
@@ -145,7 +155,23 @@ export function useUpdateVendor(id: string, saveKey?: SaveKey) {
         return;
       }
       qc.setQueryData(vendorsKeys.detail(id), updated);
+      // Applied (not staged): the name / address / GST may show on open
+      // documents of every module (SO, JWSO, PO, GRN, JW DC, SO Status,
+      // Planning, QC …). Mark every query stale — the ones on screen refetch,
+      // the rest reload when next opened. Same as live-sync's
+      // refreshEverythingOnScreen (owner plan 2026-12-03).
+      void qc.invalidateQueries();
     },
+  });
+}
+
+/** Where this vendor is used — one count per document type (contract
+ *  packages/shared/src/schemas/party-usage.ts). The edit page shows it above Save. */
+export function useVendorUsage(id: string | undefined) {
+  return useQuery<PartyUsage>({
+    queryKey: id ? vendorsKeys.usage(id) : vendorsKeys.usage('__missing__'),
+    queryFn: () => apiFetch<PartyUsage>(`/vendors/${id}/usage`),
+    enabled: Boolean(id),
   });
 }
 

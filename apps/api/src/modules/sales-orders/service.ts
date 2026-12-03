@@ -72,6 +72,7 @@ import {
 import { softDeleteStamp } from '../../lib/audit-trail';
 import { assertActiveParty } from '../../lib/active-party';
 import { decideOrderTax, orderTotals } from '../../lib/order-totals';
+import { taxOnSave, taxSplitLocked } from '../../lib/party-usage';
 import { emitActivityLog } from '../activity-log/service';
 import { type LineRevResult, resolveLineRevision } from '../item-revisions/line-rev';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
@@ -2071,27 +2072,30 @@ export async function updateSalesOrderTx(
     assertUnchangedSinceOpened(existingHdr.updatedAt, input.expectedUpdatedAt);
     if (opts?.requireNotLive) await refuseIfNowForApproval(tx, companyId, existingHdr);
 
-    // When the client changes, snapshot the customer name from the master.
-    // The SAME clientId (e.g. a line delete that sends it only to satisfy the
-    // schema) is still validated but keeps the stored customer name.
-    let snapshotClientName: string | null = null;
+    // Customer name (owner plan 2026-12-03): a linked customer's name always
+    // comes from the master — a browser-sent customerName is ignored, and the
+    // 0271 trigger keeps it following later renames. Typed text is kept only
+    // for an order with no customer linked.
+    let masterClientName: string | null = null;
     if (input.header.clientId !== undefined && input.header.clientId !== null) {
-      const masterName = await assertClientExists(
+      masterClientName = await assertClientExists(
         tx,
         input.header.clientId,
         companyId,
         existingHdr.clientId,
       );
-      if (input.header.clientId !== existingHdr.clientId) snapshotClientName = masterName;
     }
 
     // Header update — only set the fields the caller provided.
     const updates: Record<string, unknown> = { updatedBy: user.id };
     const h = input.header;
+    const nextClientId = h.clientId !== undefined ? (h.clientId ?? null) : existingHdr.clientId;
     if (h.soDate !== undefined) updates['soDate'] = h.soDate;
     if (h.clientId !== undefined) updates['clientId'] = h.clientId ?? null;
-    if (snapshotClientName !== null) updates['customerName'] = snapshotClientName;
-    else if (h.customerName !== undefined) updates['customerName'] = h.customerName ?? null;
+    if (masterClientName !== null) updates['customerName'] = masterClientName;
+    else if (nextClientId === null && h.customerName !== undefined) {
+      updates['customerName'] = h.customerName ?? null;
+    }
     // ADR-245 — re-checked when the number OR the customer changes.
     if (h.clientPoNo !== undefined || h.clientId !== undefined) {
       await assertClientPoNoFree(
@@ -2155,12 +2159,13 @@ export async function updateSalesOrderTx(
     if (h.bomStatus !== undefined) updates['bomStatus'] = h.bomStatus ?? null;
     if (h.costCenter !== undefined) updates['costCenter'] = h.costCenter ?? null;
     if (h.remarks !== undefined) updates['remarks'] = h.remarks ?? null;
-    // ADR-243 — re-decided on EVERY save (the customer or its State may have
+    // ADR-243 — re-decided on save (the customer or its State may have
     // changed), whatever the caller may see of prices; never from the browser.
-    const tax = await decideOrderTax(
-      tx,
-      companyId,
-      h.clientId !== undefined ? h.clientId : existingHdr.clientId,
+    // Owner D2 (2026-12-03): once a Tax Invoice exists the stored split stays.
+    const tax = await taxOnSave(
+      await taxSplitLocked(tx, 'so', id, companyId),
+      { taxType: existingHdr.taxType, placeOfSupply: existingHdr.placeOfSupply },
+      () => decideOrderTax(tx, companyId, nextClientId),
     );
     updates['taxType'] = tax.taxType;
     updates['placeOfSupply'] = tax.placeOfSupply;

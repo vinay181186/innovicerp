@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AuthenticationError } from '../../lib/errors';
+import { AuthenticationError, ValidationError } from '../../lib/errors';
+import { EXPECTED_VERSION_MISSING } from '../../lib/party-usage';
 import {
   bulkCreateVendorsInputSchema,
   createVendorInputSchema,
@@ -33,6 +34,13 @@ export async function vendorsRoutes(app: FastifyInstance): Promise<void> {
     return getVendorRelated(id, req.user);
   });
 
+  // Where the vendor is used (owner plan 2026-12-03).
+  app.get('/vendors/:id/usage', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    const { id } = idParamSchema.parse(req.params);
+    return service.getVendorUsage(id, req.user);
+  });
+
   app.get('/vendors/:id', async (req) => {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
@@ -63,6 +71,9 @@ export async function vendorsRoutes(app: FastifyInstance): Promise<void> {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
     const body = updateVendorInputSchema.parse(req.body);
+    // §20.4: the edit page must say which version it opened. Enforced here, not
+    // in the service — Excel update and edit-approval replay call it without.
+    if (!body.expectedUpdatedAt) throw new ValidationError(EXPECTED_VERSION_MISSING);
     return service.updateVendorOrStage(id, body, req.user);
   });
 
