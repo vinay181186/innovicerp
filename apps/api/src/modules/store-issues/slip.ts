@@ -81,6 +81,26 @@ export async function nextStoreIssueCode(tx: DbTransaction, companyId: string): 
   return `${CODE_PREFIX}${String(next).padStart(CODE_PAD, '0')}`;
 }
 
+/** THE "Issued To" person check: an active, not-deleted login of this company.
+ *  Item Issue (resolveIssuedTo) and the Customer Material Issue (ADR-332) both
+ *  call it, so the two Issue paths accept exactly the same people. */
+export async function readIssuedToUser(
+  tx: DbTransaction,
+  companyId: string,
+  userId: string,
+): Promise<{ id: string; full_name: string | null; email: string }> {
+  const rows = (await tx.execute(sql`
+    SELECT id, full_name, email FROM public.users
+    WHERE id = ${userId}::uuid AND company_id = ${companyId}::uuid
+      AND is_active = true AND deleted_at IS NULL
+  `)) as unknown as Array<{ id: string; full_name: string | null; email: string }>;
+  const u = rows[0];
+  if (!u) {
+    throw new ValidationError('Pick an active Production person (the one chosen was not found).');
+  }
+  return u;
+}
+
 /** Who received it: a Production login's SHORT name snapshot, else the typed
  *  name. The chosen person is a login with a granted Production right (the
  *  /access-control/production-users list); the short name is stored into the
@@ -92,15 +112,7 @@ export async function resolveIssuedTo(
   input: CreateStoreIssueInput,
 ): Promise<{ userId: string | null; issuedTo: string }> {
   if (input.issuedToUserId) {
-    const rows = (await tx.execute(sql`
-      SELECT id, full_name, email FROM public.users
-      WHERE id = ${input.issuedToUserId}::uuid AND company_id = ${companyId}::uuid
-        AND is_active = true AND deleted_at IS NULL
-    `)) as unknown as Array<{ id: string; full_name: string | null; email: string }>;
-    const u = rows[0];
-    if (!u) {
-      throw new ValidationError('Pick an active Production person (the one chosen was not found).');
-    }
+    const u = await readIssuedToUser(tx, companyId, input.issuedToUserId);
     return { userId: u.id, issuedTo: shortName(u.full_name ?? u.email) };
   }
   const typed = input.issuedToText?.trim() ?? '';

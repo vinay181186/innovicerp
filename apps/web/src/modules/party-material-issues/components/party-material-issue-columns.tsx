@@ -129,6 +129,29 @@ export function partyMaterialIssueColumns(
       ),
     },
     {
+      // ADR-332 (D2-2) — who took it from the store; filled on issues made in
+      // the Store Issue screen's Customer RM mode (blank on older rows).
+      id: 'issued_to',
+      header: 'Issued To',
+      sortFilterField: 'issuedTo',
+      kind: 'text',
+      align: 'left',
+      ellipsis: true,
+      render: (it) => it.issuedToName ?? it.issuedToText ?? '—',
+      title: (it) => it.issuedToName ?? it.issuedToText ?? '',
+    },
+    {
+      id: 'purpose',
+      header: 'Purpose',
+      sortFilterField: 'purpose',
+      kind: 'text',
+      align: 'left',
+      ellipsis: true,
+      className: 'text3',
+      render: (it) => it.purpose || '—',
+      title: (it) => it.purpose ?? '',
+    },
+    {
       // ADR-203: unused pieces put back from the Job Card into the register.
       // No sortFilterField: the API's sf-columns has no such field yet.
       id: 'returned_to_store_qty',

@@ -5652,6 +5652,12 @@ export const partyMaterialIssues = pgTable(
     // ADR-203: unused pieces put back from the Job Card into the register.
     returnedToStoreQty: integer('returned_to_store_qty').notNull().default(0),
     remarks: text('remarks'),
+    // ADR-332 (0273) — Purpose / Issued To from the Store Issue screen's
+    // Customer RM mode; null on Party GRN › Issue rows and older rows.
+    // Both text columns are varchar(255) in the database.
+    purpose: text('purpose'),
+    issuedToUserId: uuid('issued_to_user_id').references((): AnyPgColumn => users.id),
+    issuedToText: text('issued_to_text'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: uuid('created_by')
       .notNull()

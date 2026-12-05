@@ -17,12 +17,15 @@ import { LIST_PAGE_SIZE, pageOffset, pageSearchParam, useClampPage } from '@/lib
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { OrderSfFilter } from '@/modules/order-options/components/order-sf-filter';
-import { DataTable, Panel, ROW_TINT } from '@/ui/data';
+import { DataTable, Panel, ROW_TINT, renderRowMenuLink } from '@/ui/data';
 import { useServerSortFilter } from '@/ui/data/sort-filter/server-state';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { ListFooter, ListHeader, PageState, RowActions } from '@/ui/layout';
 import { useStoreIssuesList } from '../api';
-import { issueRegisterColumns } from '../components/issue-register-columns';
+import {
+  customerMaterialIssueLink,
+  issueRegisterColumns,
+} from '../components/issue-register-columns';
 import { IssueViewModal } from '../components/issue-view-modal';
 import { useStoreIssuePrint } from '../components/use-store-issue-print';
 import { TabStrip } from '@/ui/navigation';
@@ -228,37 +231,61 @@ function StoreIssuesListPage(): React.JSX.Element {
                 rowKey={(iss) => iss.id}
                 loading={isLoading}
                 empty={term || sf.filtering ? 'No issues match.' : 'No issues yet.'}
-                onRowClick={(iss) => setViewId(iss.id)}
+                // ADR-332 — a Customer RM row (IN-PMI-#####) opens on Party GRN ›
+                // Issue, where its Return / Cancel live; a store slip opens its view.
+                onRowClick={(iss) =>
+                  iss.kind === 'customer_rm'
+                    ? void navigate({
+                        to: '/party-grn',
+                        search: { tab: 'issue', search: iss.code },
+                      })
+                    : setViewId(iss.id)
+                }
                 // A cancelled (reversed) slip washes the whole row and strikes its qty.
                 rowClassName={(iss) => (iss.reversedAt ? ROW_TINT.cancelled : undefined)}
                 rowActionsWidth="1%"
-                rowActions={(iss) => (
-                  <RowActions
-                    onView={() => setViewId(iss.id)}
-                    items={[
-                      {
-                        key: 'preview',
-                        label: 'Preview',
-                        icon: 'eye',
-                        onSelect: () => void issuePrint('preview', { id: iss.id, code: iss.code }),
-                      },
-                      {
-                        key: 'download',
-                        label: 'Download PDF',
-                        icon: 'download',
-                        onSelect: () => issuePrint('download', { id: iss.id, code: iss.code }),
-                      },
-                      {
-                        key: 'cancel',
-                        label: 'Cancel Issue',
-                        icon: 'x',
-                        group: 'danger',
-                        hidden: !canCancel || Boolean(iss.reversedAt),
-                        onSelect: () => setCancelTarget({ id: iss.id, code: iss.code }),
-                      },
-                    ]}
-                  />
-                )}
+                rowActions={(iss) =>
+                  iss.kind === 'customer_rm' ? (
+                    <RowActions
+                      renderLink={renderRowMenuLink}
+                      items={[
+                        {
+                          key: 'open-customer-material',
+                          label: 'Open in Customer Material',
+                          icon: 'package',
+                          to: customerMaterialIssueLink(iss.code),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <RowActions
+                      onView={() => setViewId(iss.id)}
+                      items={[
+                        {
+                          key: 'preview',
+                          label: 'Preview',
+                          icon: 'eye',
+                          onSelect: () =>
+                            void issuePrint('preview', { id: iss.id, code: iss.code }),
+                        },
+                        {
+                          key: 'download',
+                          label: 'Download PDF',
+                          icon: 'download',
+                          onSelect: () => issuePrint('download', { id: iss.id, code: iss.code }),
+                        },
+                        {
+                          key: 'cancel',
+                          label: 'Cancel Issue',
+                          icon: 'x',
+                          group: 'danger',
+                          hidden: !canCancel || Boolean(iss.reversedAt),
+                          onSelect: () => setCancelTarget({ id: iss.id, code: iss.code }),
+                        },
+                      ]}
+                    />
+                  )
+                }
               />
             </Panel>
           )}

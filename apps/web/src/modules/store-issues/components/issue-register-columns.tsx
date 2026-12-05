@@ -8,9 +8,24 @@
 // (ADR-200): `sortFilterField` names the field in the endpoint's column map
 // (api store-issues/sf-columns.ts STORE_ISSUE_SF_COLUMNS).
 
-import { ISSUE_AGAINST_LABELS, type StoreIssueListItem } from '@innovic/shared';
+import { ISSUE_AGAINST_LABELS, type IssueRowKind, type StoreIssueListItem } from '@innovic/shared';
 import { fmtDate } from '@/lib/date';
 import { createdByColumn, type DataTableColumn, leadColumns } from '@/ui/data';
+
+/** ADR-332 — the register's Type column words. */
+export const ISSUE_KIND_LABELS: Record<IssueRowKind, string> = {
+  store: 'Store',
+  customer_rm: 'Customer RM',
+};
+const ISSUE_KIND_OPTIONS = Object.entries(ISSUE_KIND_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
+/** ADR-332 — a customer-RM row lives on Party GRN › Issue (Return / Cancel there). */
+export function customerMaterialIssueLink(code: string): string {
+  return `/party-grn?tab=issue&search=${encodeURIComponent(code)}`;
+}
 
 const ISSUE_AGAINST_OPTIONS = Object.entries(ISSUE_AGAINST_LABELS).map(([value, label]) => ({
   value,
@@ -55,6 +70,18 @@ export function issueRegisterColumns(firstRowNo: number): DataTableColumn<StoreI
         created_on: { sortFilterField: 'createdOn' },
       },
     }),
+    {
+      // ADR-332 (D3-1) — Store slip (ISS-#####) or a read-only Customer RM
+      // issue (IN-PMI-#####) booked on a Job-Work Job Card.
+      id: 'issue_kind',
+      sortFilterField: 'kind',
+      filterType: 'list',
+      filterOptions: ISSUE_KIND_OPTIONS,
+      kind: 'text',
+      header: 'Issue Type',
+      nowrap: true,
+      render: (r) => ISSUE_KIND_LABELS[r.kind ?? 'store'],
+    },
     {
       id: 'issue_date',
       sortFilterField: 'issueDate',

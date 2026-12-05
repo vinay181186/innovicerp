@@ -63,6 +63,22 @@ export async function readCompanyBomParts(
   return { parts: all, customerPartIds };
 }
 
+/** ADR-332 — the refusal for an own-stock Item Issue against a Job-Work Job
+ *  Card: its material is the customer's -RM, issued only as a Customer
+ *  Material Issue (party-material-issues createPartyMaterialIssue — the one
+ *  writer of that stock, CLAUDE.md §20.1). */
+export function jwCardRefusal(jc: {
+  code: string;
+  jwCode: string | null;
+  jwLineNo: number | null;
+}): string {
+  const line = jc.jwCode ? `${jc.jwCode} Ln ${jc.jwLineNo ?? '?'}` : 'a JWSO line';
+  return (
+    `${jc.code} is a Job Work card (${line}). Its material is the customer's RM — ` +
+    `pick the Job Card again on the Issue screen to issue it as Customer RM.`
+  );
+}
+
 export interface IssueTarget {
   jobCardId: string | null;
   productionOrderId: string | null;
@@ -100,6 +116,10 @@ export async function resolveTargetAndCap(
     if (jc.closed) {
       throw new ValidationError(`${jc.code} is closed — it takes no more material issues`);
     }
+    // ADR-332 — a Job-Work card takes no own-stock issue (the customer's RM
+    // goes through Customer Material Issue). Returns / reversals of slips
+    // already on the card do not pass through here and stay allowed.
+    if (jc.sourceJwLineId) throw new ValidationError(jwCardRefusal(jc));
     await assertProductionOrderNotShortClosed(tx, jc.id);
     // ADR-235 — share-lock the live card (after the item locks): a Job Card
     // cancel committing meanwhile leaves nothing to issue against.

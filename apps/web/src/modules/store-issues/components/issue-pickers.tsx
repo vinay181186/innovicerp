@@ -18,7 +18,17 @@ interface PickerProps {
   valueLabel?: string | undefined;
 }
 
-export function JobCardPicker({ id, value, onChange, valueLabel }: PickerProps): React.JSX.Element {
+export function JobCardPicker({
+  id,
+  value,
+  onChange,
+  valueLabel,
+  onPickJobWork,
+}: PickerProps & {
+  /** ADR-332 — told whether the picked card is a Job-Work card
+   *  (list item sourceLink.type === 'jw'); false on clear or any other card. */
+  onPickJobWork?: ((isJobWork: boolean) => void) | undefined;
+}): React.JSX.Element {
   const [search, setSearch] = useState('');
   const { data, isFetching } = useJobCardsList({
     search: search.trim() || undefined,
@@ -39,7 +49,11 @@ export function JobCardPicker({ id, value, onChange, valueLabel }: PickerProps):
       id={id}
       value={value}
       valueLabel={valueLabel}
-      onChange={onChange}
+      onChange={(next) => {
+        const jc = next ? data?.items.find((x) => x.id === next) : undefined;
+        onPickJobWork?.(jc?.sourceLink?.type === 'jw');
+        onChange(next);
+      }}
       options={options}
       onSearch={setSearch}
       loading={isFetching}

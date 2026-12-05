@@ -15,6 +15,8 @@ import type { SfColumnMap } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
 
 export const STORE_ISSUE_SF_COLUMNS: SfColumnMap = {
+  // ADR-332 — row kind (Type column ▾): a slip is always 'store'.
+  kind: { sql: sql`'store'::text`, type: 'list' },
   code: { sql: sql`si.code`, type: 'text' },
   issueDate: { sql: sql`si.issue_date`, type: 'date' },
   issueAgainst: { sql: sql`COALESCE(si.issue_against, 'general')`, type: 'list' },
@@ -85,4 +87,43 @@ export const STORE_ISSUE_LINE_SF_COLUMNS: SfColumnMap = {
   itemCode: { sql: sql`COALESCE(i.code, l.item_code_text)`, type: 'text' },
   itemName: { sql: sql`i.name`, type: 'text' },
   qty: { sql: sql`l.qty`, type: 'num' },
+};
+
+// ADR-332 (D3-1) — the register is a UNION ALL of own-stock slips ('store')
+// and Customer Material Issues ('customer_rm', customer-rm-rows.ts). Sort &
+// Filter runs on the union `z`, over the column names both branches select.
+// The store branch selects each field with the expression of the maps above
+// (sf_reference / sf_items / sf_line_count / sf_qty literally ARE those
+// expressions — read.ts / lines.ts), so a store row filters exactly as before.
+// The keys are the same as the maps above (the screen sends the same fields).
+const zDate = sql`(z.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
+
+export const REGISTER_SF_COLUMNS: SfColumnMap = {
+  // Type column ▾: 'store' (ISS slip) / 'customer_rm' (IN-PMI issue).
+  kind: { sql: sql`z.kind`, type: 'list' },
+  code: { sql: sql`z.code`, type: 'text' },
+  issueDate: { sql: sql`z.issue_date`, type: 'date' },
+  issueAgainst: { sql: sql`COALESCE(z.issue_against, 'general')`, type: 'list' },
+  reference: { sql: sql`z.sf_reference`, type: 'text' },
+  items: { sql: sql`z.sf_items`, type: 'text' },
+  soCode: { sql: sql`z.so_code`, type: 'text' },
+  soInternalNo: { sql: sql`z.so_internal_no`, type: 'text' },
+  issuedTo: { sql: sql`z.issued_to`, type: 'text' },
+  purpose: { sql: sql`z.purpose`, type: 'text' },
+  issuedBy: { sql: sql`z.issued_by_name`, type: 'text' },
+  createdOn: { sql: zDate, type: 'date' },
+  createdBy: { sql: sql`z.created_by_name`, type: 'text' },
+  lineCount: { sql: sql`z.sf_line_count`, type: 'num' },
+  qty: { sql: sql`z.sf_qty`, type: 'num' },
+};
+
+export const REGISTER_LINE_SF_COLUMNS: SfColumnMap = {
+  ...REGISTER_SF_COLUMNS,
+  code: { sql: sql`z.doc_code`, type: 'text' },
+  issueDate: { sql: sql`z.doc_date`, type: 'date' },
+  lineCount: { sql: sql`1`, type: 'num' },
+  clientPoLineNo: { sql: sql`z.client_po_line_no`, type: 'text' },
+  itemCode: { sql: sql`z.item_code`, type: 'text' },
+  itemName: { sql: sql`z.item_name`, type: 'text' },
+  qty: { sql: sql`z.qty`, type: 'num' },
 };

@@ -10,9 +10,11 @@ import { fmtDate } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
 import type { DataTableColumn, ListExportSpec } from '@/ui/data';
 import { fetchStoreIssueLinesPage, fetchStoreIssuesPage } from '../api';
+import { ISSUE_KIND_LABELS } from '../components/issue-register-columns';
 
 export const ISSUE_LINES_HEADER = [
   'Issue No.',
+  'Issue Type',
   'POL',
   'Issue Date',
   'Item Code',
@@ -27,6 +29,7 @@ export const ISSUE_LINES_HEADER = [
 export function issueLineExportRow(l: StoreIssueLineRow): (string | number | null)[] {
   return [
     l.docCode,
+    ISSUE_KIND_LABELS[l.kind ?? 'store'],
     l.clientPoLineNo ?? null,
     fmtDate(l.docDate, '') || null,
     itemCodeWithRev(l.itemCode, l.itemRevision, '') || null,

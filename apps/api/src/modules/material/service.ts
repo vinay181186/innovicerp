@@ -10,7 +10,7 @@
 
 import { sql } from 'drizzle-orm';
 import type { JcMaterial, JcMaterialLine, SoMaterial, SoMaterialLine } from '@innovic/shared';
-import { type AuthContext, withUserContext } from '../../db/with-user-context';
+import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { requireAnyFormAccess, STORE_VIEW_FORMS } from '../../lib/access';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import {
@@ -28,6 +28,7 @@ import { readOwnAssemblyReserved, readPartsOut } from '../../lib/assembly-parts'
 import { roundQty } from '../../lib/stock-ledger';
 import { readStockPositions } from '../../lib/stock-reservation';
 import { readCompanyBomParts } from '../store-issues/guard';
+import { readJcCustomerMaterial } from '../party-material-issues/register';
 
 const MATERIAL_VIEW_FORMS = [
   ...STORE_VIEW_FORMS,
@@ -40,12 +41,44 @@ function requireCompany(user: AuthContext): string {
   return user.companyId;
 }
 
+/** ADR-292 — the card's Drawing Rev, so the issue line can pre-select it. */
+async function readJcRevId(
+  tx: DbTransaction,
+  companyId: string,
+  jobCardId: string,
+): Promise<string | null> {
+  const rev = (await tx.execute(sql`
+    SELECT item_revision_id AS "revId" FROM public.job_cards
+     WHERE id = ${jobCardId}::uuid AND company_id = ${companyId}::uuid`)) as unknown as Array<{
+    revId: string | null;
+  }>;
+  return rev[0]?.revId ?? null;
+}
+
 export async function getJcMaterial(jobCardId: string, user: AuthContext): Promise<JcMaterial> {
   await requireAnyFormAccess(user, MATERIAL_VIEW_FORMS);
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
     const jc = await readJcHead(tx, companyId, jobCardId);
     if (!jc) throw new NotFoundError('Job Card not found.');
+    // ADR-332 — a Job-Work card's material is the customer's -RM (Customer
+    // Material Issues); own-stock issue is refused, so no own-stock lines.
+    if (jc.sourceJwLineId) {
+      return {
+        customerMaterial: await readJcCustomerMaterial(tx, companyId, {
+          ...jc,
+          sourceJwLineId: jc.sourceJwLineId,
+        }),
+        jobCardId: jc.id,
+        jcCode: jc.code,
+        itemRevisionId: await readJcRevId(tx, companyId, jc.id),
+        orderQty: jc.orderQty,
+        planned: false,
+        lines: [],
+        // Own-stock slips raised on the card before ADR-332 stay listed.
+        issues: await readSlipsFor(tx, companyId, { jobCardId: jc.id }),
+      };
+    }
     // ADR-225 — RM line plus a Multi-Level Plan sub-assembly's child parts;
     // the same list the Item Issue guard caps against.
     const reqs = await jcRequirements(tx, companyId, jc);
@@ -81,16 +114,11 @@ export async function getJcMaterial(jobCardId: string, user: AuthContext): Promi
       .sort((a, b) => a.itemCode.localeCompare(b.itemCode));
     lines.push(...others);
 
-    // ADR-292 — the card's Drawing Rev, so the issue line can pre-select it.
-    const rev = (await tx.execute(sql`
-      SELECT item_revision_id AS "revId" FROM public.job_cards
-       WHERE id = ${jc.id}::uuid AND company_id = ${companyId}::uuid`)) as unknown as Array<{
-      revId: string | null;
-    }>;
     return {
+      customerMaterial: null,
       jobCardId: jc.id,
       jcCode: jc.code,
-      itemRevisionId: rev[0]?.revId ?? null,
+      itemRevisionId: await readJcRevId(tx, companyId, jc.id),
       orderQty: jc.orderQty,
       planned: reqs.length > 0,
       lines,
