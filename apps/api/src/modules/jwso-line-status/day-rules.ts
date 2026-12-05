@@ -78,3 +78,37 @@ export function rcStateOf(
   if (rcNeed === 0 || !hasCard) return 'pending';
   return approved ? 'ready' : 'not_approved';
 }
+
+export interface JcProgress {
+  count: number;
+  /** Σ JC qty of the line's OWN-item JCs only (§26.2). */
+  qty: number;
+  started: boolean;
+  /** Σ per-JC min(doneQty, JC qty) over own-item JCs — not yet capped at the line. */
+  completed: number;
+}
+
+/** One counted JC as the progress fold needs it. */
+export interface JcFact {
+  lineId: string;
+  ownItem: boolean;
+  orderQty: number;
+  doneQty: number;
+  started: boolean;
+}
+
+/** Pure fold of JC facts into per-line progress (unit-tested). */
+export function foldJcProgress(facts: readonly JcFact[]): Map<string, JcProgress> {
+  const out = new Map<string, JcProgress>();
+  for (const f of facts) {
+    const cur = out.get(f.lineId) ?? { count: 0, qty: 0, started: false, completed: 0 };
+    cur.count += 1;
+    if (f.started) cur.started = true;
+    if (f.ownItem) {
+      cur.qty += f.orderQty;
+      cur.completed += Math.min(Math.max(f.doneQty, 0), f.orderQty);
+    }
+    out.set(f.lineId, cur);
+  }
+  return out;
+}

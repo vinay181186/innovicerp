@@ -12,3 +12,7 @@ export const JWSO_LINE_STATUS_FILE_PREFIX = 'JWSO Line-Qty Status';
 
 /** Activity Log title of the export (ADR-310). */
 export const JWSO_LINE_STATUS_TITLE = 'JWSO Line / Qty Status';
+
+/** JC ids per call of the shared OSP-accepted / open-rework helpers (they take
+ *  id lists), so one statement never carries more than this many parameters. */
+export const JC_ID_CHUNK = 500;

@@ -1,9 +1,13 @@
 // ADR-333 — the pure rules behind /jwso-line-status/* and the Excel file.
 // No database: run with `npx vitest run src/modules/jwso-line-status/service.unit.test.ts`.
-import { JWSO_LINE_STATUS_EXCEL_SHEETS, type JwsoLineRow } from '@innovic/shared';
+import {
+  JWSO_LINE_STATUS_EXCEL_SHEETS,
+  summariseJwsoLines,
+  type JwsoLineRow,
+} from '@innovic/shared';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { brokenChecks, daysFromRows, rangeProblem, rcStateOf } from './day-rules';
+import { brokenChecks, daysFromRows, foldJcProgress, rangeProblem, rcStateOf } from './day-rules';
 import { buildJwsoLineStatusWorkbook, lineCells } from './excel';
 
 let n = 0;
@@ -200,5 +204,52 @@ describe('buildJwsoLineStatusWorkbook', () => {
     for (const ws of wb.worksheets)
       ws.eachRow((r) => r.eachCell((c) => text.push(String(c.value ?? ''))));
     expect(text.join(' ')).not.toMatch(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/);
+  });
+});
+
+describe('foldJcProgress (§26.2 level: own item only adds qty)', () => {
+  it('a child-part JC counts and starts the line but adds no qty', () => {
+    const m = foldJcProgress([
+      { lineId: 'L1', ownItem: true, orderQty: 5, doneQty: 7, started: false },
+      { lineId: 'L1', ownItem: false, orderQty: 40, doneQty: 40, started: true },
+    ]);
+    expect(m.get('L1')).toEqual({ count: 2, qty: 5, started: true, completed: 5 });
+  });
+  it('only child-part JCs: counted, started, zero qty', () => {
+    const m = foldJcProgress([
+      { lineId: 'L2', ownItem: false, orderQty: 12, doneQty: 3, started: true },
+    ]);
+    expect(m.get('L2')).toEqual({ count: 1, qty: 0, started: true, completed: 0 });
+  });
+});
+
+describe('JC-only and short-closed lines keep the checks', () => {
+  it('JC-only line (no plan) with a real RC state', () => {
+    const r = row({
+      jcCount: 1,
+      jcQty: 10,
+      rcState: 'not_approved',
+      jcStarted: true,
+      completedQty: 4,
+    });
+    expect(rcStateOf(1, 1, true, false)).toBe('not_approved');
+    expect(brokenChecks([r])).toEqual([]);
+  });
+  it('short-closed line: order = completed, nothing pending', () => {
+    const r = row({
+      orderQty: 6,
+      planCount: 1,
+      planQty: 10,
+      rcState: 'ready',
+      jcCount: 1,
+      jcQty: 10,
+      completedQty: 6,
+      rmStatus: 'done',
+      rmReceivedQty: 6,
+    });
+    const { qtyWise } = summariseJwsoLines([r]);
+    expect(qtyWise.balanceQty).toBe(0);
+    expect(qtyWise.rmPendingQty).toBe(0);
+    expect(brokenChecks([r])).toEqual([]);
   });
 });

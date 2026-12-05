@@ -6,19 +6,31 @@
 --
 -- How a day is rebuilt (the rules of the owner's PROD Excel, pvp2.sql):
 --   lines / JWSO       created by the cut, not deleted / cancelled by the cut
---                      (closed JWSOs included, as the live reader)
+--                      (closed JWSOs included, as the live reader). A line
+--                      cancelled today is left out when its last change
+--                      (updated_at) is by the cut — lines keep no cancel time.
+--   short-closed line  short_closed_at by the cut → order qty = min(order,
+--                      completed), so Balance / RM Pending read 0 (as live)
 --   plans, PROs, JCs   created by the cut, not deleted / cancelled by the cut;
 --                      JCs: rework / repair children left out
 --   Route Card         per plan with ops_source 'route_card': the exact Item +
 --                      Rev card (Create PRO rule) existing at the cut; approved
---                      = approval_status 'approved' and approved_at by the cut
+--                      = approval_status 'approved' and approved_at by the cut.
+--                      A JC-only line (no plan) uses its own Item + Rev card.
 --   started            any op log / running op of a counted JC by the cut
 --   completed          per JC: last op output by the cut (qc_required → QC
 --                      accepted; else completed, + QC rows on an outsource op),
---                      capped at JC qty; summed, capped at order qty
---   Customer RM        received = Σ Party GRN received by the cut (GRN header
---                      and line live at the cut), capped at order qty; status
---                      from GRN pending = required − received
+--                      capped at JC qty; summed over the line's OWN-item JCs
+--                      only (§26.2), capped at order qty. Child-part JCs still
+--                      count in JC count / started / JC No.
+--   Customer RM        the live rule (partyGrnStatus / customerRmGrnPendingQty):
+--                      GRN pending = required − (QC pending + accepted +
+--                      deviated) as at the cut. Per GRN line live at the cut:
+--                      in = received − rejected when its QC was done by the
+--                      cut (qc_at), else received; + deviated = rejected qty of
+--                      NCs on it raised by the cut and still pending at the
+--                      cut (status pending, or closed after the cut).
+--                      received = Σ received, capped at order qty.
 -- Taken from TODAY's data (cannot be rebuilt): Drawing Rev links, item code /
 -- name, customer name, JWSO Created By, POL (client_po_line_no), line order qty and dispatched (returned) qty.
 --
@@ -59,6 +71,8 @@ BEGIN
            COALESCE(cl.name, h.customer_name) AS customer_name,
            l.id AS line_id, l.line_no, COALESCE(i.code, l.item_code_text) AS item_code,
            ir.rev AS drawing_rev, COALESCE(i.name, l.part_name) AS part_name,
+           l.item_id, l.item_revision_id,
+           (l.short_closed_at IS NOT NULL AND l.short_closed_at <= c.cut) AS short_closed,
            l.order_qty, l.returned_qty,
            CASE WHEN (l.rm_item_id IS NOT NULL OR l.party_material_id IS NOT NULL)
                      AND (l.short_closed_at IS NULL OR l.short_closed_at > c.cut)
@@ -67,6 +81,7 @@ BEGIN
       FROM cuts c
       JOIN public.job_work_order_lines l
         ON l.created_at <= c.cut AND (l.deleted_at IS NULL OR l.deleted_at > c.cut)
+       AND NOT (l.status = 'cancelled' AND l.updated_at <= c.cut)
       JOIN public.job_work_orders h
         ON h.id = l.job_work_order_id AND h.created_at <= c.cut
        AND (h.deleted_at IS NULL OR h.deleted_at > c.cut)
@@ -126,6 +141,7 @@ BEGIN
   ),
   jc AS (
     SELECT ln.snap_date, ln.line_id, j.id, j.code, j.order_qty,
+           (j.item_id IS NOT DISTINCT FROM ln.item_id) AS own_item,
            GREATEST(0, LEAST(j.order_qty, COALESCE((
              SELECT CASE WHEN lo.qc_required THEN lo.qc
                          ELSE lo.done + CASE WHEN lo.op_type = 'outsource' THEN lo.qc ELSE 0 END END
@@ -152,13 +168,24 @@ BEGIN
        AND (j.cancelled_at IS NULL OR j.cancelled_at > ln.cut)
   ),
   jc_agg AS (
-    SELECT snap_date, line_id, count(*)::int AS n, SUM(order_qty) AS qty,
-           SUM(done_qty) AS done, bool_or(started) AS started,
+    SELECT snap_date, line_id, count(*)::int AS n,
+           COALESCE(SUM(order_qty) FILTER (WHERE own_item), 0) AS qty,
+           COALESCE(SUM(done_qty) FILTER (WHERE own_item), 0) AS done,
+           bool_or(started) AS started,
            string_agg(code, ', ' ORDER BY code) AS nos
       FROM jc GROUP BY snap_date, line_id
   ),
   rm AS (
-    SELECT ln.snap_date, ln.line_id, COALESCE(SUM(g.received_qty), 0) AS received
+    SELECT ln.snap_date, ln.line_id, COALESCE(SUM(g.received_qty), 0) AS received,
+           COALESCE(SUM(
+             CASE WHEN g.qc_at IS NOT NULL AND g.qc_at <= ln.cut
+                  THEN g.received_qty - g.rejected_qty ELSE g.received_qty END
+             + COALESCE((SELECT SUM(nc.rejected_qty) FROM public.nc_register nc
+                          WHERE nc.party_grn_line_id = g.id AND nc.company_id = ln.company_id
+                            AND nc.created_at <= ln.cut
+                            AND (nc.deleted_at IS NULL OR nc.deleted_at > ln.cut)
+                            AND (nc.status = 'pending' OR nc.closed_at > ln.cut)), 0)
+           ), 0) AS got
       FROM ln
       JOIN public.party_grn_lines g
         ON g.jw_line_id = ln.line_id AND g.company_id = ln.company_id
@@ -167,33 +194,57 @@ BEGIN
         ON pg.id = g.party_grn_id AND (pg.deleted_at IS NULL OR pg.deleted_at > ln.cut)
      GROUP BY ln.snap_date, ln.line_id
   )
-  SELECT ln.company_id, ln.snap_date, ln.jw_id, ln.jw_code, ln.jw_created_at, ln.jw_created_by_name, ln.customer_name,
-         ln.line_id, ln.line_no, ln.client_po_line_no, ln.item_code, ln.drawing_rev, ln.part_name, ln.order_qty,
-         pa.nos, COALESCE(pa.n, 0), COALESCE(pa.qty, 0),
-         LEAST(GREATEST(COALESCE(rm.received, 0), 0), ln.order_qty),
+  ,
+  fin AS (
+    SELECT ln.*, pa.nos AS plan_nos, COALESCE(pa.n, 0) AS plan_n, COALESCE(pa.qty, 0) AS plan_q,
+           ra.n AS rc_n, ra.has_card, ra.approved, oa.nos AS pro_nos, ja.nos AS jc_nos,
+           COALESCE(ja.n, 0) AS jc_n, COALESCE(ja.qty, 0) AS jc_q, COALESCE(ja.started, false) AS jc_st,
+           COALESCE(ja.done, 0) AS done_q, COALESCE(rm.received, 0) AS received, COALESCE(rm.got, 0) AS got,
+           CASE WHEN ln.short_closed THEN LEAST(ln.order_qty, COALESCE(ja.done, 0))
+                ELSE ln.order_qty END AS eff_order
+      FROM ln
+      LEFT JOIN pl_agg pa ON pa.snap_date = ln.snap_date AND pa.line_id = ln.line_id
+      LEFT JOIN rc_agg ra ON ra.snap_date = ln.snap_date AND ra.line_id = ln.line_id
+      LEFT JOIN pro_agg oa ON oa.snap_date = ln.snap_date AND oa.line_id = ln.line_id
+      LEFT JOIN jc_agg ja ON ja.snap_date = ln.snap_date AND ja.line_id = ln.line_id
+      LEFT JOIN rm ON rm.snap_date = ln.snap_date AND rm.line_id = ln.line_id
+  )
+  SELECT f.company_id, f.snap_date, f.jw_id, f.jw_code, f.jw_created_at, f.jw_created_by_name,
+         f.customer_name, f.line_id, f.line_no, f.client_po_line_no, f.item_code, f.drawing_rev,
+         f.part_name, f.eff_order, f.plan_nos, f.plan_n, f.plan_q,
+         LEAST(GREATEST(f.received, 0), f.eff_order),
          CASE
-           WHEN ln.required_qty = 0 THEN
-             CASE WHEN COALESCE(rm.received, 0) > 0 THEN 'done' ELSE 'none' END
-           WHEN GREATEST(0, ln.required_qty - COALESCE(rm.received, 0)) = 0 THEN 'done'
-           WHEN COALESCE(rm.received, 0) > 0 THEN 'part_done'
+           WHEN f.required_qty = 0 THEN CASE WHEN f.got > 0 THEN 'done' ELSE 'none' END
+           WHEN GREATEST(0, f.required_qty - f.got) = 0 THEN 'done'
+           WHEN GREATEST(0, f.required_qty - f.got) < f.required_qty THEN 'part_done'
            ELSE 'not_done'
          END,
          CASE
-           WHEN COALESCE(pa.n, 0) = 0 THEN 'none'
-           WHEN COALESCE(ra.n, 0) = 0 OR NOT ra.has_card THEN 'pending'
-           WHEN ra.approved THEN 'ready'
+           WHEN f.plan_n = 0 AND f.jc_n = 0 THEN 'none'
+           WHEN f.plan_n = 0 THEN
+             CASE
+               WHEN NOT EXISTS (SELECT 1 FROM public.route_cards rc
+                                 WHERE rc.company_id = f.company_id AND rc.item_id = f.item_id
+                                   AND rc.item_revision_id IS NOT DISTINCT FROM f.item_revision_id
+                                   AND rc.created_at <= f.cut
+                                   AND (rc.deleted_at IS NULL OR rc.deleted_at > f.cut)) THEN 'pending'
+               WHEN EXISTS (SELECT 1 FROM public.route_cards rc
+                             WHERE rc.company_id = f.company_id AND rc.item_id = f.item_id
+                               AND rc.item_revision_id IS NOT DISTINCT FROM f.item_revision_id
+                               AND rc.created_at <= f.cut
+                               AND (rc.deleted_at IS NULL OR rc.deleted_at > f.cut)
+                               AND rc.approval_status = 'approved'
+                               AND (rc.approved_at IS NULL OR rc.approved_at <= f.cut)) THEN 'ready'
+               ELSE 'not_approved'
+             END
+           WHEN COALESCE(f.rc_n, 0) = 0 OR NOT f.has_card THEN 'pending'
+           WHEN f.approved THEN 'ready'
            ELSE 'not_approved'
          END,
-         oa.nos, ja.nos, COALESCE(ja.n, 0), COALESCE(ja.qty, 0),
-         COALESCE(ja.started, false),
-         LEAST(COALESCE(ja.done, 0), ln.order_qty),
-         ln.returned_qty, 'rebuilt', ln.cut
-    FROM ln
-    LEFT JOIN pl_agg pa ON pa.snap_date = ln.snap_date AND pa.line_id = ln.line_id
-    LEFT JOIN rc_agg ra ON ra.snap_date = ln.snap_date AND ra.line_id = ln.line_id
-    LEFT JOIN pro_agg oa ON oa.snap_date = ln.snap_date AND oa.line_id = ln.line_id
-    LEFT JOIN jc_agg ja ON ja.snap_date = ln.snap_date AND ja.line_id = ln.line_id
-    LEFT JOIN rm ON rm.snap_date = ln.snap_date AND rm.line_id = ln.line_id
+         f.pro_nos, f.jc_nos, f.jc_n, f.jc_q, f.jc_st,
+         LEAST(f.done_q, f.eff_order),
+         f.returned_qty, 'rebuilt', f.cut
+    FROM fin f
   ON CONFLICT (company_id, snap_date, jw_line_id) WHERE deleted_at IS NULL DO NOTHING;
 
   SELECT count(*) INTO n_after FROM public.jwso_line_status_snapshots

@@ -13,6 +13,8 @@ import {
   lineQty,
   lineStage,
   pctSummary,
+  planQtyOf,
+  rmReceivedOf,
   sfTodayIst,
   summariseJwsoLines,
   type JwsoLineRow,
@@ -33,8 +35,8 @@ const RM_LABEL: Record<JwsoRmStatus, string> = {
   done: 'Done',
   part_done: 'Part Done',
   not_done: 'Not Done',
-  // The summariser counts a line with no RM requirement as Not Done.
-  none: 'Not Done',
+  // No customer RM needed: nothing pending — the summariser counts it as Done.
+  none: 'Done',
 };
 
 const RC_LABEL: Record<JwsoRcState, string | null> = {
@@ -129,9 +131,9 @@ export function lineCells(date: string, r: JwsoLineRow): Cell[] {
     r.partName,
     r.orderQty,
     r.planNos,
-    r.planQty,
+    planQtyOf(r),
     q.notPlannedQty,
-    Math.min(r.rmReceivedQty, r.orderQty),
+    rmReceivedOf(r),
     RM_LABEL[r.rmStatus],
     RC_LABEL[r.rcState],
     r.proNos,
