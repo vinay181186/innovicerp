@@ -24,9 +24,10 @@ import { day, iso, str } from '../../lib/list-line-values';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
 import { roundQty } from '../../lib/stock-ledger';
-import { newestFirst } from '../../lib/list-order';
+import { newestFirstCols } from '../../lib/list-order';
+import { pmiCount, pmiLineSelect, pmiWhere } from './customer-rm-rows';
 import { requireCompany } from './read';
-import { STORE_ISSUE_LINE_SF_COLUMNS } from './sf-columns';
+import { REGISTER_LINE_SF_COLUMNS, STORE_ISSUE_LINE_SF_COLUMNS } from './sf-columns';
 
 const LINE_FROM = sql`
   FROM public.store_issue_lines l
@@ -42,6 +43,8 @@ const LINE_FROM = sql`
 function toRow(r: Record<string, unknown>): StoreIssueLineRow {
   const s = (k: string): string | null => (r[k] as string | null) ?? null;
   return {
+    // ADR-332 — 'customer_rm' rows are Customer Material Issues (lineId = docId).
+    kind: r['kind'] === 'customer_rm' ? 'customer_rm' : 'store',
     lineId: String(r['line_id']),
     docId: String(r['doc_id']),
     docCode: String(r['doc_code']),
@@ -101,20 +104,23 @@ export async function listStoreIssueLines(
     const fromFrag = input.fromDate ? sql`AND si.issue_date >= ${input.fromDate}::date` : sql``;
     const toFrag = input.toDate ? sql`AND si.issue_date <= ${input.toDate}::date` : sql``;
     const sf = readSf(input.sf);
-    const sfFrag = sfWhere(STORE_ISSUE_LINE_SF_COLUMNS, sf);
+    // ADR-332 — Sort & Filter runs on the UNION (`z`): store lines plus the
+    // Customer Material Issues (one row each, customer-rm-rows.ts).
+    const sfFrag = sfWhere(REGISTER_LINE_SF_COLUMNS, sf);
     const orderBy = sfOrderBy(
-      STORE_ISSUE_LINE_SF_COLUMNS,
+      REGISTER_LINE_SF_COLUMNS,
       sf,
-      sql`${newestFirst('si')}, l.line_no, l.id`,
+      sql`${newestFirstCols('z.doc_created_at', 'z.doc_id')}, z.line_no, z.line_id`,
     );
     const where = sql`
       WHERE l.company_id = ${companyId}::uuid
         AND si.company_id = ${companyId}::uuid
         AND l.deleted_at IS NULL
-        ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag} ${sfFrag}`;
-
-    const rows = (await tx.execute(sql`
+        ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag}`;
+    const pmWhere = pmiWhere(companyId, input, term);
+    const union = sql`
       SELECT
+        'store'::text AS kind,
         l.id AS line_id, si.id AS doc_id, si.code AS doc_code, si.issue_date AS doc_date,
         si.issue_against, jc.code AS job_card_code,
         CASE WHEN si.sales_order_id IS NOT NULL THEN so.code END AS sales_order_code,
@@ -131,18 +137,31 @@ export async function listStoreIssueLines(
         END AS item_revision,
         i.name AS item_name, i.uom::text AS uom, l.qty,
         si.issued_to, si.purpose, u.full_name AS issued_by_name,
-        si.reversed_at, si.reversal_reason
+        si.reversed_at, si.reversal_reason,
+        si.created_at AS doc_created_at, l.line_no,
+        ${STORE_ISSUE_LINE_SF_COLUMNS['reference']!.sql} AS sf_reference,
+        ${STORE_ISSUE_LINE_SF_COLUMNS['items']!.sql} AS sf_items
       ${LINE_FROM}
       ${where}
+      UNION ALL
+      ${pmiLineSelect(pmWhere)}`;
+
+    const rows = (await tx.execute(sql`
+      SELECT z.* FROM (${union}) z
+      WHERE TRUE ${sfFrag}
       ORDER BY ${orderBy}
       LIMIT ${input.limit} OFFSET ${input.offset}
     `)) as unknown as Array<Record<string, unknown>>;
 
-    const totalRows = (await tx.execute(sql`
-      SELECT COUNT(*)::int AS total
-      ${LINE_FROM}
-      ${where}
-    `)) as unknown as Array<{ total: number }>;
+    // Rows = store lines + customer-RM issues under the SAME WHERE as the page.
+    const filtering = (sf?.filters.length ?? 0) > 0;
+    const totalRows = (filtering
+      ? await tx.execute(sql`
+            SELECT COUNT(*)::int AS total FROM (${union}) z WHERE TRUE ${sfFrag}`)
+      : await tx.execute(sql`
+            SELECT (
+              (SELECT COUNT(*)::int ${LINE_FROM} ${where}) + (${pmiCount(pmWhere)})
+            )::int AS total`)) as unknown as Array<{ total: number }>;
 
     return {
       items: rows.map(toRow),

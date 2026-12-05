@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 
 import { items, jobWorkOrderLines, partyMaterialIssues, salesOrderLines } from '../../db/schema';
 import type { SfColumnMap } from '../../lib/list-query';
+import { issuedToNameSql } from './issued-to';
 
 export const PARTY_ISSUE_SF_COLUMNS: SfColumnMap = {
   issueCode: { sql: sql`${partyMaterialIssues.code}`, type: 'text' },
@@ -31,4 +32,13 @@ export const PARTY_ISSUE_SF_COLUMNS: SfColumnMap = {
     type: 'text',
   },
   qty: { sql: sql`${partyMaterialIssues.qty}`, type: 'num' },
+  // ADR-332 (0273) — Issued To (person's name, else typed text) and Purpose.
+  issuedTo: {
+    sql: issuedToNameSql(
+      sql.raw('"party_material_issues"."issued_to_user_id"'),
+      sql.raw('"party_material_issues"."issued_to_text"'),
+    ),
+    type: 'text',
+  },
+  purpose: { sql: sql`"party_material_issues"."purpose"`, type: 'text' },
 };

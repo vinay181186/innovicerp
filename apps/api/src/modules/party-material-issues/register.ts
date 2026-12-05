@@ -16,8 +16,10 @@
 // receipts booked before QC existed carry accepted = received with qc_at NULL
 // (migration 0173 grandfathered them) — those pieces did enter the register.
 
+import type { JcCustomerMaterial } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
+import { issuedToNameSql } from './issued-to';
 
 export interface JwLineRegister {
   accepted: number;
@@ -167,5 +169,97 @@ export async function jcMaterial(
   return {
     netIssued: Number(rows[0]?.netIssued ?? 0),
     used: Number(rows[0]?.used ?? 0),
+  };
+}
+
+/** ADR-332 — the Customer Material panel of a Job-Work Job Card (Material
+ *  view, Store Issue screen). Required = JC Order Qty (1 RM piece per part,
+ *  ADR-203); Issued / Returned to store are summed over the card's LIVE issues
+ *  (a cancel stamps deleted_at, so cancelled ones drop out); To Issue =
+ *  max(0, required − (issued − returned)) — the same per-JC figure
+ *  createPartyMaterialIssue caps with (order qty − jcMaterial.netIssued).
+ *  Plain read, no lock: the create path re-checks under the JWSO line lock. */
+export async function readJcCustomerMaterial(
+  tx: DbTransaction,
+  companyId: string,
+  jc: {
+    id: string;
+    orderQty: number;
+    sourceJwLineId: string;
+    jwCode: string | null;
+    jwLineNo: number | null;
+  },
+): Promise<JcCustomerMaterial> {
+  const rmRows = (await tx.execute(sql`
+    SELECT COALESCE(ri.code, pm.item_code_text) AS "rmItemCode", ri.name AS "rmItemName",
+           COALESCE(ri.uom::text, pm.uom) AS "uom", COALESCE(pm.stock_qty, 0)::int AS "stock"
+      FROM public.job_work_order_lines l
+      JOIN public.party_materials pm
+        ON pm.id = l.party_material_id AND pm.company_id = ${companyId}::uuid
+       AND pm.deleted_at IS NULL
+      LEFT JOIN public.items ri ON ri.id = pm.item_id
+     WHERE l.id = ${jc.sourceJwLineId}::uuid AND l.company_id = ${companyId}::uuid
+  `)) as unknown as Array<{
+    rmItemCode: string | null;
+    rmItemName: string | null;
+    uom: string | null;
+    stock: number;
+  }>;
+  const rm = rmRows[0];
+  const issueRows = (await tx.execute(sql`
+    SELECT mi.id, mi.code, mi.issue_date::text AS "issueDate", mi.qty,
+           mi.returned_to_store_qty AS "returnedToStoreQty", mi.purpose,
+           ${issuedToNameSql(sql.raw('mi.issued_to_user_id'), sql.raw('mi.issued_to_text'))} AS "issuedTo"
+      FROM public.party_material_issues mi
+     WHERE mi.job_card_id = ${jc.id}::uuid AND mi.company_id = ${companyId}::uuid
+       AND mi.deleted_at IS NULL
+     ORDER BY mi.created_at DESC, mi.id DESC
+  `)) as unknown as Array<{
+    id: string;
+    code: string;
+    issueDate: string;
+    qty: number;
+    returnedToStoreQty: number;
+    purpose: string | null;
+    issuedTo: string | null;
+  }>;
+  const issues = issueRows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    issueDate: String(r.issueDate).slice(0, 10),
+    qty: Number(r.qty),
+    returnedToStoreQty: Number(r.returnedToStoreQty),
+    issuedTo: r.issuedTo ?? null,
+    purpose: r.purpose ?? null,
+  }));
+  return customerMaterialFigures(jc, rm ?? null, issues);
+}
+
+/** The panel's figures from its parts (pure — unit-tested without a DB). */
+export function customerMaterialFigures(
+  jc: { orderQty: number; jwCode: string | null; jwLineNo: number | null },
+  rm: {
+    rmItemCode: string | null;
+    rmItemName: string | null;
+    uom: string | null;
+    stock: number;
+  } | null,
+  issues: JcCustomerMaterial['issues'],
+): JcCustomerMaterial {
+  const requiredQty = Number(jc.orderQty);
+  const issuedQty = issues.reduce((s, i) => s + i.qty, 0);
+  const returnedToStoreQty = issues.reduce((s, i) => s + i.returnedToStoreQty, 0);
+  return {
+    jwCode: jc.jwCode ?? '',
+    jwLineNo: jc.jwLineNo ?? 0,
+    rmItemCode: rm?.rmItemCode ?? null,
+    rmItemName: rm?.rmItemName ?? null,
+    uom: rm?.uom ?? null,
+    requiredQty,
+    issuedQty,
+    returnedToStoreQty,
+    toIssueQty: Math.max(0, requiredQty - (issuedQty - returnedToStoreQty)),
+    partyStockQty: Number(rm?.stock ?? 0),
+    issues,
   };
 }

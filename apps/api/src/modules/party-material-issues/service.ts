@@ -21,6 +21,7 @@ import type {
   CreatePartyMaterialIssueInput,
   ListPartyMaterialIssuesQuery,
   ListPartyMaterialIssuesResponse,
+  PartyMaterialIssuable,
   PartyMaterialIssue,
   ReturnPartyMaterialIssueToStoreInput,
 } from '@innovic/shared';
@@ -56,6 +57,13 @@ import { ActivityAction } from '@innovic/shared';
 import { softDeleteStamp } from '../../lib/audit-trail';
 import { newestFirst } from '../../lib/list-order';
 import { jcMaterial, jwLineRegister } from './register';
+import { issuedToLogTail, issuedToNameSql, resolvePmiIssuedTo } from './issued-to';
+
+/** ADR-332 — the Issued To display name of a party_material_issues row. */
+const PMI_ISSUED_TO_NAME = issuedToNameSql(
+  sql.raw('"party_material_issues"."issued_to_user_id"'),
+  sql.raw('"party_material_issues"."issued_to_text"'),
+);
 
 function requireCompany(user: AuthContext): string {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -190,6 +198,7 @@ function rowToIssue(
   jcItem: JcProducedItem = NO_JC_ITEM,
   rm: RmItem = NO_RM_ITEM,
   soCode: string | null = null,
+  issuedToName: string | null = null,
 ): PartyMaterialIssue {
   return {
     id: row.id,
@@ -219,6 +228,11 @@ function rowToIssue(
     jwLineId: row.jwLineId,
     returnedToStoreQty: row.returnedToStoreQty,
     remarks: row.remarks,
+    // ADR-332 (0273) — Purpose / Issued To (Store Issue › Customer RM mode).
+    purpose: row.purpose ?? null,
+    issuedToUserId: row.issuedToUserId ?? null,
+    issuedToText: row.issuedToText ?? null,
+    issuedToName: issuedToName ?? row.issuedToText ?? null,
     createdAt: row.createdAt.toISOString(),
     createdBy: row.createdBy,
     updatedAt: row.updatedAt.toISOString(),
@@ -405,6 +419,10 @@ export async function createPartyMaterialIssue(
       );
     }
 
+    // ADR-332 — Purpose / Issued To (optional): a picked person must be an
+    // active login of the company, the same rule as Item Issue.
+    const issuedTo = await resolvePmiIssuedTo(tx, companyId, input);
+
     // 7) Insert the issue.
     // ADR-227: the number is the server's — the create input carries none, so
     // there is nothing to check. The old comment claimed a typed number was
@@ -427,6 +445,9 @@ export async function createPartyMaterialIssue(
         partyMaterialName: pm.name,
         qty: input.qty,
         remarks: input.remarks ?? null,
+        purpose: issuedTo.purpose,
+        issuedToUserId: issuedTo.issuedToUserId,
+        issuedToText: issuedTo.issuedToText,
         createdBy: userId,
         updatedBy: userId,
       })
@@ -467,16 +488,21 @@ export async function createPartyMaterialIssue(
         refId: code,
         lineRef: `${line.jwCode} Ln ${line.lineNo}`,
         qty: input.qty,
-        detail: `${code} — issued ${input.qty} of ${pmLabel} to ${jc.code} (${jw.code} Ln ${line.lineNo})`,
+        detail:
+          `${code} — issued ${input.qty} of ${pmLabel} to ${jc.code} (${jw.code} Ln ${line.lineNo})` +
+          issuedToLogTail(issuedTo),
       },
       companyId,
       user,
     );
 
-    return rowToIssue(row, NO_JC_ITEM, {
-      rmItemCode: pm.rmItemCode ?? null,
-      rmItemName: pm.rmItemName ?? null,
-    });
+    return rowToIssue(
+      row,
+      NO_JC_ITEM,
+      { rmItemCode: pm.rmItemCode ?? null, rmItemName: pm.rmItemName ?? null },
+      null,
+      issuedTo.issuedToName,
+    );
   });
 }
 
@@ -877,7 +903,11 @@ export async function returnPartyMaterialIssueToStore(
       user,
     );
 
-    return rowToIssue(row, NO_JC_ITEM, rm, soCode);
+    const nameRows = (await tx.execute(sql`
+      SELECT ${PMI_ISSUED_TO_NAME} AS "name"
+        FROM public.party_material_issues WHERE id = ${row.id}::uuid
+    `)) as unknown as Array<{ name: string | null }>;
+    return rowToIssue(row, NO_JC_ITEM, rm, soCode, nameRows[0]?.name ?? null);
   });
 }
 
@@ -985,6 +1015,8 @@ export async function listPartyMaterialIssues(
           soCode: issueSoCodeSql(),
           // ADR-261 rev — Created By: who entered this issue (its created_at is Created On).
           createdByName: createdByNameSql(partyMaterialIssues.createdBy),
+          // ADR-332 — Issued To display name (person, else typed text).
+          issuedToName: PMI_ISSUED_TO_NAME,
         })
         .from(partyMaterialIssues)
         .leftJoin(partyMaterials, eq(partyMaterials.id, partyMaterialIssues.partyMaterialId))
@@ -1040,6 +1072,7 @@ export async function listPartyMaterialIssues(
           },
           { rmItemCode: r.rmItemCode ?? null, rmItemName: r.rmItemName ?? null },
           r.soCode ?? null,
+          r.issuedToName ?? null,
         ),
         materialStockQty: r.materialStockQty ?? null,
         createdByName: r.createdByName ?? null,
@@ -1057,26 +1090,28 @@ export async function listPartyMaterialIssues(
 export async function getIssuableForJobCard(
   jobCardId: string,
   user: AuthContext,
-): Promise<{
-  jwLineId: string | null;
-  lineBalance: number;
-  jcRemaining: number;
-  issuable: number;
-  /** Why nothing can be issued, when the create path would refuse outright. */
-  blockedReason: string | null;
-}> {
+): Promise<PartyMaterialIssuable> {
   await requireFormAccess(user, 'party_create', 'view');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
+    // ADR-332 — also the line's customer RM (live -RM item, PM-#### never
+    // shown) and its customer-store balance, so the Store Issue screen's
+    // Customer RM mode needs no second request.
     const rows = (await tx.execute(sql`
       SELECT jc.code, jc.source_jw_line_id AS "jwLineId", jc.order_qty::int AS "orderQty",
              jc.recovery_kind AS "recoveryKind",
              l.line_no AS "lineNo", l.status::text AS "lineStatus",
              l.short_closed_at AS "shortClosedAt", l.party_material_id AS "partyMaterialId",
-             jw.code AS "jwCode", jw.status::text AS "jwStatus"
+             jw.id AS "jobWorkOrderId", jw.code AS "jwCode", jw.status::text AS "jwStatus",
+             COALESCE(ri.code, pm.item_code_text) AS "rmItemCode", ri.name AS "rmItemName",
+             COALESCE(ri.uom::text, pm.uom::text) AS "uom",
+             COALESCE(pm.stock_qty, 0)::int AS "partyStockQty"
         FROM public.job_cards jc
         LEFT JOIN public.job_work_order_lines l ON l.id = jc.source_jw_line_id AND l.deleted_at IS NULL
         LEFT JOIN public.job_work_orders jw ON jw.id = l.job_work_order_id AND jw.deleted_at IS NULL
+        LEFT JOIN public.party_materials pm
+          ON pm.id = l.party_material_id AND pm.company_id = jc.company_id AND pm.deleted_at IS NULL
+        LEFT JOIN public.items ri ON ri.id = pm.item_id
        WHERE jc.id = ${jobCardId}::uuid AND jc.company_id = ${companyId}::uuid AND jc.deleted_at IS NULL
     `)) as unknown as Array<{
       code: string;
@@ -1087,13 +1122,35 @@ export async function getIssuableForJobCard(
       lineStatus: string | null;
       shortClosedAt: unknown;
       partyMaterialId: string | null;
+      jobWorkOrderId: string | null;
       jwCode: string | null;
       jwStatus: string | null;
+      rmItemCode: string | null;
+      rmItemName: string | null;
+      uom: string | null;
+      partyStockQty: number;
     }>;
     const jc = rows[0];
     if (!jc) throw new NotFoundError('Job Card not found.');
-    const blocked = (reason: string) => ({
+    // JC Order Qty and what is already issued to the card (net of returns to
+    // store) — the same reader the create path caps with.
+    const orderQty = Number(jc.orderQty);
+    const netIssuedQty = (await jcMaterial(tx, companyId, jobCardId)).netIssued;
+    const head = {
       jwLineId: jc.jwLineId,
+      jobWorkOrderId: jc.jobWorkOrderId ?? null,
+      jwCode: jc.jwCode ?? null,
+      jwLineNo: jc.lineNo ?? null,
+      partyMaterialId: jc.partyMaterialId ?? null,
+      rmItemCode: jc.partyMaterialId ? (jc.rmItemCode ?? null) : null,
+      rmItemName: jc.partyMaterialId ? (jc.rmItemName ?? null) : null,
+      uom: jc.partyMaterialId ? (jc.uom ?? null) : null,
+      partyStockQty: jc.partyMaterialId ? Number(jc.partyStockQty ?? 0) : 0,
+      orderQty,
+      netIssuedQty,
+    };
+    const blocked = (reason: string): PartyMaterialIssuable => ({
+      ...head,
       lineBalance: 0,
       jcRemaining: 0,
       issuable: 0,
@@ -1114,11 +1171,10 @@ export async function getIssuableForJobCard(
     if (!jc.partyMaterialId)
       return blocked(`${where} has no customer RM — open and save the JWSO first.`);
     const reg = await jwLineRegister(tx, companyId, jc.jwLineId);
-    const jcm = await jcMaterial(tx, companyId, jobCardId);
     const lineBalance = Math.max(0, reg.balance);
-    const jcRemaining = Math.max(0, Number(jc.orderQty) - jcm.netIssued);
+    const jcRemaining = Math.max(0, orderQty - netIssuedQty);
     return {
-      jwLineId: jc.jwLineId,
+      ...head,
       lineBalance,
       jcRemaining,
       issuable: Math.min(lineBalance, jcRemaining),

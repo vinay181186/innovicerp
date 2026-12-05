@@ -4,6 +4,10 @@
 // at its To Issue; going over needs a reason from an approve-tier user (409
 // needsConfirmation → the confirm box below).
 //
+// ADR-332 (D2-2): a Job-Work Job Card switches the form to Customer RM mode —
+// one locked -RM line, booked as a Customer Material Issue (IN-PMI-#####)
+// through POST /party-material-issues (components/use-customer-rm-issue.ts).
+//
 // `?issueAgainst=job_card&jobCardId=…` (JC Material tab "Issue from Store") or
 // `?issueAgainst=assembly_so&salesOrderId=…` (assembly page) opens it seeded.
 import {
@@ -32,6 +36,8 @@ import { useJcMaterial, useSoMaterial } from '../../material/api';
 import { JcMaterialTable } from '../../material/components/jc-material-table';
 import { SoMaterialTable } from '../../material/components/so-material-table';
 import { useCreateStoreIssue } from '../api';
+import { CustomerRmIssueLine } from '../components/customer-rm-issue-line';
+import { useCustomerRmIssue } from '../components/use-customer-rm-issue';
 import { IssueOverBox, type OverLine } from '../components/issue-over-box';
 import {
   type DraftIssueLine,
@@ -62,6 +68,8 @@ function StoreIssueNewPage(): React.JSX.Element {
 
   const [against, setAgainst] = useState<IssueAgainst>(seed.issueAgainst ?? 'job_card');
   const [jobCardId, setJobCardId] = useState<string | null>(seed.jobCardId ?? null);
+  // ADR-332 — the picked card is Job-Work (picker list item sourceLink.type).
+  const [pickedJw, setPickedJw] = useState(false);
   const [salesOrderId, setSalesOrderId] = useState<string | null>(seed.salesOrderId ?? null);
   const [department, setDepartment] = useState('');
   const [date, setDate] = useState(todayIst());
@@ -124,6 +132,13 @@ function StoreIssueNewPage(): React.JSX.Element {
   };
   const jcMat = useJcMaterial(against === 'job_card' ? (jobCardId ?? undefined) : undefined);
   const soMat = useSoMaterial(against === 'assembly_so' ? (salesOrderId ?? undefined) : undefined);
+  // ADR-332 — Customer RM mode: a Job-Work card, known from the picker, or (deep
+  // link / kept draft) from its material read, which carries customerMaterial.
+  const isJw =
+    against === 'job_card' &&
+    Boolean(jobCardId) &&
+    (pickedJw || Boolean(jcMat.data?.customerMaterial));
+  const crm = useCustomerRmIssue(isJw ? jobCardId : null, jcMat.data?.jcCode);
 
   const switchAgainst = (a: IssueAgainst): void => {
     setAgainst(a);
@@ -156,7 +171,34 @@ function StoreIssueNewPage(): React.JSX.Element {
     );
   };
 
+  const saveCustomerRm = (andAnother: boolean): void => {
+    setErr(null);
+    if (!jobCardId) return setErr('Pick the Job Card.');
+    crm.save({
+      issueDate: date,
+      jobCardId,
+      jcCode: jcMat.data?.jcCode,
+      purpose,
+      issuedToUserId,
+      issuedToText,
+      remarks,
+      onError: setErr,
+      onSaved: (created, message) => {
+        if (!andAnother) {
+          toast.ok(message);
+          return exit.leave(goBack);
+        }
+        toast.ok(`${message} — enter the next issue.`);
+        draft.clear();
+        setLastSaved(created.code);
+        setPurpose('');
+        setRemarks('');
+      },
+    });
+  };
+
   const save = (andAnother: boolean, reason?: string): void => {
+    if (isJw) return saveCustomerRm(andAnother);
     setErr(null);
     const fail = (m: string): void => setErr(m);
     if (!date) return fail('Issue Date is required.');
@@ -217,14 +259,16 @@ function StoreIssueNewPage(): React.JSX.Element {
   const canIssueAnyway =
     canApprove && confirmReason.trim().length >= STORE_ISSUE_REVERSE_REASON_MIN;
   useSaveShortcut(
-    () => (over ? save(false, confirmReason.trim()) : save(false)),
-    !createMut.isPending && (!over || canIssueAnyway),
+    () => (over && !isJw ? save(false, confirmReason.trim()) : save(false)),
+    isJw ? crm.canSave : !createMut.isPending && (!over || canIssueAnyway),
   );
 
   const mat = against === 'job_card' ? jcMat : against === 'assembly_so' ? soMat : null;
   const docPicked = against === 'job_card' ? Boolean(jobCardId) : Boolean(salesOrderId);
   const dirty =
-    edited || (!lastSaved && Boolean(department.trim() || issuedToUserId || issuedToText.trim()));
+    edited ||
+    Boolean(crm.qtyText.trim()) ||
+    (!lastSaved && Boolean(department.trim() || issuedToUserId || issuedToText.trim()));
 
   return (
     <div>
@@ -253,7 +297,11 @@ function StoreIssueNewPage(): React.JSX.Element {
                 id="si-jc"
                 value={jobCardId}
                 valueLabel={jcMat.data?.jcCode}
-                onChange={setJobCardId}
+                onChange={(id) => {
+                  setJobCardId(id);
+                  setOver(null);
+                }}
+                onPickJobWork={setPickedJw}
               />
             </FormField>
           ) : against === 'assembly_so' ? (
@@ -329,7 +377,7 @@ function StoreIssueNewPage(): React.JSX.Element {
         </FormGrid>
       </Panel>
 
-      {mat && docPicked ? (
+      {mat && docPicked && !isJw ? (
         <Panel
           title="Material"
           actions={
@@ -360,17 +408,31 @@ function StoreIssueNewPage(): React.JSX.Element {
         </Panel>
       ) : null}
 
-      <Panel title="Items to issue">
-        <IssueLinesEditor lines={lines} onChange={editLines} />
-        {over ? (
-          <IssueOverBox
-            over={over}
-            canApprove={canApprove}
-            reason={confirmReason}
-            onReasonChange={setConfirmReason}
+      {isJw ? (
+        <Panel title="Customer RM to issue">
+          <CustomerRmIssueLine
+            issuable={crm.issuable}
+            loading={crm.loading}
+            error={crm.error}
+            jcCode={jcMat.data?.jcCode}
+            qtyText={crm.qtyText}
+            onQtyChange={crm.setQtyText}
+            canEnter={crm.canEnter}
           />
-        ) : null}
-      </Panel>
+        </Panel>
+      ) : (
+        <Panel title="Items to issue">
+          <IssueLinesEditor lines={lines} onChange={editLines} />
+          {over ? (
+            <IssueOverBox
+              over={over}
+              canApprove={canApprove}
+              reason={confirmReason}
+              onReasonChange={setConfirmReason}
+            />
+          ) : null}
+        </Panel>
+      )}
 
       <FormActions
         dirty={dirty}
@@ -385,7 +447,7 @@ function StoreIssueNewPage(): React.JSX.Element {
         <button type="button" className="btn btn-ghost" onClick={() => exit.leave(goBack)}>
           {lastSaved ? 'Close' : 'Cancel'}
         </button>
-        {over ? (
+        {over && !isJw ? (
           <button
             type="button"
             className="btn btn-primary"
@@ -395,12 +457,12 @@ function StoreIssueNewPage(): React.JSX.Element {
           >
             Issue Anyway
           </button>
-        ) : (
+        ) : isJw && !crm.canEnter ? null : (
           <>
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={createMut.isPending}
+              disabled={isJw ? !crm.canSave : createMut.isPending}
               onClick={() => save(true)}
               title="Save, then start the next issue for the same document and person"
             >
@@ -409,10 +471,10 @@ function StoreIssueNewPage(): React.JSX.Element {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={createMut.isPending}
+              disabled={isJw ? !crm.canSave : createMut.isPending}
               onClick={() => save(false)}
             >
-              {createMut.isPending ? (
+              {createMut.isPending || crm.isPending ? (
                 <>
                   <Loader2 size={14} className="inline animate-spin" /> Saving…
                 </>

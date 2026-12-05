@@ -108,7 +108,12 @@ export const createPartyMaterialIssueInputSchema = z.object({
   remarks: z.string().trim().max(500).optional(),
   /** ADR-332 (D2-2) — optional here (Party GRN › Issue does not ask); the Store
    *  Issue screen's Customer RM mode always sends Purpose + Issued To. */
-  purpose: z.string().trim().min(3, 'Enter the Purpose (at least 3 characters)').max(255).optional(),
+  purpose: z
+    .string()
+    .trim()
+    .min(3, 'Enter the Purpose (at least 3 characters)')
+    .max(255)
+    .optional(),
   issuedToUserId: z.string().uuid().optional(),
   issuedToText: z.string().trim().max(255).optional(),
 });

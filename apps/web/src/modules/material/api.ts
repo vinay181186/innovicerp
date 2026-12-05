@@ -9,9 +9,16 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 
+/** §22 key factory — REFRESH_POLICY `material` (on-open). */
+export const materialKeys = {
+  all: ['material'] as const,
+  jc: (jobCardId: string) => [...materialKeys.all, 'jc', jobCardId] as const,
+  so: (salesOrderId: string) => [...materialKeys.all, 'so', salesOrderId] as const,
+};
+
 export function useJcMaterial(jobCardId: string | undefined) {
   return useQuery<JcMaterial>({
-    queryKey: ['material', 'jc', jobCardId ?? ''],
+    queryKey: materialKeys.jc(jobCardId ?? ''),
     queryFn: () => apiFetch<JcMaterial>(`/material/job-cards/${jobCardId}`),
     enabled: Boolean(jobCardId),
   });
@@ -19,7 +26,7 @@ export function useJcMaterial(jobCardId: string | undefined) {
 
 export function useSoMaterial(salesOrderId: string | undefined) {
   return useQuery<SoMaterial>({
-    queryKey: ['material', 'so', salesOrderId ?? ''],
+    queryKey: materialKeys.so(salesOrderId ?? ''),
     queryFn: () => apiFetch<SoMaterial>(`/material/sales-orders/${salesOrderId}`),
     enabled: Boolean(salesOrderId),
   });
@@ -27,7 +34,7 @@ export function useSoMaterial(salesOrderId: string | undefined) {
 
 /** Stock reserved / released → material views, stock screens and the tracker re-read. */
 function invalidateStock(qc: ReturnType<typeof useQueryClient>): void {
-  void qc.invalidateQueries({ queryKey: ['material'] });
+  void qc.invalidateQueries({ queryKey: materialKeys.all });
   void qc.invalidateQueries({ queryKey: ['store-inventory'] });
   void qc.invalidateQueries({ queryKey: ['items'] });
   void qc.invalidateQueries({ queryKey: ['assemblies'] });

@@ -2,17 +2,21 @@ import type {
   CreatePartyMaterialIssueInput,
   ListPartyMaterialIssuesQuery,
   ListPartyMaterialIssuesResponse,
+  PartyMaterialIssuable,
   PartyMaterialIssue,
   ReturnPartyMaterialIssueToStoreInput,
 } from '@innovic/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
 import { jcOpsBoardKeys } from '@/modules/jc-ops/api';
 import { jobCardsKeys } from '@/modules/job-cards/api';
 import { jobWorkOrdersKeys } from '@/modules/job-work-orders/api';
+import { materialKeys } from '@/modules/material/api';
 import { partyMaterialsKeys } from '@/modules/party-materials/api';
 import { partyStockLedgerKeys } from '@/modules/party-stock-ledger/api';
+import { storeIssuesKeys } from '@/modules/store-issues/api';
 
 export const partyMaterialIssuesKeys = {
   all: ['party-material-issues'] as const,
@@ -23,17 +27,10 @@ export const partyMaterialIssuesKeys = {
   issuable: (jobCardId: string) => [...partyMaterialIssuesKeys.all, 'issuable', jobCardId] as const,
 };
 
-/** ADR-203 — what may still be issued to one Job Card: the JWSO line's
- *  accepted-but-not-yet-issued balance, capped by what the JC still needs. */
-export interface PartyMaterialIssuable {
-  jwLineId: string | null;
-  lineBalance: number;
-  jcRemaining: number;
-  issuable: number;
-  /** Set when the save would refuse outright (rework JC, closed line, no RM). */
-  blockedReason: string | null;
-}
-
+// ADR-203 / ADR-332 — what may still be issued to one Job Card. The shape is
+// the shared contract (PartyMaterialIssuable, packages/shared
+// party-material-issue.ts): balances plus the RM the Store Issue screen's
+// Customer RM mode shows as its one locked line.
 export function usePartyMaterialIssuable(jobCardId: string | null) {
   return useQuery<PartyMaterialIssuable>({
     queryKey: partyMaterialIssuesKeys.issuable(jobCardId ?? ''),
@@ -69,11 +66,20 @@ export function usePartyMaterialIssuesList(query: ListPartyMaterialIssuesQuery) 
   });
 }
 
-export function useCreatePartyMaterialIssue() {
+/** `saveKey` (optional): the Store Issue screen's Customer RM mode passes its
+ *  form key so a retry after a dropped save replays instead of issuing twice
+ *  (R2, ADR-172). Party GRN › Issue calls it without one, as before. */
+export function useCreatePartyMaterialIssue(saveKey?: SaveKey) {
   const qc = useQueryClient();
   return useMutation<PartyMaterialIssue, Error, CreatePartyMaterialIssueInput>({
     mutationFn: (input) =>
-      apiFetch<PartyMaterialIssue>('/party-material-issues', { method: 'POST', json: input }),
+      withSaveKey(saveKey, (headers) =>
+        apiFetch<PartyMaterialIssue>('/party-material-issues', {
+          method: 'POST',
+          json: input,
+          ...(headers ? { headers } : {}),
+        }),
+      ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: partyMaterialIssuesKeys.all });
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
@@ -85,6 +91,10 @@ export function useCreatePartyMaterialIssue() {
       void qc.invalidateQueries({ queryKey: jcOpsBoardKeys.all });
       // OW-143: In Store / Issued to JC on the JWSO's Customer RM Status.
       void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.all });
+      // ADR-332: the JC Material tab (Customer RM table) and the Item Issue
+      // Register (customer-RM rows) show this issue too.
+      void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void qc.invalidateQueries({ queryKey: storeIssuesKeys.all });
     },
   });
 }
@@ -114,6 +124,9 @@ export function useReturnPartyMaterialIssueToStore() {
       void qc.invalidateQueries({ queryKey: partyMaterialsKeys.all });
       void qc.invalidateQueries({ queryKey: partyStockLedgerKeys.all });
       void qc.invalidateQueries({ queryKey: jobCardsKeys.all });
+      // ADR-332: Returned to Store / To Issue on the JC Material tab.
+      void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void qc.invalidateQueries({ queryKey: storeIssuesKeys.all });
       void qc.invalidateQueries({ queryKey: jcOpsBoardKeys.all });
       // OW-143: In Store / Issued to JC on the JWSO's Customer RM Status.
       void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.all });

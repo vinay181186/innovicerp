@@ -70,6 +70,9 @@ export function IssueLinesEditor({
   const [pickerKey, setPickerKey] = useState(0);
   const { data, isFetching } = useItemsList({
     search: search.trim() || undefined,
+    // ADR-332 — a customer's -RM item is never own stock: it is issued in
+    // Customer RM mode (a Job-Work Job Card), so it never appears here.
+    excludePartyOwned: true,
     limit: 50,
     offset: 0,
   });

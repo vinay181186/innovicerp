@@ -18,8 +18,9 @@ import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { itemsSummaryOf, slipSummaryLateral } from '../../lib/material-requirement';
 import { roundQty } from '../../lib/stock-ledger';
-import { newestFirst } from '../../lib/list-order';
-import { STORE_ISSUE_SF_COLUMNS } from './sf-columns';
+import { newestFirstCols } from '../../lib/list-order';
+import { pmiCount, pmiHeaderSelect, pmiWhere } from './customer-rm-rows';
+import { REGISTER_SF_COLUMNS, STORE_ISSUE_SF_COLUMNS } from './sf-columns';
 
 export function requireCompany(user: AuthContext): string {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -66,8 +67,7 @@ const HEADER_FROM = sql`
   ${HEADER_JOINS}
   ${HEADER_LATERALS}`;
 
-const HEADER_SELECT = sql`
-  SELECT
+const HEADER_COLUMNS = sql`
     si.id, si.code, si.issue_date, si.issue_against,
     si.job_card_id, jc.code AS job_card_code,
     si.sales_order_id, so.code AS sales_order_code,
@@ -81,12 +81,25 @@ const HEADER_SELECT = sql`
     u.full_name AS issued_by_name,
     ${createdByNameSql(sql`si.created_by`)} AS created_by_name,
     si.reversed_at, si.reversal_reason,
-    si.created_at, si.created_by
+    si.created_at, si.created_by`;
+const HEADER_SELECT = sql`
+  SELECT ${HEADER_COLUMNS}
   ${HEADER_FROM}`;
+
+/** ADR-332 — the store branch's Sort & Filter columns for the register UNION
+ *  (sf-columns.ts REGISTER_SF_COLUMNS reads them off `z`): the very
+ *  expressions STORE_ISSUE_SF_COLUMNS filters a slip by. */
+const REGISTER_SF_SELECT = sql`
+    ${STORE_ISSUE_SF_COLUMNS['reference']!.sql} AS sf_reference,
+    ${STORE_ISSUE_SF_COLUMNS['items']!.sql} AS sf_items,
+    ${STORE_ISSUE_SF_COLUMNS['lineCount']!.sql} AS sf_line_count,
+    ${STORE_ISSUE_SF_COLUMNS['qty']!.sql}::numeric AS sf_qty`;
 
 function toListItem(r: Record<string, unknown>): StoreIssueListItem {
   const lineCount = Number(r['line_count'] ?? 0);
   return {
+    // ADR-332 — 'customer_rm' rows come from party_material_issues.
+    kind: r['kind'] === 'customer_rm' ? 'customer_rm' : 'store',
     id: String(r['id']),
     code: String(r['code']),
     issueDate: dateLike(r['issue_date']),
@@ -168,32 +181,44 @@ export async function listStoreIssues(
     // Sort & Filter (ADR-200): the screen's column filters + sort, through the
     // list's own field whitelist (sf-columns.ts). Applied to list AND count.
     const sf = readSf(input.sf);
-    const sfFrag = sfWhere(STORE_ISSUE_SF_COLUMNS, sf);
-    const orderBy = sfOrderBy(STORE_ISSUE_SF_COLUMNS, sf, newestFirst('si'));
+    // ADR-332 — Sort & Filter runs on the UNION (`z`): store slips plus the
+    // Customer Material Issues (customer-rm-rows.ts), newest created first.
+    const sfFrag = sfWhere(REGISTER_SF_COLUMNS, sf);
+    const orderBy = sfOrderBy(REGISTER_SF_COLUMNS, sf, newestFirstCols('z.created_at', 'z.id'));
     const where = sql`
       WHERE si.company_id = ${companyId}::uuid
         AND si.deleted_at IS NULL
-        ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag} ${sfFrag}`;
+        ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag}`;
+    const pmWhere = pmiWhere(companyId, input, term);
+    const union = sql`
+      SELECT 'store'::text AS kind, ${HEADER_COLUMNS}, ${REGISTER_SF_SELECT}
+      ${HEADER_FROM}
+      ${where}
+      UNION ALL
+      ${pmiHeaderSelect(pmWhere)}`;
 
     const rows = (await tx.execute(sql`
-      ${HEADER_SELECT}
-      ${where}
+      SELECT z.* FROM (${union}) z
+      WHERE TRUE ${sfFrag}
       ORDER BY ${orderBy}
       LIMIT ${input.limit} OFFSET ${input.offset}
     `)) as unknown as Array<Record<string, unknown>>;
 
-    // The pager total counts SLIPS under the SAME WHERE as the page. It joins
-    // only what that WHERE reads: the FK joins for the search / a ▾ filter,
-    // the line laterals (ls, lq) for a ▾ filter (Lines, Issue Qty, Items).
-    // Each is one row per slip, so none changes the count.
+    // The pager total counts ROWS (slips + customer-RM issues) under the SAME
+    // WHERE as the page. Without a ▾ filter each branch is counted on its own
+    // (the store count joins only what its search reads; every join is one
+    // row per slip / issue, so none changes the count); with one, the union.
     const filtering = (sf?.filters.length ?? 0) > 0;
-    const totalRows = (await tx.execute(sql`
-      SELECT COUNT(*)::int AS total
-      FROM public.store_issues si
-      ${term || filtering ? HEADER_JOINS : sql``}
-      ${filtering ? HEADER_LATERALS : sql``}
-      ${where}
-    `)) as unknown as Array<{ total: number }>;
+    const totalRows = (filtering
+      ? await tx.execute(sql`
+            SELECT COUNT(*)::int AS total FROM (${union}) z WHERE TRUE ${sfFrag}`)
+      : await tx.execute(sql`
+            SELECT (
+              (SELECT COUNT(*)::int FROM public.store_issues si
+                ${term ? HEADER_JOINS : sql``}
+                ${where})
+              + (${pmiCount(pmWhere)})
+            )::int AS total`)) as unknown as Array<{ total: number }>;
 
     return {
       items: rows.map(toListItem),
