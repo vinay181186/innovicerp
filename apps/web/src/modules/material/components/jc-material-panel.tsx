@@ -72,7 +72,19 @@ export function JcMaterialPanel({
         ) : null}
       </div>
       {cm ? (
-        <JcCustomerMaterialTable cm={cm} />
+        <>
+          {cm.requiredQty === 0 ? (
+            <div
+              className="text3"
+              style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--sp-2)' }}
+            >
+              Rework / replacement card — material is issued to the original Job Card.
+            </div>
+          ) : null}
+          <JcCustomerMaterialTable cm={cm} />
+          {/* Own-stock slips raised on this card before ADR-332 stay visible. */}
+          {data.issues.length > 0 ? <IssueSlipList issues={data.issues} /> : null}
+        </>
       ) : (
         <>
           <JcMaterialTable data={data} />

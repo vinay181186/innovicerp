@@ -1,10 +1,12 @@
 // ADR-332 (D2-2) — Customer RM mode of the Item Issue form. A Job-Work Job
 // Card's material is the customer's -RM item; it is issued as a Customer
 // Material Issue (IN-PMI-#####) through POST /party-material-issues, never as a
-// store slip. This is the ONE locked line that replaces the lines editor: the
-// RM and its figures are read from GET /party-material-issues/issuable, only
-// the Issue Qty is typed (whole pieces, at most To Issue).
-import type { PartyMaterialIssuable } from '@innovic/shared';
+// store slip. This is the ONE locked line that replaces the lines editor.
+// The figures shown (Required / Issued / Returned to Store / To Issue /
+// Customer Store Balance) come from the JC Material read — the SAME reader the
+// JC Material tab uses (§26.3). GET /party-material-issues/issuable only gives
+// the ids, the refusal and the Qty cap (min of JC need and JWSO-line balance).
+import type { JcCustomerMaterial, PartyMaterialIssuable } from '@innovic/shared';
 import { type DataTableColumn, DataTable } from '@/ui/data';
 import { Input } from '@/ui/forms';
 
@@ -37,6 +39,8 @@ export function parseCustomerRmQty(
 
 interface Props {
   issuable: PartyMaterialIssuable | undefined;
+  /** JcMaterial.customerMaterial — the figures shown (same as the JC Material tab). */
+  figures: JcCustomerMaterial | null | undefined;
   loading: boolean;
   error: Error | null;
   jcCode: string | undefined;
@@ -45,8 +49,11 @@ interface Props {
   canEnter: boolean;
 }
 
+type Row = JcCustomerMaterial & { cap: number };
+
 export function CustomerRmIssueLine({
   issuable,
+  figures,
   loading,
   error,
   jcCode,
@@ -55,7 +62,11 @@ export function CustomerRmIssueLine({
   canEnter,
 }: Props): React.JSX.Element {
   const block = customerRmBlockReason(issuable, jcCode);
-  const columns: DataTableColumn<PartyMaterialIssuable>[] = [
+  const cap = issuable?.issuable ?? 0;
+  // The JC still needs more than can be issued now: the JWSO line has not
+  // received / accepted enough customer material yet.
+  const short = !block && figures != null && cap > 0 && cap < figures.toIssueQty;
+  const columns: DataTableColumn<Row>[] = [
     {
       id: 'rm_code',
       header: 'Customer RM',
@@ -69,7 +80,6 @@ export function CustomerRmIssueLine({
     {
       id: 'rm_name',
       header: 'Item Name',
-      align: 'left',
       ellipsis: true,
       render: (r) => r.rmItemName || '—',
       title: (r) => r.rmItemName ?? '',
@@ -78,31 +88,39 @@ export function CustomerRmIssueLine({
     {
       id: 'required',
       header: 'Required',
-      align: 'right',
+      kind: 'num',
       nowrap: true,
       className: 'mono',
-      render: (r) => r.orderQty,
+      render: (r) => r.requiredQty,
     },
     {
       id: 'issued',
       header: 'Issued',
-      align: 'right',
+      kind: 'num',
       nowrap: true,
       className: 'mono',
-      render: (r) => r.netIssuedQty,
+      render: (r) => r.issuedQty,
+    },
+    {
+      id: 'returned',
+      header: 'Returned to Store',
+      kind: 'num',
+      nowrap: true,
+      className: 'mono',
+      render: (r) => r.returnedToStoreQty,
     },
     {
       id: 'to_issue',
       header: 'To Issue',
-      align: 'right',
+      kind: 'num',
       nowrap: true,
       className: 'mono fw-700',
-      render: (r) => r.issuable,
+      render: (r) => r.toIssueQty,
     },
     {
       id: 'party_stock',
       header: 'Customer Store Balance',
-      align: 'right',
+      kind: 'num',
       nowrap: true,
       className: 'mono',
       render: (r) => r.partyStockQty,
@@ -110,7 +128,7 @@ export function CustomerRmIssueLine({
     {
       id: 'issue_qty',
       header: 'Issue Qty',
-      align: 'right',
+      kind: 'num',
       nowrap: true,
       render: (r) =>
         block || !canEnter ? (
@@ -119,10 +137,11 @@ export function CustomerRmIssueLine({
           <Input
             type="number"
             min={1}
-            max={r.issuable}
+            max={r.cap}
             step={1}
             mono
             className="fw-700"
+            style={{ textAlign: 'center' }}
             fieldWidth="xs"
             value={qtyText}
             onChange={(e) => onQtyChange(e.target.value)}
@@ -138,7 +157,7 @@ export function CustomerRmIssueLine({
       <DataTable
         editable
         columns={columns}
-        rows={issuable ? [issuable] : []}
+        rows={figures ? [{ ...figures, cap }] : []}
         rowKey={() => 'customer-rm'}
         loading={loading}
         empty={error ? error.message : 'Could not read the customer RM for this Job Card.'}
@@ -151,7 +170,12 @@ export function CustomerRmIssueLine({
           {block}
         </div>
       ) : null}
-      {issuable && !canEnter ? (
+      {short ? (
+        <div className="text3" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--sp-2)' }}>
+          Only {cap} can be issued now — the rest is not yet received / accepted from the customer.
+        </div>
+      ) : null}
+      {figures && !canEnter ? (
         <div className="text3" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--sp-2)' }}>
           Your access does not include Customer Material entry.
         </div>

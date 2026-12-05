@@ -412,7 +412,8 @@ function StoreIssueNewPage(): React.JSX.Element {
         <Panel title="Customer RM to issue">
           <CustomerRmIssueLine
             issuable={crm.issuable}
-            loading={crm.loading}
+            figures={jcMat.data?.customerMaterial}
+            loading={crm.loading || jcMat.isLoading}
             error={crm.error}
             jcCode={jcMat.data?.jcCode}
             qtyText={crm.qtyText}

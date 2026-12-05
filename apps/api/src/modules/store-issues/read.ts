@@ -13,7 +13,7 @@ import type {
 import { sql } from 'drizzle-orm';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { createdByNameSql } from '../../lib/created-by-sql';
-import { requireAnyFormAccess, STORE_VIEW_FORMS } from '../../lib/access';
+import { hasFormAccess, requireAnyFormAccess, STORE_VIEW_FORMS } from '../../lib/access';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { itemsSummaryOf, slipSummaryLateral } from '../../lib/material-requirement';
@@ -138,6 +138,8 @@ export async function listStoreIssues(
   user: AuthContext,
 ): Promise<ListStoreIssuesResponse> {
   await requireAnyFormAccess(user, STORE_VIEW_FORMS);
+  // ADR-332 — customer-RM rows only for Customer Material viewers.
+  const seeCustomerRm = await hasFormAccess(user, 'party_create', 'view');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
     // Universal search: the slip's own fields, its order (SO / JWSO), and an
@@ -189,7 +191,7 @@ export async function listStoreIssues(
       WHERE si.company_id = ${companyId}::uuid
         AND si.deleted_at IS NULL
         ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag}`;
-    const pmWhere = pmiWhere(companyId, input, term);
+    const pmWhere = pmiWhere(companyId, input, term, seeCustomerRm);
     const union = sql`
       SELECT 'store'::text AS kind, ${HEADER_COLUMNS}, ${REGISTER_SF_SELECT}
       ${HEADER_FROM}

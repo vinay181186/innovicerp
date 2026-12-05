@@ -19,3 +19,8 @@ ALTER TABLE public.party_material_issues
   ADD COLUMN IF NOT EXISTS purpose varchar(255),
   ADD COLUMN IF NOT EXISTS issued_to_user_id uuid REFERENCES public.users(id),
   ADD COLUMN IF NOT EXISTS issued_to_text varchar(255);
+
+-- FK column index (SCHEMA.md index discipline): who took customer material.
+CREATE INDEX IF NOT EXISTS party_material_issues_issued_to_user_idx
+  ON public.party_material_issues (issued_to_user_id)
+  WHERE issued_to_user_id IS NOT NULL;

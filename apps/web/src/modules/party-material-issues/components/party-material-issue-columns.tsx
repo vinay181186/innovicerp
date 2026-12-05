@@ -130,10 +130,10 @@ export function partyMaterialIssueColumns(
     },
     {
       // ADR-332 (D2-2) — who took it from the store; filled on issues made in
-      // the Store Issue screen's Customer RM mode (blank on older rows). No
-      // sortFilterField: the API's sf-columns has no such field.
+      // the Store Issue screen's Customer RM mode (blank on older rows).
       id: 'issued_to',
       header: 'Issued To',
+      sortFilterField: 'issuedTo',
       kind: 'text',
       align: 'left',
       ellipsis: true,
@@ -143,6 +143,7 @@ export function partyMaterialIssueColumns(
     {
       id: 'purpose',
       header: 'Purpose',
+      sortFilterField: 'purpose',
       kind: 'text',
       align: 'left',
       ellipsis: true,

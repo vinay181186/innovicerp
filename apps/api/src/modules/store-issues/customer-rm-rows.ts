@@ -38,14 +38,23 @@ const ISSUED_TO = sql`COALESCE(${issuedToNameSql(
   sql.raw('mi.issued_to_user_id'),
   sql.raw('mi.issued_to_text'),
 )}, '')`;
-const ISSUE_AGAINST = sql`(CASE WHEN mi.job_card_id IS NOT NULL THEN 'job_card' ELSE 'assembly_so' END)`;
-const REFERENCE = sql`(CASE WHEN mi.job_card_id IS NOT NULL THEN jc.code ELSE so.code END)`;
+const ISSUE_AGAINST = sql`(CASE WHEN mi.job_card_id IS NOT NULL THEN 'job_card'
+  WHEN mi.sales_order_id IS NOT NULL THEN 'assembly_so' ELSE 'general' END)`;
+const REFERENCE = sql`(CASE WHEN mi.job_card_id IS NOT NULL THEN jc.code
+  WHEN mi.sales_order_id IS NOT NULL THEN so.code ELSE ojw.code END)`;
 
 /** WHERE for the customer-RM branch — the store branch's query params, each
  *  on its customer-RM meaning (itemId = the -RM item, salesOrderId = the
  *  Equipment SO of an assembly customer-part issue). `term` is already
  *  LIKE-escaped and wrapped in %…%. */
-export function pmiWhere(companyId: string, input: ListStoreIssuesQuery, term: string | null): SQL {
+/** `visible` = the caller holds Customer Material (party_create) view; without
+ *  it the register lists store slips only, as before ADR-332. */
+export function pmiWhere(
+  companyId: string,
+  input: ListStoreIssuesQuery,
+  term: string | null,
+  visible: boolean,
+): SQL {
   const searchFrag = term
     ? sql`AND (
         mi.code ILIKE ${term} ESCAPE '\\'
@@ -71,6 +80,7 @@ export function pmiWhere(companyId: string, input: ListStoreIssuesQuery, term: s
   return sql`
     WHERE mi.company_id = ${companyId}::uuid
       AND mi.deleted_at IS NULL
+      ${visible ? sql`` : sql`AND FALSE`}
       ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag}`;
 }
 

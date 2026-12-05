@@ -188,6 +188,7 @@ export async function readJcCustomerMaterial(
     sourceJwLineId: string;
     jwCode: string | null;
     jwLineNo: number | null;
+    recoveryKind?: string | null;
   },
 ): Promise<JcCustomerMaterial> {
   const rmRows = (await tx.execute(sql`
@@ -237,7 +238,14 @@ export async function readJcCustomerMaterial(
 
 /** The panel's figures from its parts (pure — unit-tested without a DB). */
 export function customerMaterialFigures(
-  jc: { orderQty: number; jwCode: string | null; jwLineNo: number | null },
+  jc: {
+    orderQty: number;
+    jwCode: string | null;
+    jwLineNo: number | null;
+    /** Rework / replacement card: material goes to the original card, so
+     *  nothing is required here (same refusal as getIssuableForJobCard). */
+    recoveryKind?: string | null;
+  },
   rm: {
     rmItemCode: string | null;
     rmItemName: string | null;
@@ -246,7 +254,7 @@ export function customerMaterialFigures(
   } | null,
   issues: JcCustomerMaterial['issues'],
 ): JcCustomerMaterial {
-  const requiredQty = Number(jc.orderQty);
+  const requiredQty = jc.recoveryKind ? 0 : Number(jc.orderQty);
   const issuedQty = issues.reduce((s, i) => s + i.qty, 0);
   const returnedToStoreQty = issues.reduce((s, i) => s + i.returnedToStoreQty, 0);
   return {

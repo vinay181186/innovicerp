@@ -44,6 +44,11 @@ describe('JC Customer Material figures (getJcMaterial.customerMaterial)', () => 
     });
   });
 
+  it('rework / replacement card: nothing required, nothing to issue', () => {
+    const f = customerMaterialFigures({ ...JC, recoveryKind: 'rework' }, RM, []);
+    expect([f.requiredQty, f.toIssueQty]).toEqual([0, 0]);
+  });
+
   it('issue 8 → return 4 → issue 4: To Issue 0 → 4 → 0', () => {
     const a = customerMaterialFigures(JC, RM, [issue('1', 8)]);
     expect([a.issuedQty, a.returnedToStoreQty, a.toIssueQty]).toEqual([8, 0, 0]);
@@ -108,6 +113,7 @@ describe('Issue Register union — Sort & Filter maps', () => {
         toDate: '2026-12-31',
       },
       '%x%',
+      true,
     );
     const head = dialect.sqlToQuery(pmiHeaderSelect(where)).sql;
     expect(head).toContain('mi.deleted_at IS NULL');
@@ -119,5 +125,16 @@ describe('Issue Register union — Sort & Filter maps', () => {
     expect(head).toContain("'customer_rm'::text AS kind");
     const line = dialect.sqlToQuery(pmiLineSelect(where)).sql;
     expect(line).toContain('mi.id AS line_id, mi.id AS doc_id');
+    expect(head).not.toContain('AND FALSE');
+  });
+
+  it('customer-RM branch is empty without Customer Material view', () => {
+    const where = pmiWhere(
+      '00000000-0000-0000-0000-000000000001',
+      { limit: 50, offset: 0 },
+      null,
+      false,
+    );
+    expect(dialect.sqlToQuery(pmiHeaderSelect(where)).sql).toContain('AND FALSE');
   });
 });

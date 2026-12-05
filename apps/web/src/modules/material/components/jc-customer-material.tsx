@@ -1,7 +1,7 @@
 // ADR-332 — a Job-Work Job Card's material is the customer's -RM, issued as
 // Customer Material Issues (IN-PMI-#####), never from own stock. The JC
 // Material tab shows it here instead of the store requirement table: one row
-// for the RM (one fact per column, numbers right) and the issues behind it.
+// for the RM (one fact per column, Qty centred — §24) and the issues behind it.
 import type { JcCustomerMaterial } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
 import { fmtDate } from '@/lib/date';
@@ -23,7 +23,6 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'rm_name',
     header: 'Item Name',
-    align: 'left',
     ellipsis: true,
     render: (r) => r.rmItemName || '—',
     title: (r) => r.rmItemName ?? '',
@@ -38,7 +37,7 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'required',
     header: 'Required',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono',
     render: (r) => r.requiredQty,
@@ -46,7 +45,7 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'issued',
     header: 'Issued',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono',
     render: (r) => r.issuedQty,
@@ -54,7 +53,7 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'returned',
     header: 'Returned to Store',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono',
     render: (r) => r.returnedToStoreQty,
@@ -62,7 +61,7 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'to_issue',
     header: 'To Issue',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono fw-700',
     render: (r) => r.toIssueQty,
@@ -70,7 +69,7 @@ const RM_COLUMNS: DataTableColumn<JcCustomerMaterial>[] = [
   {
     id: 'party_stock',
     header: 'Customer Store Balance',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono',
     render: (r) => r.partyStockQty,
@@ -103,7 +102,7 @@ const ISSUE_COLUMNS: DataTableColumn<Issue>[] = [
   {
     id: 'issue_qty',
     header: 'Issue Qty',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono fw-700',
     render: (i) => i.qty,
@@ -111,7 +110,7 @@ const ISSUE_COLUMNS: DataTableColumn<Issue>[] = [
   {
     id: 'returned',
     header: 'Returned to Store',
-    align: 'right',
+    kind: 'num',
     nowrap: true,
     className: 'mono',
     render: (i) => (i.returnedToStoreQty > 0 ? i.returnedToStoreQty : '—'),
@@ -119,7 +118,6 @@ const ISSUE_COLUMNS: DataTableColumn<Issue>[] = [
   {
     id: 'issued_to',
     header: 'Issued To',
-    align: 'left',
     ellipsis: true,
     render: (i) => i.issuedTo || '—',
     title: (i) => i.issuedTo ?? '',
@@ -127,7 +125,6 @@ const ISSUE_COLUMNS: DataTableColumn<Issue>[] = [
   {
     id: 'purpose',
     header: 'Purpose',
-    align: 'left',
     ellipsis: true,
     className: 'text3',
     render: (i) => i.purpose || '—',

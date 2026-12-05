@@ -19,7 +19,7 @@ import type {
 import { sql } from 'drizzle-orm';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { createdByNameSql } from '../../lib/created-by-sql';
-import { requireAnyFormAccess, STORE_VIEW_FORMS } from '../../lib/access';
+import { hasFormAccess, requireAnyFormAccess, STORE_VIEW_FORMS } from '../../lib/access';
 import { day, iso, str } from '../../lib/list-line-values';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
@@ -79,6 +79,8 @@ export async function listStoreIssueLines(
   user: AuthContext,
 ): Promise<ListStoreIssueLinesResponse> {
   await requireAnyFormAccess(user, STORE_VIEW_FORMS);
+  // ADR-332 — customer-RM rows only for Customer Material viewers.
+  const seeCustomerRm = await hasFormAccess(user, 'party_create', 'view');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
     const term = input.search ? `%${likeEscape(input.search)}%` : null;
@@ -117,7 +119,7 @@ export async function listStoreIssueLines(
         AND si.company_id = ${companyId}::uuid
         AND l.deleted_at IS NULL
         ${searchFrag} ${itemFrag} ${jcFrag} ${soFrag} ${fromFrag} ${toFrag}`;
-    const pmWhere = pmiWhere(companyId, input, term);
+    const pmWhere = pmiWhere(companyId, input, term, seeCustomerRm);
     const union = sql`
       SELECT
         'store'::text AS kind,

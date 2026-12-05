@@ -187,6 +187,9 @@ export interface JcHead {
   sourceJwLineId: string | null;
   jwCode: string | null;
   jwLineNo: number | null;
+  /** job_cards.recovery_kind — set on a rework / replacement child card. Its
+   *  customer material is issued to the original card, never to it. */
+  recoveryKind: string | null;
 }
 
 export async function readJcHead(
@@ -197,7 +200,7 @@ export async function readJcHead(
   const rows = (await tx.execute(sql`
     SELECT jc.id, jc.code, jc.order_qty, jc.production_order_id,
            jc.raw_material_item_id, jc.rm_qty_per_piece, jc.closed_at,
-           jc.source_jw_line_id, jw.code AS jw_code, jwl.line_no AS jw_line_no
+           jc.source_jw_line_id, jc.recovery_kind, jw.code AS jw_code, jwl.line_no AS jw_line_no
     FROM public.job_cards jc
     LEFT JOIN public.job_work_order_lines jwl ON jwl.id = jc.source_jw_line_id
     LEFT JOIN public.job_work_orders jw ON jw.id = jwl.job_work_order_id
@@ -217,6 +220,7 @@ export async function readJcHead(
     sourceJwLineId: (r['source_jw_line_id'] as string | null) ?? null,
     jwCode: (r['jw_code'] as string | null) ?? null,
     jwLineNo: r['jw_line_no'] != null ? num(r['jw_line_no']) : null,
+    recoveryKind: (r['recovery_kind'] as string | null) ?? null,
   };
 }
 
