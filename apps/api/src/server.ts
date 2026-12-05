@@ -93,6 +93,7 @@ import { soOverviewRoutes } from './modules/so-overview/routes';
 import { soPlanningRoutes } from './modules/so-planning/routes';
 import { soStatusRoutes } from './modules/so-status/routes';
 import { soJwsoStatusRoutes } from './modules/so-jwso-status/routes';
+import { jwsoLineStatusRoutes } from './modules/jwso-line-status/routes';
 import {
   startSoStatusSnapshotJob,
   stopSoStatusSnapshotJob,
@@ -210,6 +211,8 @@ await app.register(docNumbersRoutes);
 await app.register(soStatusRoutes);
 // ADR-325 — SO / JWSO status by day.
 await app.register(soJwsoStatusRoutes);
+// ADR-333 — JWSO Line / Qty Status by day.
+await app.register(jwsoLineStatusRoutes);
 await app.register(soOverviewRoutes);
 await app.register(soPlanningRoutes);
 await app.register(soTimelineRoutes);
