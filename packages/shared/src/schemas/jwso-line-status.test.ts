@@ -15,9 +15,11 @@ function row(p: Partial<JwsoLineRow>): JwsoLineRow {
   return {
     jwId: `00000000-0000-4000-8000-${hex}`,
     jwCode: `IN-JW-${n}`,
+    jwCreatedAt: '2026-11-21T10:00:00.000Z',
     customerName: 'C',
     jwLineId: `11111111-0000-4000-8000-${hex}`,
     lineNo: 1,
+    clientPoLineNo: '10',
     itemCode: 'X',
     drawingRev: '0',
     partName: 'P',

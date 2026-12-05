@@ -36,9 +36,13 @@ export type JwsoLineSource = (typeof JWSO_LINE_SOURCES)[number];
 export const jwsoLineRowSchema = z.object({
   jwId: z.string().uuid(),
   jwCode: z.string(),
+  /** JWSO header created_at (ISO) — Created On of the ADR-261 lead block. */
+  jwCreatedAt: z.string(),
   customerName: z.string().nullable(),
   jwLineId: z.string().uuid(),
   lineNo: z.number().int().nullable(),
+  /** The customer's PO line no. (POL, ADR-261) — never our lineNo. */
+  clientPoLineNo: z.string().nullable(),
   itemCode: z.string().nullable(),
   drawingRev: z.string().nullable(),
   partName: z.string().nullable(),
@@ -90,6 +94,24 @@ export function lineStage(r: JwsoLineRow): JwsoLineStage {
   if (r.jcCount === 0) return 'planned_no_jc';
   if (r.jcQty > 0 && r.completedQty >= r.jcQty) return 'fully_completed';
   return r.jcStarted ? 'jc_running' : 'jc_not_started';
+}
+
+// ---------- per-line quantities (ONE rule, used by the summariser AND the day page) ----------
+
+export interface JwsoLineQty {
+  notPlannedQty: number;
+  /** Planned lines only: plan − JC qty, never below 0. */
+  jcNotReleasedQty: number;
+  /** Order − completed (completed capped at order). */
+  balanceQty: number;
+}
+
+export function lineQty(r: JwsoLineRow): JwsoLineQty {
+  return {
+    notPlannedQty: Math.max(0, r.orderQty - r.planQty),
+    jcNotReleasedQty: r.planCount > 0 ? Math.max(0, r.planQty - r.jcQty) : 0,
+    balanceQty: r.orderQty - Math.min(r.completedQty, r.orderQty),
+  };
 }
 
 // ---------- the two tables ----------
@@ -197,11 +219,12 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
     const completed = Math.min(r.completedQty, r.orderQty);
     Q.orderQty += r.orderQty;
     Q.planQty += r.planQty;
-    Q.notPlannedQty += Math.max(0, r.orderQty - r.planQty);
+    const lq = lineQty(r);
+    Q.notPlannedQty += lq.notPlannedQty;
     Q.rmReceivedQty += received;
     Q.rmPendingQty += r.orderQty - received;
     Q.completedQty += completed;
-    Q.balanceQty += r.orderQty - completed;
+    Q.balanceQty += lq.balanceQty;
     Q.dispatchQty += r.returnedQty;
     if (r.returnedQty > 0) L.linesDispatched++;
     if (r.rmStatus === 'done') L.pgrnDone++;
@@ -223,7 +246,7 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
       L.rcPending++;
       Q.rcPendingQty += r.planQty;
     }
-    Q.jcNotReleasedQty += Math.max(0, r.planQty - r.jcQty);
+    Q.jcNotReleasedQty += lq.jcNotReleasedQty;
     if (r.jcCount === 0) {
       L.jcNotReleased++;
       continue;
