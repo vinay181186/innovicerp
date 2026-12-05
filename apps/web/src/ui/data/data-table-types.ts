@@ -349,8 +349,9 @@ export interface DataTableProps<T> {
   variant?: 'sheet' | 'list' | undefined;
   /** Optional band of group labels above the column headers (ADR-212, Op Qty
    *  Flow). Each entry spans `span` columns; a short band is padded to cover
-   *  every column. Drawn by the classic table only (not the fit engine, i.e.
-   *  not with `tableKey`). Tables that do not pass it render exactly as before. */
+   *  every column. Drawn by both the classic table and the fit engine
+   *  (`tableKey`, ADR-333); the fit engine follows the user's column order and
+   *  hidden columns. Tables that do not pass it render exactly as before. */
   headGroups?: ReadonlyArray<DataTableHeadGroup> | undefined;
 }
 
