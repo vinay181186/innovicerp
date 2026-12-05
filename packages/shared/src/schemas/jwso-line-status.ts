@@ -38,6 +38,8 @@ export const jwsoLineRowSchema = z.object({
   jwCode: z.string(),
   /** JWSO header created_at (ISO) — Created On of the ADR-261 lead block. */
   jwCreatedAt: z.string(),
+  /** Who created the JWSO (full name, else email) — Created By of the lead block. */
+  jwCreatedByName: z.string().nullable(),
   customerName: z.string().nullable(),
   jwLineId: z.string().uuid(),
   lineNo: z.number().int().nullable(),
