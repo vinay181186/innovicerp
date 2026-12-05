@@ -185,6 +185,7 @@ export * from './schemas/sc-dashboard';
 export * from './schemas/so-cycle-time';
 export * from './schemas/so-jwso-status';
 export * from './schemas/jwso-line-status';
+export * from './schemas/jwso-line-status-heads';
 export * from './schemas/stuck-dashboard';
 export * from './schemas/customer-dispatch';
 export * from './schemas/invoice';

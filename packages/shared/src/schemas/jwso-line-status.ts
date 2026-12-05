@@ -90,9 +90,24 @@ export const JWSO_LINE_STAGE_LABELS: Record<JwsoLineStage, string> = {
   fully_completed: 'Fully Completed',
 };
 
+/** Planned = a live plan OR a live JC on the line (a BOM / hand-raised JC has no plan). */
+export function isPlanned(r: JwsoLineRow): boolean {
+  return r.planCount > 0 || r.jcCount > 0;
+}
+
+/** Plan qty of the line; a JC-only line (no plan) counts its JC qty. */
+export function planQtyOf(r: JwsoLineRow): number {
+  return r.planCount > 0 ? r.planQty : r.jcQty;
+}
+
+/** Customer RM received, capped at order; a line that needs no customer RM ('none') has nothing pending. */
+export function rmReceivedOf(r: JwsoLineRow): number {
+  return r.rmStatus === 'none' ? r.orderQty : Math.min(r.rmReceivedQty, r.orderQty);
+}
+
 /** Fully Completed = has JCs and completed qty ≥ JC qty (all JC qty done). */
 export function lineStage(r: JwsoLineRow): JwsoLineStage {
-  if (r.planCount === 0) return 'not_planned';
+  if (!isPlanned(r)) return 'not_planned';
   if (r.jcCount === 0) return 'planned_no_jc';
   if (r.jcQty > 0 && r.completedQty >= r.jcQty) return 'fully_completed';
   return r.jcStarted ? 'jc_running' : 'jc_not_started';
@@ -110,8 +125,8 @@ export interface JwsoLineQty {
 
 export function lineQty(r: JwsoLineRow): JwsoLineQty {
   return {
-    notPlannedQty: Math.max(0, r.orderQty - r.planQty),
-    jcNotReleasedQty: r.planCount > 0 ? Math.max(0, r.planQty - r.jcQty) : 0,
+    notPlannedQty: Math.max(0, r.orderQty - planQtyOf(r)),
+    jcNotReleasedQty: isPlanned(r) ? Math.max(0, planQtyOf(r) - r.jcQty) : 0,
     balanceQty: r.orderQty - Math.min(r.completedQty, r.orderQty),
   };
 }
@@ -164,9 +179,9 @@ const q3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
  * THE summariser (§26.3). Line rules:
- * - Planned = planCount > 0. Not Planned Qty = max(0, order − plan) per line.
- * - Party GRN: rmStatus done / part_done / not_done (none counts as Not Done; a
- *   JWSO line always needs customer RM). RM Pending Qty = order − received.
+ * - Planned = isPlanned (plan or JC). Not Planned Qty = max(0, order − planQtyOf) per line.
+ * - Party GRN: rmStatus done / part_done / not_done; 'none' (no customer RM needed)
+ *   counts as Done with nothing pending. RM Pending Qty = order − rmReceivedOf.
  * - RC: on planned lines only. Ready = ready + not_approved (a live card exists);
  *   Not Approved ⊂ Ready; Pending = planned − Ready. Qty side uses plan qty.
  * - JC Released = jcCount > 0; Not Released = Planned − Released.
@@ -216,11 +231,12 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
     dispatchQty: 0,
   };
   for (const r of rows) {
-    const planned = r.planCount > 0;
-    const received = Math.min(r.rmReceivedQty, r.orderQty);
+    const planned = isPlanned(r);
+    const received = rmReceivedOf(r);
+    const pq = planQtyOf(r);
     const completed = Math.min(r.completedQty, r.orderQty);
     Q.orderQty += r.orderQty;
-    Q.planQty += r.planQty;
+    Q.planQty += pq;
     const lq = lineQty(r);
     Q.notPlannedQty += lq.notPlannedQty;
     Q.rmReceivedQty += received;
@@ -229,7 +245,7 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
     Q.balanceQty += lq.balanceQty;
     Q.dispatchQty += r.returnedQty;
     if (r.returnedQty > 0) L.linesDispatched++;
-    if (r.rmStatus === 'done') L.pgrnDone++;
+    if (r.rmStatus === 'done' || r.rmStatus === 'none') L.pgrnDone++;
     else if (r.rmStatus === 'part_done') L.pgrnPartDone++;
     else L.pgrnNotDone++;
     if (!planned) {
@@ -239,14 +255,14 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
     L.planned++;
     if (r.rcState === 'ready' || r.rcState === 'not_approved') {
       L.rcReady++;
-      Q.rcReadyQty += r.planQty;
+      Q.rcReadyQty += pq;
       if (r.rcState === 'not_approved') {
         L.rcNotApproved++;
-        Q.rcNotApprovedQty += r.planQty;
+        Q.rcNotApprovedQty += pq;
       }
     } else {
       L.rcPending++;
-      Q.rcPendingQty += r.planQty;
+      Q.rcPendingQty += pq;
     }
     Q.jcNotReleasedQty += lq.jcNotReleasedQty;
     if (r.jcCount === 0) {
@@ -264,103 +280,6 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
   for (const k of Object.keys(Q) as (keyof JwsoQtyWise)[]) if (k !== 'jwso') Q[k] = q3(Q[k]);
   Q.pctCompleted = Q.orderQty > 0 ? Math.round((Q.completedQty * 1000) / Q.orderQty) / 10 : 0;
   return { lineWise: L, qtyWise: Q };
-}
-
-// ---------- heads: ONE list drives screen columns, % Summary and Excel headings ----------
-
-export const JWSO_LINE_BLOCKS = [
-  'Order',
-  'Plan',
-  'Customer RM',
-  'Route Card',
-  'Production',
-  'Dispatch',
-] as const;
-export type JwsoLineBlock = (typeof JWSO_LINE_BLOCKS)[number];
-
-export interface JwsoLineHead<K extends string> {
-  key: K;
-  label: string;
-  block: JwsoLineBlock;
-  /** Orange heading: a figure that is still short (owner 05-12). */
-  short: boolean;
-}
-
-export const JWSO_LINE_WISE_HEADS: readonly JwsoLineHead<keyof JwsoLineWise>[] = [
-  { key: 'jwso', label: 'JWSO', block: 'Order', short: false },
-  { key: 'lines', label: 'Total Lines', block: 'Order', short: false },
-  { key: 'planned', label: 'Planned', block: 'Plan', short: false },
-  { key: 'notPlanned', label: 'Not Planned', block: 'Plan', short: true },
-  { key: 'pgrnDone', label: 'Party GRN Done', block: 'Customer RM', short: false },
-  { key: 'pgrnPartDone', label: 'Party GRN Part Done', block: 'Customer RM', short: true },
-  { key: 'pgrnNotDone', label: 'Party GRN Not Done', block: 'Customer RM', short: true },
-  { key: 'rcReady', label: 'RC Ready', block: 'Route Card', short: false },
-  { key: 'rcPending', label: 'RC Pending', block: 'Route Card', short: true },
-  { key: 'rcNotApproved', label: 'RC Not Approved', block: 'Route Card', short: true },
-  { key: 'jcReleased', label: 'JC Released', block: 'Production', short: false },
-  { key: 'jcNotReleased', label: 'JC Not Released', block: 'Production', short: true },
-  { key: 'jcNotStarted', label: 'JC Not Started', block: 'Production', short: true },
-  { key: 'jcRunning', label: 'JC Running', block: 'Production', short: false },
-  { key: 'fullyCompleted', label: 'Fully Completed', block: 'Production', short: false },
-  { key: 'linesDispatched', label: 'Lines Dispatched', block: 'Dispatch', short: false },
-];
-
-export const JWSO_QTY_WISE_HEADS: readonly JwsoLineHead<keyof JwsoQtyWise>[] = [
-  { key: 'jwso', label: 'JWSO', block: 'Order', short: false },
-  { key: 'orderQty', label: 'Order Qty', block: 'Order', short: false },
-  { key: 'planQty', label: 'Plan Qty', block: 'Plan', short: false },
-  { key: 'notPlannedQty', label: 'Not Planned Qty', block: 'Plan', short: true },
-  { key: 'rmReceivedQty', label: 'RM Received Qty', block: 'Customer RM', short: false },
-  { key: 'rmPendingQty', label: 'RM Pending Qty', block: 'Customer RM', short: true },
-  { key: 'rcReadyQty', label: 'RC Ready Qty', block: 'Route Card', short: false },
-  { key: 'rcPendingQty', label: 'RC Pending Qty', block: 'Route Card', short: true },
-  { key: 'rcNotApprovedQty', label: 'RC Not Approved Qty', block: 'Route Card', short: true },
-  { key: 'jcQty', label: 'JC Qty', block: 'Production', short: false },
-  { key: 'jcNotReleasedQty', label: 'JC Not Released Qty', block: 'Production', short: true },
-  { key: 'inProcessQty', label: 'In Process Qty', block: 'Production', short: false },
-  { key: 'completedQty', label: 'Completed Qty', block: 'Production', short: false },
-  { key: 'pctCompleted', label: '% Completed', block: 'Production', short: false },
-  { key: 'balanceQty', label: 'Balance Qty', block: 'Production', short: true },
-  { key: 'dispatchQty', label: 'Dispatch Qty', block: 'Dispatch', short: false },
-];
-
-// ---------- % Summary (latest day only; ONE reference per basis) ----------
-
-export interface JwsoPctRow {
-  label: string;
-  figure: number;
-  /** 0–100, one decimal; figure ÷ Total Lines (Lines) or ÷ Order Qty (Qty). */
-  pct: number;
-  short: boolean;
-  /** The first row of each basis is the total itself (100%). */
-  isTotal: boolean;
-}
-
-const pct1 = (v: number, t: number) => (t > 0 ? Math.round((v * 1000) / t) / 10 : 0);
-
-export function pctSummary(s: { lineWise: JwsoLineWise; qtyWise: JwsoQtyWise }): {
-  lines: JwsoPctRow[];
-  qty: JwsoPctRow[];
-} {
-  const tl = s.lineWise.lines;
-  const tq = s.qtyWise.orderQty;
-  const lines = JWSO_LINE_WISE_HEADS.filter((h) => h.key !== 'jwso').map((h) => ({
-    label: h.label,
-    figure: s.lineWise[h.key],
-    pct: pct1(s.lineWise[h.key], tl),
-    short: h.short,
-    isTotal: h.key === 'lines',
-  }));
-  const qty = JWSO_QTY_WISE_HEADS.filter((h) => h.key !== 'jwso' && h.key !== 'pctCompleted').map(
-    (h) => ({
-      label: h.label,
-      figure: s.qtyWise[h.key],
-      pct: pct1(s.qtyWise[h.key], tq),
-      short: h.short,
-      isTotal: h.key === 'orderQty',
-    }),
-  );
-  return { lines, qty };
 }
 
 // ---------- API contract ----------

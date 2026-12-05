@@ -4,9 +4,9 @@ import {
   type JwsoLineRow,
   jwsoLineStatusDaysQuerySchema,
   lineStage,
-  pctSummary,
   summariseJwsoLines,
 } from './jwso-line-status';
+import { pctSummary } from './jwso-line-status-heads';
 
 let n = 0;
 function row(p: Partial<JwsoLineRow>): JwsoLineRow {
@@ -110,6 +110,25 @@ describe('summariseJwsoLines', () => {
   it('decimal qty has no float noise', () => {
     const s = summariseJwsoLines([row({ orderQty: 0.1 }), row({ orderQty: 0.2 })]);
     expect(s.qtyWise.orderQty).toBe(0.3);
+  });
+});
+
+describe('review fixes (ADR-333)', () => {
+  it('a JC-only line (BOM / hand-raised, no plan) counts as planned with its JC qty', () => {
+    const r = row({ jcCount: 1, jcQty: 6, rcState: 'ready' });
+    expect(lineStage(r)).toBe('jc_not_started');
+    const { lineWise: L, qtyWise: Q } = summariseJwsoLines([r]);
+    expect([L.planned, L.notPlanned, L.jcReleased]).toEqual([1, 0, 1]);
+    expect(Q.planQty).toBe(6);
+    expect(Q.jcQty).toBe(6);
+    expect(Q.inProcessQty + Q.completedQty).toBe(Q.jcQty);
+  });
+  it("no customer RM needed ('none') = Party GRN Done, nothing pending", () => {
+    const { lineWise: L, qtyWise: Q } = summariseJwsoLines([row({ rmStatus: 'none' })]);
+    expect(L.pgrnDone).toBe(1);
+    expect(L.pgrnNotDone).toBe(0);
+    expect(Q.rmPendingQty).toBe(0);
+    expect(Q.rmReceivedQty).toBe(Q.orderQty);
   });
 });
 

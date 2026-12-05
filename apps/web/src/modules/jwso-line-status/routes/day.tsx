@@ -14,7 +14,6 @@ import { createRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { addDaysLocal, fmtDate, todayIst } from '@/lib/date';
-import { postExportLog } from '@/lib/excel-export';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { useMyCompany } from '@/modules/settings/api';
 import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
@@ -146,11 +145,7 @@ function JwsoLineDayPage(): React.JSX.Element {
     setExporting(true);
     try {
       await downloadJwsoLineExcel(date, date);
-      void postExportLog({
-        listTitle: REPORT_TITLE,
-        rowCount: d?.rows.length ?? 0,
-        filterSummary: fmtDate(date),
-      });
+      // The server logs the export (ADR-310) — no second log line here.
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
     } finally {
@@ -169,7 +164,10 @@ function JwsoLineDayPage(): React.JSX.Element {
         message={q.error instanceof Error ? q.error.message : 'Could not load this day. Try again.'}
       />
     );
-  else if (!d.hasCopy) body = <EmptyState>No copy saved for this day.</EmptyState>;
+  else if (!d.hasCopy || d.rows.length === 0)
+    body = (
+      <EmptyState>{date === d.today ? 'No JWSO lines.' : 'No copy saved for this day.'}</EmptyState>
+    );
   else
     body = (
       <Panel bodyPadding="none" className="sjs-panel">

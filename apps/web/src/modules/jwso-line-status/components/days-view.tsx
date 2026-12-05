@@ -13,7 +13,6 @@ import {
 } from '@innovic/shared';
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { postExportLog } from '@/lib/excel-export';
 import { fmtDate, todayIst } from '@/lib/date';
 import { useMyCompany } from '@/modules/settings/api';
 import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
@@ -91,11 +90,7 @@ export function JwsoLineDaysView({
     setExporting(true);
     try {
       await downloadJwsoLineExcel(range.from, range.to);
-      void postExportLog({
-        listTitle: REPORT_TITLE,
-        rowCount: days.length,
-        filterSummary: rangeText(range),
-      });
+      // The server logs the export (ADR-310) — no second log line here.
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
     } finally {
