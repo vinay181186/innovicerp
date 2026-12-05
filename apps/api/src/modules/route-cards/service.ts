@@ -58,6 +58,8 @@ import {
   canEditRouteCard,
   canSubmitRouteCardStatus,
   isRouteCardLocked,
+  ITEM_TYPE_RULES,
+  type ItemType,
   itemRevLabel,
   normalizeRevision,
   normalizeRevStatus,
@@ -271,15 +273,29 @@ async function assertItemExists(
   tx: DbTransaction,
   id: string,
   companyId: string,
-): Promise<{ code: string; name: string }> {
+): Promise<{ code: string; name: string; partyOwned: boolean }> {
   const rows = await tx
-    .select({ id: items.id, code: items.code, name: items.name })
+    .select({ id: items.id, code: items.code, name: items.name, itemType: items.itemType })
     .from(items)
     .where(and(eq(items.companyId, companyId), eq(items.id, id), isNull(items.deletedAt)))
     .limit(1);
   const r = rows[0];
   if (!r) throw new ValidationError('Item not found. Pick the Item Code from Item Master.');
-  return { code: r.code, name: r.name };
+  const partyOwned = ITEM_TYPE_RULES[r.itemType as ItemType]?.partyOwned === true;
+  return { code: r.code, name: r.name, partyOwned };
+}
+
+/** Owner 2026-12-05: a Route Card is for the part we machine, never the
+ *  customer's own raw material (`<code>-RM`, a party-owned item type, ADR-195).
+ *  The form's Item Code picker hides those items (excludePartyOwned); this is
+ *  the server's half. Checked on create and when an edit moves the card to a
+ *  new item — an old card already on an -RM item still saves unchanged. */
+function assertNotCustomerRm(item: { code: string; partyOwned: boolean }): void {
+  if (item.partyOwned) {
+    throw new ValidationError(
+      `${item.code} is the customer's raw material (-RM). A Route Card is made for the part you machine — pick that item.`,
+    );
+  }
 }
 
 async function assertMachineIdsExist(
@@ -1067,6 +1083,7 @@ export async function createRouteCard(
 
       // Validate item + capture display label for activity log.
       const item = await assertItemExists(tx, input.itemId, companyId);
+      assertNotCustomerRm(item);
 
       // Routing rule: a QC op may not sit directly after an OSP op. Route cards
       // have no rework/grandfather exemption — a routing saved as the item's
@@ -1258,6 +1275,7 @@ export async function validateRouteCardEdit(
 }> {
   // Validate item exists (may have changed if user re-pointed).
   const item = await assertItemExists(tx, input.itemId, companyId);
+  if (input.itemId !== header.itemId) assertNotCustomerRm(item);
 
   await assertDrawingRevEdit(tx, companyId, id, header, input, item.code);
 

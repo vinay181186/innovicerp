@@ -346,6 +346,9 @@ export function RouteCardForm(props: RouteCardFormProps): React.JSX.Element {
   const [itemSearch, setItemSearch] = useState('');
   const { data: itemsList, isFetching: itemsFetching } = useItemsList({
     ...(itemSearch.trim() ? { search: itemSearch.trim() } : {}),
+    // excludePartyOwned (ADR-195, owner 2026-12-05): a Route Card is for the
+    // part we machine — the customer's own `<code>-RM` material is never listed.
+    excludePartyOwned: true,
     limit: 50,
     offset: 0,
   });
