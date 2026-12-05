@@ -26,7 +26,7 @@ import { useToast } from '@/ui/feedback';
 import { ActionMenu, PageState } from '@/ui/layout';
 import { downloadJwsoLineExcel, useJwsoLineDays } from '../api';
 import { type LineRange, TABLE_OPTIONS, headBand, headBlocks, rangeProblem } from '../lib/days';
-import { REPORT_TITLE, printDays, rangeText } from '../lib/export';
+import { REPORT_TITLE, printDays } from '../lib/export';
 import '../jwso-line-status.css';
 import { dayFigureColumns, pctColumns } from './columns';
 

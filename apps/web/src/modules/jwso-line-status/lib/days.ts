@@ -98,8 +98,8 @@ export const RM_STATUS_LABEL: Record<JwsoRmStatus, string> = {
   done: 'Done',
   part_done: 'Part Done',
   not_done: 'Not Done',
-  // The summariser counts a line with no customer RM as Party GRN Not Done.
-  none: 'Not Done',
+  // No customer RM needed: the summariser counts it as Party GRN Done, nothing pending.
+  none: 'Not required',
 };
 
 export const RC_STATE_LABEL: Record<JwsoRcState, string> = {

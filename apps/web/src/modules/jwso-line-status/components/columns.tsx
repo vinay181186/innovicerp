@@ -10,6 +10,8 @@ import {
   type JwsoLineStatusDay,
   lineQty,
   lineStage,
+  planQtyOf,
+  rmReceivedOf,
 } from '@innovic/shared';
 import { fmtDate } from '@/lib/date';
 import { fmtQty } from '@/lib/qty-format';
@@ -23,6 +25,29 @@ import {
 import { RC_STATE_LABEL, RM_STATUS_LABEL, blockClass } from '../lib/days';
 
 const SHORT = 'jls-short';
+
+/** Way 4 (owner 2026-12-03): a long heading on two lines, split where the
+ *  longer line is shortest, so narrow qty columns fit. One word stays as is. */
+export function twoLineHead(label: string): React.ReactNode {
+  const words = label.split(' ');
+  if (words.length < 2) return label;
+  let best = 1;
+  let bestLen = Infinity;
+  for (let i = 1; i < words.length; i += 1) {
+    const len = Math.max(words.slice(0, i).join(' ').length, words.slice(i).join(' ').length);
+    if (len < bestLen) {
+      bestLen = len;
+      best = i;
+    }
+  }
+  return (
+    <>
+      {words.slice(0, best).join(' ')}
+      <br />
+      {words.slice(best).join(' ')}
+    </>
+  );
+}
 
 /** Day tables: Sr No | Date (opens the day) | the heads, in shared order. */
 export function dayFigureColumns<K extends string>(
@@ -47,7 +72,8 @@ export function dayFigureColumns<K extends string>(
         .join(' ');
       return {
         id: h.key,
-        header: h.label,
+        header: twoLineHead(h.label),
+        label: h.label,
         kind: 'num' as const,
         nowrap: true,
         headClassName: cls || undefined,
@@ -122,7 +148,8 @@ function qtyCol(
   const cls = [opts.grp ? `jls-grp ${opts.grp}` : ''].filter(Boolean).join(' ');
   return {
     id,
-    header,
+    header: twoLineHead(header),
+    label: header,
     kind: 'num',
     nowrap: true,
     headClassName: [opts.short ? SHORT : '', cls].filter(Boolean).join(' ') || undefined,
@@ -149,7 +176,8 @@ function textCol(
 ): DataTableColumn<JwsoLineRow> {
   return {
     id,
-    header,
+    header: twoLineHead(header),
+    label: header,
     kind: 'text',
     ellipsis: true,
     render: (r) => get(r) ?? '—',
@@ -180,19 +208,20 @@ export function lineColumns(): DataTableColumn<JwsoLineRow>[] {
       className: `jls-grp ${blockClass('Plan')}`,
       headClassName: `jls-grp ${blockClass('Plan')}`,
     }),
-    qtyCol('plan_qty', 'Plan Qty', (r) => r.planQty),
+    qtyCol('plan_qty', 'Plan Qty', planQtyOf),
     qtyCol('not_planned_qty', 'Not Planned Qty', (r) => lineQty(r).notPlannedQty, { short: true }),
-    qtyCol('rm_received_qty', 'RM Received Qty', (r) => r.rmReceivedQty, {
+    qtyCol('rm_received_qty', 'RM Received Qty', rmReceivedOf, {
       grp: blockClass('Customer RM'),
     }),
     {
       id: 'rm_status',
-      header: 'Party GRN Status',
+      header: twoLineHead('Party GRN Status'),
+      label: 'Party GRN Status',
       kind: 'badge',
       nowrap: true,
       render: (r) =>
-        r.rmStatus === 'done' ? (
-          RM_STATUS_LABEL.done
+        r.rmStatus === 'done' || r.rmStatus === 'none' ? (
+          RM_STATUS_LABEL[r.rmStatus]
         ) : (
           <span className="jls-red">{RM_STATUS_LABEL[r.rmStatus]}</span>
         ),
@@ -200,7 +229,8 @@ export function lineColumns(): DataTableColumn<JwsoLineRow>[] {
     },
     {
       id: 'rc_state',
-      header: 'RC State',
+      header: twoLineHead('RC State'),
+      label: 'RC State',
       kind: 'badge',
       nowrap: true,
       className: `jls-grp ${blockClass('Route Card')}`,

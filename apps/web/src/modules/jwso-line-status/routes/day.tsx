@@ -29,7 +29,7 @@ import { ActionMenu, PageState } from '@/ui/layout';
 import { downloadJwsoLineExcel, useJwsoLineDay } from '../api';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { TABLE_CHOICES, headBand } from '../lib/days';
-import { REPORT_TITLE, dayTitle, printDay } from '../lib/export';
+import { dayTitle, printDay } from '../lib/export';
 import '../jwso-line-status.css';
 
 type StageChoice = 'all' | JwsoLineStage;
@@ -57,6 +57,9 @@ export const jwsoLineDayRoute = createRoute({
   validateSearch: daySearchSchema,
   component: JwsoLineDayPage,
 });
+
+/** Off by default, in Columns ▾: PRO No. and Created By (coordinator 05-12). */
+const DAY_OVERFLOW = ['pro_nos', 'created_by'];
 
 const LINE_BAND = headBand(0, LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS);
 
@@ -185,6 +188,9 @@ function JwsoLineDayPage(): React.JSX.Element {
           rows={rows}
           rowKey={(r) => r.jwLineId}
           headGroups={LINE_BAND}
+          // 23 columns cannot all fit at 1440 under the one-line-row rule; the
+          // two lowest-value ones start off (Columns ▾ shows them again).
+          defaultHidden={DAY_OVERFLOW}
           showTotals
           totalsLabel="Total"
           emptyText={d.rows.length === 0 ? 'No JWSO lines on this day.' : 'No lines match.'}
