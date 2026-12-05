@@ -62,6 +62,14 @@ export const partyMaterialIssueSchema = z.object({
    *  register (partial reversal). Still on the JC = qty − returnedToStoreQty − used. */
   returnedToStoreQty: z.number().int().nonnegative().default(0),
   remarks: z.string().nullable(),
+  /** ADR-332 (D2-2) — what the material is for, and who took it from the store.
+   *  Filled when the issue is made on the Store Issue screen (Customer RM mode);
+   *  null on issues from Party GRN › Issue and on rows before 0273. */
+  purpose: z.string().nullable().default(null),
+  issuedToUserId: z.string().uuid().nullable().default(null),
+  issuedToText: z.string().nullable().default(null),
+  /** Display name: the Production person's name, else the typed text. */
+  issuedToName: z.string().nullable().default(null),
   createdAt: z.string(),
   createdBy: z.string().uuid(),
   updatedAt: z.string(),
@@ -98,6 +106,11 @@ export const createPartyMaterialIssueInputSchema = z.object({
   partyMaterialId: z.string().uuid().optional(),
   qty: z.number().int().positive(),
   remarks: z.string().trim().max(500).optional(),
+  /** ADR-332 (D2-2) — optional here (Party GRN › Issue does not ask); the Store
+   *  Issue screen's Customer RM mode always sends Purpose + Issued To. */
+  purpose: z.string().trim().min(3, 'Enter the Purpose (at least 3 characters)').max(255).optional(),
+  issuedToUserId: z.string().uuid().optional(),
+  issuedToText: z.string().trim().max(255).optional(),
 });
 export type CreatePartyMaterialIssueInput = z.infer<typeof createPartyMaterialIssueInputSchema>;
 
@@ -164,3 +177,32 @@ export const listPartyMaterialIssuesQuerySchema = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
 });
 export type ListPartyMaterialIssuesQuery = z.infer<typeof listPartyMaterialIssuesQuerySchema>;
+
+/** ADR-203 / ADR-332 — GET /party-material-issues/issuable?jobCardId=…
+ *  What may still be issued to one Job Card: the JWSO line's accepted-but-not-
+ *  yet-issued balance, capped by what the JC still needs (order qty − net
+ *  issued). The RM fields let the Store Issue screen's Customer RM mode show
+ *  the one line it can issue without a second request. All RM fields are null
+ *  when blockedReason is set before the line's RM is known. */
+export interface PartyMaterialIssuable {
+  jwLineId: string | null;
+  jobWorkOrderId: string | null;
+  jwCode: string | null;
+  jwLineNo: number | null;
+  partyMaterialId: string | null;
+  /** The customer RM as users see it: `<order item>-RM` (never PM-####). */
+  rmItemCode: string | null;
+  rmItemName: string | null;
+  uom: string | null;
+  /** Customer-store balance of that RM (party_materials.stock_qty). */
+  partyStockQty: number;
+  /** JC Order Qty = pieces of RM needed (1 RM piece per part, ADR-203). */
+  orderQty: number;
+  /** SUM(qty − returned_to_store_qty) of the JC's live issues. */
+  netIssuedQty: number;
+  lineBalance: number;
+  jcRemaining: number;
+  issuable: number;
+  /** Set when the save would refuse outright (rework JC, closed line, no RM). */
+  blockedReason: string | null;
+}

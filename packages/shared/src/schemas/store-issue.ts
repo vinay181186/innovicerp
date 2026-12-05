@@ -120,7 +120,16 @@ export interface StoreIssueLine {
   storeTransactionId: string | null;
 }
 
+/** ADR-332 (D3-1) — the Item Issue Register also lists customer-RM issues
+ *  (party_material_issues, IN-PMI-#####) as read-only rows. 'store' = an
+ *  ISS-##### slip (own stock); 'customer_rm' = a customer-material issue —
+ *  its id is the party_material_issues id; Return / Cancel live on Party GRN › Issue. */
+export const ISSUE_ROW_KINDS = ['store', 'customer_rm'] as const;
+export type IssueRowKind = (typeof ISSUE_ROW_KINDS)[number];
+
 export interface StoreIssueListItem {
+  /** ADR-332 — absent on older responses = 'store'. */
+  kind?: IssueRowKind;
   id: string;
   code: string;
   issueDate: string;
@@ -217,7 +226,39 @@ export interface JcMaterialLine {
   availableQty: number;
 }
 
+/** ADR-332 — a Job-Work Job Card's material is the customer's -RM, issued
+ *  as Customer Material Issues (party_material_issues), never from own stock. */
+export interface JcCustomerMaterial {
+  jwCode: string;
+  jwLineNo: number;
+  rmItemCode: string | null;
+  rmItemName: string | null;
+  uom: string | null;
+  /** = JC Order Qty (1 RM piece per part). */
+  requiredQty: number;
+  /** SUM(qty) of the JC's live (not cancelled) customer-material issues. */
+  issuedQty: number;
+  /** SUM(returned_to_store_qty) of those issues. */
+  returnedToStoreQty: number;
+  /** max(0, required − (issued − returned)). */
+  toIssueQty: number;
+  /** Customer-store balance of the RM. */
+  partyStockQty: number;
+  issues: Array<{
+    id: string;
+    code: string;
+    issueDate: string;
+    qty: number;
+    returnedToStoreQty: number;
+    issuedTo: string | null;
+    purpose: string | null;
+  }>;
+}
+
 export interface JcMaterial {
+  /** ADR-332 — set on a Job-Work Job Card (then `lines` is empty and own-stock
+   *  issue is refused); null / absent on every other card. */
+  customerMaterial?: JcCustomerMaterial | null;
   jobCardId: string;
   jcCode: string;
   /** ADR-292 — the Job Card's Drawing Rev (pre-selects the issue line's Rev). */
@@ -318,6 +359,8 @@ export interface AssemblyVariancePart {
 // Card's source SO line; POL only when the Job Card's SO / JWSO line is known.
 
 export interface StoreIssueLineRow {
+  /** ADR-332 — absent = 'store'. For 'customer_rm' lineId = docId = the PMI id. */
+  kind?: IssueRowKind;
   lineId: string;
   docId: string;
   docCode: string;
