@@ -28,6 +28,7 @@ import {
   SNAPSHOT_INSERT_CHUNK,
   SO_STATUS_SNAPSHOT_LOCK_KEY,
 } from './constants';
+import { writeJwsoLineSnapshotSafely } from '../jwso-line-status/snapshot';
 import { loadOrderStatusRows } from './figures';
 
 export type SnapshotResult = { status: 'written'; rows: number } | { status: 'skipped' };
@@ -88,6 +89,9 @@ export async function takeSoStatusSnapshot(db: Db, companyId: string): Promise<S
           ne(soStatusSnapshots.takenAt, takenAt),
         ),
       );
+
+    // ADR-333 — JWSO line copy, same run, same lock (its own savepoint).
+    await writeJwsoLineSnapshotSafely(tx, companyId, snapDate, takenAt);
 
     return { status: 'written', rows: rows.length } as const;
   });

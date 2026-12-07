@@ -34,6 +34,7 @@ const ROW_IS_ORDER = new Set([
   'so-cycle-time/lib/columns.tsx',
   'pending-so-value/components/psv-columns.tsx',
   'so-planning/components/line-list-columns.tsx',
+  'jwso-line-status/components/columns.tsx', // ADR-333: one row per JWSO line, no own number
   'so-planning/components/planning-line-columns.tsx',
   'plans/components/needs-planning-table.tsx',
   'stuck-dashboard/routes/page.tsx',

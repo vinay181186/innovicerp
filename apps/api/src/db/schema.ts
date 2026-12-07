@@ -36,7 +36,7 @@ import {
   UOMS,
   USER_ROLES,
 } from '@innovic/shared';
-import type { ActivityChange } from '@innovic/shared';
+import type { ActivityChange, JwsoRcState, JwsoRmStatus } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -9838,6 +9838,84 @@ export const soStatusSnapshots = pgTable(
       using: sql`company_id = current_company_id()`,
     }),
     pgPolicy('so_status_snapshots_admin_write', {
+      for: 'all',
+      to: 'authenticated',
+      using: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
+      withCheck: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
+    }),
+  ],
+).enableRLS();
+
+// jwso_line_status_snapshots (0274, ADR-333): the saved copy of every live JWSO
+// line's figures (shared jwsoLineRowSchema), one row per JWSO line per IST day.
+// ONE writer: the ADR-325 timer (so-jwso-status/snapshot-job.ts →
+// jwso-line-status/snapshot.ts), today's snap_date only, same lock. source =
+// 'saved' (timer) or 'rebuilt' (backfill 0275). jw_id / jw_line_id have no FK
+// on purpose (a copy of the day). created_by / updated_by nullable (system timer).
+export const jwsoLineStatusSnapshots = pgTable(
+  'jwso_line_status_snapshots',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    snapDate: date('snap_date').notNull(),
+    jwId: uuid('jw_id').notNull(),
+    jwCode: text('jw_code').notNull(),
+    jwCreatedAt: timestamp('jw_created_at', { withTimezone: true, mode: 'string' }).notNull(),
+    jwCreatedByName: text('jw_created_by_name'),
+    customerName: text('customer_name'),
+    jwLineId: uuid('jw_line_id').notNull(),
+    lineNo: integer('line_no'),
+    clientPoLineNo: text('client_po_line_no'),
+    itemCode: text('item_code'),
+    drawingRev: text('drawing_rev'),
+    partName: text('part_name'),
+    orderQty: stockQty('order_qty').notNull().default(0),
+    planNos: text('plan_nos'),
+    planCount: integer('plan_count').notNull().default(0),
+    planQty: stockQty('plan_qty').notNull().default(0),
+    rmReceivedQty: stockQty('rm_received_qty').notNull().default(0),
+    rmStatus: text('rm_status').$type<JwsoRmStatus>().notNull(),
+    rcState: text('rc_state').$type<JwsoRcState>().notNull(),
+    proNos: text('pro_nos'),
+    jcNos: text('jc_nos'),
+    jcCount: integer('jc_count').notNull().default(0),
+    jcQty: stockQty('jc_qty').notNull().default(0),
+    jcStarted: boolean('jc_started').notNull().default(false),
+    completedQty: stockQty('completed_qty').notNull().default(0),
+    returnedQty: stockQty('returned_qty').notNull().default(0),
+    source: text('source').$type<'saved' | 'rebuilt'>().notNull().default('saved'),
+    takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by').references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    uniqueIndex('jwso_line_status_snapshots_day_line_uq')
+      .on(t.companyId, t.snapDate, t.jwLineId)
+      .where(sql`${t.deletedAt} is null`),
+    index('jwso_line_status_snapshots_company_day_idx')
+      .on(t.companyId, t.snapDate)
+      .where(sql`${t.deletedAt} is null`),
+    check(
+      'jwso_line_status_snapshots_rm_status_chk',
+      sql`${t.rmStatus} IN ('done', 'part_done', 'not_done', 'none')`,
+    ),
+    check(
+      'jwso_line_status_snapshots_rc_state_chk',
+      sql`${t.rcState} IN ('ready', 'not_approved', 'pending', 'none')`,
+    ),
+    check('jwso_line_status_snapshots_source_chk', sql`${t.source} IN ('saved', 'rebuilt')`),
+    pgPolicy('jwso_line_status_snapshots_company_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id()`,
+    }),
+    pgPolicy('jwso_line_status_snapshots_admin_write', {
       for: 'all',
       to: 'authenticated',
       using: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,

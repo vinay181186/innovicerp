@@ -70,6 +70,7 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
     wrapClassName,
     defaultPinned,
     defaultHidden,
+    headGroups,
   } = props;
 
   // `showTotals` is the aligned totals row; `footer` is the legacy raw-tfoot
@@ -105,6 +106,17 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
     const own = columns.flatMap((c, i) => (c.hiddenByDefault ? [ids[i] ?? `col-${i}`] : []));
     return own.length === 0 ? defaultHidden : [...(defaultHidden ?? []), ...own];
   }, [columns, ids, defaultHidden]);
+  // `headGroups` (opt-in): each column id → its group, so the band follows the
+  // user's order / hidden columns (a run of one group = one cell).
+  const groupOf = useMemo(() => {
+    if (!headGroups || headGroups.length === 0) return null;
+    const m = new Map<string, number>();
+    let at = 0;
+    headGroups.forEach((g, gi) => {
+      for (let n = 0; n < g.span; n++) m.set(ids[at++] ?? '', gi);
+    });
+    return m;
+  }, [headGroups, ids]);
   const layout = useTableLayout(tableKey, ids, {
     pins: defaultPinned,
     hidden: hiddenIds,
@@ -280,6 +292,27 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
             </colgroup>
           ) : null}
           <thead>
+            {groupOf && headGroups ? (
+              <tr className="dt-head-groups">
+                {selectable ? <th className="dt-sel-col" aria-hidden="true" /> : null}
+                {groupRuns(visible, groupOf).map(({ gi, span, key }) => {
+                  const g = gi < 0 ? undefined : headGroups[gi];
+                  return (
+                    <th
+                      key={key}
+                      colSpan={span}
+                      scope="colgroup"
+                      className={g?.className}
+                      style={g?.color ? { color: g.color } : undefined}
+                    >
+                      {g?.label ?? null}
+                    </th>
+                  );
+                })}
+                {rowActions ? <th aria-hidden="true" /> : null}
+                {spare ? <th className="dt-spare" aria-hidden="true" /> : null}
+              </tr>
+            ) : null}
             <tr>
               {selectable ? (
                 <th scope="col" className="dt-sel-col">
@@ -372,6 +405,21 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
       />
     </div>
   );
+}
+
+/** Visible columns → runs of one head group (-1 = no group) for the band row. */
+function groupRuns(
+  visible: readonly string[],
+  groupOf: ReadonlyMap<string, number>,
+): { gi: number; span: number; key: string }[] {
+  const out: { gi: number; span: number; key: string }[] = [];
+  for (const k of visible) {
+    const gi = groupOf.get(k) ?? -1;
+    const last = out[out.length - 1];
+    if (last && last.gi === gi) last.span += 1;
+    else out.push({ gi, span: 1, key: k });
+  }
+  return out;
 }
 
 /** The caller's raw footer rows, each given the empty trailing cell so a

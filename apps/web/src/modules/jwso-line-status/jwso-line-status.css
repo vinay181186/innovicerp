@@ -1,0 +1,85 @@
+/* JWSO Line / Qty Status (ADR-333). Theme tokens only. The filter row, the
+   one-of-several strip and the table panels reuse so-jwso-status.css (sjs-*). */
+
+/* The band above the headings: ORDER · PLAN · CUSTOMER RM · ROUTE CARD ·
+   PRODUCTION · DISPATCH, each block its own theme colour. */
+.innovic-table thead tr.dt-head-groups th.jls-band {
+  color: var(--bg2);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border-left: 2px solid var(--bg2);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-lead,
+.innovic-table thead tr.dt-head-groups th.jls-band-order {
+  background: var(--blue2);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-plan {
+  background: var(--blue);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-rm {
+  background: var(--amber2);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-rc {
+  background: var(--purple2);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-prod {
+  background: var(--teal2);
+}
+.innovic-table thead tr.dt-head-groups th.jls-band-disp {
+  background: var(--text3);
+}
+
+/* First column of a block: a rule down the table. */
+.innovic-table th.jls-grp,
+.innovic-table td.jls-grp {
+  border-left: 2px solid var(--border2);
+}
+
+/* A head that is still short: orange heading (and figure on the day tables). */
+.innovic-table th.jls-short,
+.innovic-table th.jls-short .sf-head-label,
+.innovic-table td.jls-short,
+.jls-short {
+  color: var(--orange2);
+}
+
+/* The newest day / the total row of a % panel. */
+.innovic-table > tbody > tr.jls-strong > td {
+  font-weight: 700;
+}
+
+/* A short figure above 0 on the day page. */
+.jls-red {
+  color: var(--red2);
+  font-weight: 700;
+}
+
+/* % Summary: the two panels side by side, wrapping on a narrow screen. */
+.jls-pct-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.jls-pct-wrap > .panel {
+  flex: 1 1 26rem;
+  min-width: 0;
+  margin: 0;
+}
+.jls-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.jls-bar > .jls-bar-track {
+  flex: 1;
+}
+.jls-bar-pct {
+  min-width: 3.5em;
+  text-align: right;
+}
+
+/* Space between the Line-wise and the Qty-wise panel. */
+.jls-tables > .panel + .panel {
+  margin-top: var(--sp-3);
+}

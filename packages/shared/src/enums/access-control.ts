@@ -149,6 +149,8 @@ export const ACCESS_FORMS = [
   // Reports (ADR-325, owner 2026-11-27): the first Reports page row. Every
   // Reports tier gives View; "Hide page" takes it away from one person.
   { key: 'sojwstatus_view', dept: 'reports', label: 'SO / JWSO Status' },
+  // ADR-333 (owner 2026-12-05): JWSO lines / qty by day, own Reports row.
+  { key: 'jwsolinestatus_view', dept: 'reports', label: 'JWSO Line / Qty Status' },
 ] as const satisfies readonly { key: string; dept: AccessDeptKey; label: string }[];
 
 export type AccessForm = (typeof ACCESS_FORMS)[number];

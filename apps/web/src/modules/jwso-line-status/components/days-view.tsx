@@ -1,0 +1,266 @@
+// Reports › JWSO Line / Qty Status (ADR-333, owner mockup 05-12-2026) — the days
+// page. Line-wise (count of JWSO lines) and Qty-wise (pieces) day tables, newest
+// first, only days with figures; a separate % Summary button shows the latest
+// day's two % panels instead of the tables. Every figure is the server's
+// (shared summariseJwsoLines); % rows come from the shared pctSummary.
+
+import {
+  JWSO_LINE_WISE_HEADS,
+  JWSO_QTY_WISE_HEADS,
+  type JwsoLineStatusDay,
+  type JwsoPctRow,
+  pctSummary,
+} from '@innovic/shared';
+import { useNavigate } from '@tanstack/react-router';
+import { useMemo, useState } from 'react';
+import { fmtDate, todayIst } from '@/lib/date';
+import { useMyCompany } from '@/modules/settings/api';
+import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
+import { QUICK_RANGES, quickRange } from '@/modules/so-jwso-status/lib/days';
+import '@/modules/so-jwso-status/so-jwso-status.css';
+import { Icon } from '@/ui/core';
+import { DataTable, EmptyState, Panel } from '@/ui/data';
+import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
+import { TABLE_KEYS } from '@/ui/data/table-keys';
+import { useToast } from '@/ui/feedback';
+import { ActionMenu, PageState } from '@/ui/layout';
+import { downloadJwsoLineExcel, useJwsoLineDays } from '../api';
+import { type LineRange, TABLE_OPTIONS, headBand, headBlocks, rangeProblem } from '../lib/days';
+import { REPORT_TITLE, printDays } from '../lib/export';
+import '../jwso-line-status.css';
+import { dayFigureColumns, pctColumns } from './columns';
+
+const LINE_BAND = headBand(2, headBlocks(JWSO_LINE_WISE_HEADS));
+const QTY_BAND = headBand(2, headBlocks(JWSO_QTY_WISE_HEADS));
+
+function title(name: string, count: string): React.JSX.Element {
+  return (
+    <>
+      {name}
+      <span className="sjs-count">{count}</span>
+    </>
+  );
+}
+
+const strongFirst = (_d: JwsoLineStatusDay, i: number): string =>
+  i === 0 ? 'sjs-day-end jls-strong' : 'sjs-day-end';
+const strongTotal = (r: JwsoPctRow): string | undefined => (r.isTotal ? 'jls-strong' : undefined);
+
+export function JwsoLineDaysView({
+  range,
+  onRange,
+}: {
+  range: LineRange;
+  onRange: (next: LineRange) => void;
+}): React.JSX.Element {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { data: company } = useMyCompany();
+  const problem = rangeProblem(range);
+  const q = useJwsoLineDays(range.from, range.to, problem === null);
+  const [exporting, setExporting] = useState(false);
+  const today = q.data?.today ?? todayIst();
+  const days = useMemo(() => q.data?.days ?? [], [q.data]);
+  const lineCols = useMemo(() => dayFigureColumns(JWSO_LINE_WISE_HEADS, (d) => d.lineWise), []);
+  const qtyCols = useMemo(() => dayFigureColumns(JWSO_QTY_WISE_HEADS, (d) => d.qtyWise), []);
+  const pctLineCols = useMemo(() => pctColumns('Lines', 'Total Lines'), []);
+  const pctQtyCols = useMemo(() => pctColumns('Qty', 'Order Qty'), []);
+  // % Summary = the latest day in the range (days come newest first).
+  const latest = days[0];
+  const pct = useMemo(
+    () => (latest ? { date: latest.date, ...pctSummary(latest) } : null),
+    [latest],
+  );
+
+  const quickOn =
+    QUICK_RANGES.find((r) => {
+      const qr = quickRange(r.key, today);
+      return qr.from === range.from && qr.to === range.to;
+    })?.key ?? null;
+
+  const openDay = (d: JwsoLineStatusDay): void => {
+    void navigate({
+      to: '/jwso-line-status/$date',
+      params: { date: d.date },
+      search: { from: range.from, to: range.to, table: range.table, summary: range.summary },
+    });
+  };
+
+  const onExcel = async (): Promise<void> => {
+    setExporting(true);
+    try {
+      await downloadJwsoLineExcel(range.from, range.to);
+      // The server logs the export (ADR-310) — no second log line here.
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const onPrint = (): void => {
+    if (!printDays(days, range, pct, company)) toast.error('Allow popups to print.');
+  };
+
+  const nothing = days.length === 0;
+  const actions = (
+    <>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        onClick={() => void q.refetch()}
+        disabled={problem !== null || q.isFetching}
+      >
+        <Icon name="refresh-cw" size={13} /> {q.isFetching ? 'Refreshing…' : 'Refresh'}
+      </button>
+      <button type="button" className="btn btn-ghost" onClick={onPrint} disabled={nothing}>
+        <Icon name="printer" size={13} /> Print
+      </button>
+      <ActionMenu
+        label={exporting ? 'Exporting…' : 'Export'}
+        items={[
+          {
+            label: 'Excel',
+            onClick: () => void onExcel(),
+            disabled: nothing || exporting,
+            title: exporting ? 'Preparing the Excel file…' : undefined,
+          },
+          { label: 'PDF', onClick: onPrint, disabled: nothing },
+        ]}
+      />
+    </>
+  );
+
+  const filters = (
+    <>
+      <ReportFilter label="From" htmlFor="jls-from">
+        <input
+          id="jls-from"
+          type="date"
+          className="innovic-input"
+          value={range.from}
+          max={range.to || today}
+          onChange={(e) => e.target.value && onRange({ ...range, from: e.target.value })}
+        />
+      </ReportFilter>
+      <ReportFilter label="To" htmlFor="jls-to">
+        <input
+          id="jls-to"
+          type="date"
+          className="innovic-input"
+          value={range.to}
+          max={today}
+          onChange={(e) =>
+            e.target.value && e.target.value <= today && onRange({ ...range, to: e.target.value })
+          }
+        />
+      </ReportFilter>
+      <FilterGroup label="Quick range">
+        <SegButtons
+          options={QUICK_RANGES.map((r) => ({ value: r.key, label: r.label }))}
+          value={quickOn}
+          onChange={(k) => onRange({ ...range, ...quickRange(k, today) })}
+        />
+      </FilterGroup>
+      <FilterGroup label="Table">
+        <SegButtons
+          options={TABLE_OPTIONS}
+          value={range.summary ? null : range.table}
+          onChange={(table) => onRange({ ...range, table, summary: false })}
+        />
+      </FilterGroup>
+      <FilterGroup label=" ">
+        <button
+          type="button"
+          className={`btn ${range.summary ? 'btn-primary' : 'btn-ghost'}`}
+          aria-pressed={range.summary}
+          onClick={() => onRange({ ...range, summary: !range.summary })}
+        >
+          % Summary
+        </button>
+      </FilterGroup>
+    </>
+  );
+
+  const nDays = `${days.length} day${days.length === 1 ? '' : 's'}`;
+  let body: React.ReactNode;
+  if (problem) body = <PageState state="error" message={problem} />;
+  else if (q.isError)
+    body = (
+      <PageState
+        state="error"
+        message={q.error instanceof Error ? q.error.message : 'Could not load the days. Try again.'}
+      />
+    );
+  else if (q.isLoading) body = <PageState state="loading" />;
+  else if (nothing) body = <EmptyState>No days with figures in this range.</EmptyState>;
+  else if (range.summary && pct)
+    body = (
+      <div className="jls-pct-wrap">
+        <Panel bodyPadding="none" className="sjs-panel">
+          <DataTable<JwsoPctRow>
+            tableKey={TABLE_KEYS.jwsoLinePctLines}
+            toolbarTitle={title('% Summary · Lines', `as on ${fmtDate(pct.date)}`)}
+            columns={pctLineCols}
+            rows={pct.lines}
+            rowKey={(r) => r.label}
+            rowClassName={strongTotal}
+            sortFilter={false}
+          />
+        </Panel>
+        <Panel bodyPadding="none" className="sjs-panel">
+          <DataTable<JwsoPctRow>
+            tableKey={TABLE_KEYS.jwsoLinePctQty}
+            toolbarTitle={title('% Summary · Qty', `as on ${fmtDate(pct.date)}`)}
+            columns={pctQtyCols}
+            rows={pct.qty}
+            rowKey={(r) => r.label}
+            rowClassName={strongTotal}
+            sortFilter={false}
+          />
+        </Panel>
+      </div>
+    );
+  else
+    body = (
+      <div className="jls-tables">
+        {range.table !== 'qty' ? (
+          <Panel bodyPadding="none" className="sjs-panel">
+            <DataTable<JwsoLineStatusDay>
+              tableKey={TABLE_KEYS.jwsoLineWiseDays}
+              toolbarTitle={title('Line-wise', `count of JWSO lines · ${nDays}`)}
+              columns={lineCols}
+              rows={days}
+              rowKey={(d) => d.date}
+              headGroups={LINE_BAND}
+              rowClassName={strongFirst}
+              onRowClick={openDay}
+              sortFilter={false}
+              spreadSpare
+            />
+          </Panel>
+        ) : null}
+        {range.table !== 'line' ? (
+          <Panel bodyPadding="none" className="sjs-panel">
+            <DataTable<JwsoLineStatusDay>
+              tableKey={TABLE_KEYS.jwsoQtyWiseDays}
+              toolbarTitle={title('Qty-wise', `pieces · ${nDays}`)}
+              columns={qtyCols}
+              rows={days}
+              rowKey={(d) => d.date}
+              headGroups={QTY_BAND}
+              rowClassName={strongFirst}
+              onRowClick={openDay}
+              sortFilter={false}
+              spreadSpare
+            />
+          </Panel>
+        ) : null}
+      </div>
+    );
+
+  return (
+    <ReportShell title={REPORT_TITLE} icon="📅" actions={actions} filters={filters}>
+      {body}
+    </ReportShell>
+  );
+}

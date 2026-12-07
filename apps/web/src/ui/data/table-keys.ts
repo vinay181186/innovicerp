@@ -93,6 +93,12 @@ export const TABLE_KEYS = {
   soJwsoDays: 'so-jwso-days',
   soJwsoDaySo: 'so-jwso-day-so',
   soJwsoDayJwso: 'so-jwso-day-jwso',
+  /** JWSO Line / Qty Status (ADR-333): the Line-wise and Qty-wise day tables, the % Summary panels and one day's JWSO lines. */
+  jwsoLineWiseDays: 'jwso-line-wise-days',
+  jwsoQtyWiseDays: 'jwso-qty-wise-days',
+  jwsoLinePctLines: 'jwso-line-pct-lines',
+  jwsoLinePctQty: 'jwso-line-pct-qty',
+  jwsoLineDay: 'jwso-line-day',
   stockValuation: 'stock-valuation',
   /** Level 2 of SO/JWSO Planning: the lines of ONE order. */
   planningLines: 'planning-lines',
