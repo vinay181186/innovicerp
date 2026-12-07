@@ -58,8 +58,17 @@ export const jwsoLineDayRoute = createRoute({
   component: JwsoLineDayPage,
 });
 
-/** Off by default, in Columns ▾: PRO No. and Created By (coordinator 05-12). */
-const DAY_OVERFLOW = ['pro_nos', 'created_by'];
+// Owner 07-12: status counters start hidden so the production columns fit 1440; Columns ▾ brings any back.
+const DAY_OVERFLOW = [
+  'plan_nos',
+  'not_planned_qty',
+  'rm_received_qty',
+  'rm_status',
+  'rc_state',
+  'pro_nos',
+  'jc_not_released_qty',
+  'created_by',
+];
 
 const LINE_BAND = headBand(0, LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS);
 
