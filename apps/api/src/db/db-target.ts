@@ -9,6 +9,9 @@
 //   TEST  → DATABASE_URL must contain the TEST project ref, never the PROD one
 //   PROD  → DATABASE_URL must contain the PROD project ref, never the TEST one
 //   LOCAL → DATABASE_URL must be localhost / 127.0.0.1 / ::1 and name neither ref
+// VPS databases (Hostinger, move 2026-12) carry no project ref. They are reached only through
+// an SSH tunnel to this machine on one fixed local port per target (VPS_TUNNEL_PORTS), so
+// localhost:15432 counts as TEST, localhost:15433 as PROD, and neither port is LOCAL.
 // Read-only scripts may also take `--env-file <path>` (loaded here with Node's
 // process.loadEnvFile) so `pnpm db:drift` / `pnpm db:quality` need no dotenv wrapper.
 
@@ -16,6 +19,23 @@ export const PROJECT_REFS = {
   TEST: 'uitsrhyulidubnddzcex',
   PROD: 'ctbrlcdwfddhlscnoyos',
 } as const;
+
+/** Local ports of the SSH tunnels to the VPS databases (release/vps-tunnel.sh). */
+export const VPS_TUNNEL_PORTS = { TEST: '15432', PROD: '15433' } as const;
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
+
+function vpsTunnelTarget(databaseUrl: string): 'TEST' | 'PROD' | undefined {
+  let u: URL;
+  try {
+    u = new URL(databaseUrl);
+  } catch {
+    return undefined;
+  }
+  if (!LOCAL_HOSTS.includes(u.hostname)) return undefined;
+  if (u.port === VPS_TUNNEL_PORTS.TEST) return 'TEST';
+  if (u.port === VPS_TUNNEL_PORTS.PROD) return 'PROD';
+  return undefined;
+}
 
 export type DbTarget = 'TEST' | 'PROD' | 'LOCAL';
 const TARGETS: readonly DbTarget[] = ['TEST', 'PROD', 'LOCAL'];
@@ -34,7 +54,8 @@ function fail(script: string, msg: string): never {
     `[${script}] Set DB_TARGET to the database you mean, e.g.\n` +
       `    DB_TARGET=TEST pnpm --filter @innovic/api exec dotenv -e <test.env> -- tsx src/db/${script}.ts ...\n` +
       `  or pass --target TEST|PROD|LOCAL. DB_TARGET must match the project in DATABASE_URL\n` +
-      `  (TEST = ${PROJECT_REFS.TEST}, PROD = ${PROJECT_REFS.PROD}).`,
+      `  (TEST = ${PROJECT_REFS.TEST} or localhost:${VPS_TUNNEL_PORTS.TEST}, ` +
+      `PROD = ${PROJECT_REFS.PROD} or localhost:${VPS_TUNNEL_PORTS.PROD}).`,
   );
   process.exit(2);
 }
@@ -88,17 +109,20 @@ export function resolveDbTarget(
   if (!databaseUrl) fail(script, 'DATABASE_URL is not set.');
   const hasTest = databaseUrl.includes(PROJECT_REFS.TEST);
   const hasProd = databaseUrl.includes(PROJECT_REFS.PROD);
+  const vps = vpsTunnelTarget(databaseUrl);
+  const isTest = (hasTest && !hasProd && !vps) || (vps === 'TEST' && !hasTest && !hasProd);
+  const isProd = (hasProd && !hasTest && !vps) || (vps === 'PROD' && !hasTest && !hasProd);
 
-  if (target === 'TEST' && (!hasTest || hasProd)) {
+  if (target === 'TEST' && !isTest) {
     fail(
       script,
-      `DB_TARGET=TEST but DATABASE_URL is ${hasProd ? 'the PRODUCTION project' : 'not the TEST project'}.`,
+      `DB_TARGET=TEST but DATABASE_URL is ${isProd ? 'the PRODUCTION database' : 'not the TEST database'}.`,
     );
   }
-  if (target === 'PROD' && (!hasProd || hasTest)) {
+  if (target === 'PROD' && !isProd) {
     fail(
       script,
-      `DB_TARGET=PROD but DATABASE_URL is ${hasTest ? 'the TEST project' : 'not the PRODUCTION project'}.`,
+      `DB_TARGET=PROD but DATABASE_URL is ${isTest ? 'the TEST database' : 'not the PRODUCTION database'}.`,
     );
   }
   if (target === 'LOCAL') {
@@ -108,8 +132,13 @@ export function resolveDbTarget(
     } catch {
       fail(script, 'DATABASE_URL is not a valid URL.');
     }
-    if (hasTest || hasProd || !['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)) {
-      fail(script, `DB_TARGET=LOCAL but DATABASE_URL host is "${host}", not this machine.`);
+    if (hasTest || hasProd || vps || !LOCAL_HOSTS.includes(host)) {
+      fail(
+        script,
+        vps
+          ? `DB_TARGET=LOCAL but DATABASE_URL is the VPS ${vps} tunnel (port ${VPS_TUNNEL_PORTS[vps]}).`
+          : `DB_TARGET=LOCAL but DATABASE_URL host is "${host}", not this machine.`,
+      );
     }
   }
 
