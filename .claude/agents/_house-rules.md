@@ -1,11 +1,10 @@
 # House rules — every Innovic ERP agent
 
-**Canonical location: `C:/Users/Asus/.claude/agents/_house-rules.md`.** That is the
-user-level folder Claude Code loads for every terminal and every worktree, so the same
-absolute path resolves everywhere. The copy under `innovicerp/.claude/agents/` is a
-mirror kept byte-identical; if they ever differ, the user-level one is right. Every
-agent reads this file as its STEP 0 and hard-stops if the Read fails — see the block
-at the top of any agent definition.
+**Master copy: `.claude/agents/_house-rules.md` on the `test` branch.** The PC reads it
+through `C:/Users/Asus/.claude/agents`, which is a link to the `wt-agents` worktree (pinned
+to `origin/test`). Agent files are BUILT from this file by
+`.claude/agent-framework/build_prompt.py`; after any change here, rebuild all agents, push to
+test and re-pin `wt-agents`, or the guard refuses them (RULES STALE).
 
 The one copy. These rules used to be pasted into four agent files and retyped into
 every prompt; four copies drift and the prompts went stale. Each agent now points
@@ -153,6 +152,18 @@ You may **read** anything. You may **edit** only your own folder.
 `apps/web/src/components/shared/**` — are **frozen by the user before any agent is
 dispatched**. They are not yours, in either direction.
 
+**The contract (packages/shared) is locked before you start** — the brief's CONTRACT line
+names its file, type and commit, and the guard refuses to start you if it is not committed.
+
+- **erp-backend:** every service function a screen reads declares the shared type as its
+  return type (`Promise<IssueRow>`, never an unlabelled object). That label is what makes a
+  wrong or missing field fail typecheck instead of showing a blank column on TEST.
+- **erp-frontend:** read and send only the shared types (`apiFetch<IssueRow>`); never write
+  your own copy of a contract type.
+- If the main session changes the contract while you work, it may only ADD a field and
+  will message you the change. A renamed or removed field means you are stopped and
+  started again — never build against two versions.
+
 If your task genuinely needs one of them changed:
 
 1. **Stop.**
@@ -191,6 +202,18 @@ Your task must contain these 5 lines:
     DONE TEST: how to prove it works, with a real example
     LIMITS:    what you must NOT touch
 
+**Agents that write app code** (`erp-backend`, `erp-frontend`, `form-behaviour`,
+`legacy-page-refactor`) also get these lines — the plan already traced the code, so you
+must not search for it again (owner rule 2026-12-11):
+
+    FILES:     each file with the line numbers to change (apps/web/src/x/list.tsx:42)
+    PATTERN:   the existing code to copy, as file:line
+    CONTRACT:  the packages/shared file + type both sides use, and its commit
+               (or "none — <reason>" when no data crosses api ↔ web)
+    SIZE:      M or L
+
+- Start at the lines you were given. Read around them; do not search the whole module for
+  what the brief already names. A search is for something the brief did NOT give you.
 - Any line missing or unclear → do not start. Reply only
   `TASK UNCLEAR: <which line is missing and what you need>` and stop.
 - WORKTREE is `innovicerp`, or its branch is `main` → stop. Reply `WRONG WORKTREE`.
@@ -227,9 +250,12 @@ STOP when any one is true:
 | DONE        | the DONE TEST passed, and you can show the proof                |
 | BLOCKED     | you need a forbidden file, PROD, or something that deletes data |
 | SAME ERROR  | the same error came back after 2 different tries                |
-| BUDGET      | 150 actions used and not done (erp-deploy-gate: 80)             |
+| BUDGET      | warn limit reached: SIZE M 80 (tools stop at 120); otherwise 150, erp-deploy-gate 80 |
 | UNCLEAR     | you found the task cannot be done as written                    |
 
+- BUDGET is a fuse, not a target. At the warn limit finish the step you are on and report:
+  **DONE** (finished, with proof), **LEFT** (not done), **BLOCKED** (what stopped you).
+  On a SIZE M job the guard refuses every tool after 120 actions — write the report then.
 - Retry at most 2 times for the same failure, each time trying something different.
 - Exceptions already in force: `erp-test` keeps its own limit (same test fails 3 times →
   stop); `erp-module-auditor` keeps its limit (2 tries per gap).
@@ -242,7 +268,7 @@ Your report ends with this block, after COULD NOT DO:
 
 ```
 LOOP
-  Actions used:   <number> of 150
+  Actions used:   <number> of <your limit: SIZE M 80, otherwise 150>
   Retries:        <number> — <what failed and what you changed>
   Stopped:        DONE / BLOCKED / SAME ERROR / BUDGET / UNCLEAR
   Proof:          <the DONE TEST result, or "not run — needs <who>">

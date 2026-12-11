@@ -9,7 +9,7 @@
   ],
   "loop_block": [
     "LOOP",
-    "  Actions used:   <number> of <budget>",
+    "  Actions used:   <number> of <budget> (SIZE M job: 80)",
     "  Retries:        <number> — <what failed and what you changed>",
     "  Stopped:        DONE / BLOCKED / SAME ERROR / BUDGET / UNCLEAR",
     "  Proof:          <the DONE TEST result, or \"not run — needs <who>\">",

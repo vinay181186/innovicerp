@@ -13,6 +13,7 @@ const SID = 'guardtest-' + Date.now();
 const NO_AGENTS = path.join(os.tmpdir(), 'guardtest-no-agents');
 process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
 let pass = 0, fail = 0;
+function readJsonSafe(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 function run(script, mode, obj) {
   const r = spawnSync('node', mode ? [script, mode] : [script], { input: JSON.stringify(obj), encoding: 'utf8' });
   return r.stdout || '';
@@ -30,8 +31,10 @@ function x(name, expect, obj) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${r.padEnd(8)} ${name}${ok ? '' : '   <-- expected ' + expect}`);
 }
 const card = (type, prompt) => ({ session_id: SID, tool_name: 'Agent', tool_input: { subagent_type: type, prompt } });
-const CARD = 'GOAL: add column\nFILES: apps/web/src/a.tsx\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: shows on TEST\nLIMITS: no api';
-const CARD_MD = '**GOAL:** add column\n**FILES:** `apps/web/src/a.tsx`\n**WORKTREE:** `C:\\Innovic_projects\\innovic-erp\\wt-layout`\n**DONE TEST:** shows\n**LIMITS:** none';
+// Builder briefs carry file:line, PATTERN and CONTRACT (owner D3, 2026-12-11).
+const PRECISE = '\nPATTERN: apps/web/src/modules/so/list.tsx:40\nCONTRACT: none — style-only change, no data crosses api/web';
+const CARD = 'GOAL: add column\nFILES: apps/web/src/a.tsx:12\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: shows on TEST\nLIMITS: no api' + PRECISE;
+const CARD_MD = '**GOAL:** add column\n**FILES:** `apps/web/src/a.tsx:12`\n**WORKTREE:** `C:\\Innovic_projects\\innovic-erp\\wt-layout`\n**DONE TEST:** shows\n**LIMITS:** none\n**PATTERN:** `apps/web/src/b.tsx:9`\n**CONTRACT:** none — no shared data involved here';
 
 console.log('--- 1. task card (agent start)');
 t('ERP agent, full card', 'ALLOW', 'card', card('erp-frontend', CARD));
@@ -232,6 +235,64 @@ console.log('--- 6b. report sections — parse_response on BUILT agents (step 3,
   x('hand-written agent (no sections line) → LOOP only', 'ACCEPT', { ...S('done' + LOOPOK), agent_type: 'erp-backend' });
   process.env.ERP_GUARD_AGENTS_DIR = NO_AGENTS;
   fs.rmSync(ad, { recursive: true, force: true });
+}
+
+console.log('--- 8. precise brief for builder agents (owner D3, 2026-12-11)');
+{
+  const base = 'GOAL: x\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: y\nLIMITS: z\n';
+  t('builder, FILES without line numbers', 'BLOCK', 'card', card('erp-backend', base + 'FILES: apps/api/src/a.ts' + PRECISE));
+  t('builder, PATTERN missing', 'BLOCK', 'card', card('erp-frontend', base + 'FILES: apps/web/src/a.tsx:3\nCONTRACT: none — style only change'));
+  t('builder, PATTERN without file:line', 'BLOCK', 'card', card('erp-frontend', base + 'FILES: apps/web/src/a.tsx:3\nPATTERN: copy the SO list\nCONTRACT: none — style only change'));
+  t('builder, CONTRACT missing', 'BLOCK', 'card', card('erp-frontend', base + 'FILES: apps/web/src/a.tsx:3\nPATTERN: apps/web/src/b.tsx:4'));
+  t('builder, CONTRACT "none" with no reason', 'BLOCK', 'card', card('erp-frontend', base + 'FILES: apps/web/src/a.tsx:3\nPATTERN: apps/web/src/b.tsx:4\nCONTRACT: none'));
+  t('builder, CONTRACT not in packages/shared', 'BLOCK', 'card', card('erp-backend', base + 'FILES: apps/api/src/a.ts:3\nPATTERN: apps/api/src/b.ts:4\nCONTRACT: IssueRow'));
+  t('builder, multi-line FILES list with lines', 'ALLOW', 'card', card('erp-backend', 'GOAL: x\nFILES:\n  - apps/api/src/a.ts:3\n  - apps/api/src/b.ts:9\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: y\nLIMITS: z' + PRECISE));
+  t('read-only agent (erp-deploy-gate) needs no file:line', 'ALLOW', 'card', card('erp-deploy-gate', 'GOAL: x\nFILES: read-only\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: y\nLIMITS: z'));
+  t('erp-test needs no file:line', 'ALLOW', 'card', card('erp-test', 'GOAL: x\nFILES: apps/web/e2e/\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\nDONE TEST: y\nLIMITS: z'));
+  t('SIZE: S → no agents', 'BLOCK', 'card', card('erp-frontend', CARD + '\nSIZE: S'));
+  t('SIZE: M accepted', 'ALLOW', 'card', card('erp-frontend', CARD + '\nSIZE: M'));
+  // CONTRACT lock: a temp repo on a feature branch with packages/shared
+  const cr = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-contract-'));
+  const g = (...a) => spawnSync('git', ['-C', cr, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
+  spawnSync('git', ['init', '-q', '-b', 'feat', cr]);
+  fs.mkdirSync(path.join(cr, 'packages', 'shared', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(cr, 'packages', 'shared', 'src', 'issue.ts'), 'export type IssueRow = { qty: number };\n');
+  g('add', '-A'); g('commit', '-q', '-m', 'contract');
+  const sha = g('rev-parse', '--short', 'HEAD').stdout.trim();
+  const crp = cr.replace(/\\/g, '/');
+  const cc = (contract) => card('erp-backend', `GOAL: x\nFILES: apps/api/src/a.ts:3\nWORKTREE: ${crp}\nDONE TEST: y\nLIMITS: z\nPATTERN: apps/api/src/b.ts:4\nCONTRACT: ${contract}`);
+  t('CONTRACT shared type, committed → starts', 'ALLOW', 'card', cc('packages/shared/src/issue.ts IssueRow'));
+  t('CONTRACT with its commit, in worktree → starts', 'ALLOW', 'card', cc(`packages/shared/src/issue.ts IssueRow ${sha}`));
+  t('CONTRACT commit not in worktree', 'BLOCK', 'card', cc('packages/shared/src/issue.ts IssueRow deadbeefcafe'));
+  fs.appendFileSync(path.join(cr, 'packages', 'shared', 'src', 'issue.ts'), 'export type X = 1;\n');
+  t('packages/shared edited but not committed (not locked)', 'BLOCK', 'card', cc('packages/shared/src/issue.ts IssueRow'));
+  fs.rmSync(cr, { recursive: true, force: true });
+}
+
+console.log('--- 9. size limits: M warns at 80, stops at 120 (owner D3)');
+{
+  const ST = path.join(os.homedir(), '.claude', 'hooks', 'state');
+  // earlier sections leave briefs that never started an agent; clear them so the next start binds the SIZE M brief
+  for (const f of fs.readdirSync(ST)) if (f.startsWith(`brief-${SID}-`)) fs.rmSync(path.join(ST, f), { force: true });
+  run(G, 'card', card('erp-frontend', CARD + '\nSIZE: M'));
+  run(G, 'start', { session_id: SID, agent_id: 'M1-' + SID, agent_type: 'erp-frontend', hook_event_name: 'SubagentStart' });
+  const bindM = readJsonSafe(path.join(ST, `bind-M1-${SID}.json`));
+  const okb = bindM && bindM.size === 'M'; okb ? pass++ : fail++;
+  console.log(`${okb ? 'PASS' : 'FAIL'} BIND   SIZE M kept with the agent's start details`);
+  const M = (tool, ti) => ({ session_id: SID, agent_id: 'M1-' + SID, agent_type: 'erp-frontend', tool_name: tool, tool_input: ti });
+  const setCount = (id, n) => fs.writeFileSync(path.join(ST, `count-${id}.json`), JSON.stringify({ n }));
+  setCount('M1-' + SID, 79); t('M: action 80 → warn', 'WARN', 'budget', (run(G, 'action', M('Read', { file_path: 'x' })), M('Read', {})));
+  setCount('M1-' + SID, 85); t('M: action 86 → no repeat warning', 'ALLOW', 'budget', (run(G, 'action', M('Read', {})), M('Read', {})));
+  setCount('M1-' + SID, 119); t('M: action 120 → still allowed', 'ALLOW', 'action', M('Read', { file_path: 'x' }));
+  t('M: action 121 → tools refused', 'BLOCK', 'action', M('Grep', { pattern: 'x' }));
+  t('M: final report (SubagentHandback) never refused', 'ALLOW', 'action', M('SubagentHandback', { message: 'report' }));
+  const stopMsg = run(G, 'action', M('Read', {})); const says = /DONE[\s\S]*LEFT[\s\S]*BLOCKED/.test(stopMsg); says ? pass++ : fail++;
+  console.log(`${says ? 'PASS' : 'FAIL'} BLOCK  stop message asks for DONE / LEFT / BLOCKED`);
+  // no SIZE line → old limits (warn 150, no hard stop)
+  setCount('A1-' + SID, 130); t('no SIZE: action 131 → allowed (old rule)', 'ALLOW', 'action', A('Read', { file_path: 'x' }));
+  setCount('A1-' + SID, 149); t('no SIZE: action 150 → warn', 'WARN', 'budget', (run(G, 'action', A('Read', {})), A('Read', {})));
+  for (const f of [`bind-M1-${SID}.json`, `count-M1-${SID}.json`]) fs.rmSync(path.join(ST, f), { force: true });
+  fs.writeFileSync(path.join(ST, `count-A1-${SID}.json`), JSON.stringify({ n: 0 }));
 }
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);

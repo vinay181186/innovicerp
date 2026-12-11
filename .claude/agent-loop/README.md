@@ -9,7 +9,7 @@ This folder is the **git copy** of the agent-loop locks. The PC runs its own cop
 | `hooks/check-loop-block.mjs` | `~/.claude/hooks/check-loop-block.mjs`                       |
 | `settings-hooks.json`        | the `"hooks"` part of `~/.claude/settings.json`              |
 | `CLAUDE-owner-rule.md`       | the task-card / LOOP part of `~/.claude/CLAUDE.md`           |
-| `tests/guardtest.mjs`        | — (56 checks)                                                |
+| `tests/guardtest.mjs`        | — (144 checks)                                               |
 | `docs/*.pdf`                 | reading guides (`make_flow_pdf.py` builds the full-flow PDF) |
 
 The agent rules themselves are in `.claude/agents/` (STEP 0b, `_house-rules.md`).

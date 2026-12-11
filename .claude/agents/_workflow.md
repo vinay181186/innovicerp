@@ -74,7 +74,20 @@ all five replies `TASK UNCLEAR` and does nothing.
 For multi-page frontend work, fan out one agent per `modules/<x>/` folder rather than splitting
 frontend from backend.
 
-Single-page work does not need an agent at all. Do it inline.
+**Job size decides the path (owner decisions D1–D3, 2026-12-11)** — written as the first line
+of plan point 1: `Size: S | M | L — because <rule>`. Any doubt → the bigger size.
+
+| Size | When | Path |
+| ---- | ---- | ---- |
+| S | ≤ 3 files, one layer (web OR api), no migration, no qty / money / status change | Main session edits. No agents, no gate, no erp-test. Typecheck the WHOLE affected package (web and/or api), lint the changed files, `/code-review low` on the diff, push to test, open the screen. Plan = 6 points, one line each. |
+| M | web + api, no migration, no qty / money / status change | Lock the contract, ONE round of erp-backend + erp-frontend (`SIZE: M`, warn 80 / stop 120), erp-deploy-gate once, `/code-review`, erp-test only if a qty or status is shown. |
+| L | migration, qty / money moves, a status machine, or crosses modules | Today's full path (`SIZE: L`). |
+
+An S job that turns out bigger: stop, write "Re-sized S→M because …", plan at the new size.
+Never finish it as S.
+
+Every builder brief carries FILES with file:line, PATTERN (file:line to copy) and CONTRACT
+(the locked packages/shared type) — the guard refuses a brief without them.
 
 ## 4. ONE VERIFICATION PASS — `erp-deploy-gate`
 

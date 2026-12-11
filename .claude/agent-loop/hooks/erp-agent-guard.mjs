@@ -7,8 +7,12 @@
 //                                  → block git writes, PROD, innovicerp, ~/.claude, other
 //                                    agents' folders, files outside the briefed WORKTREE
 //   fail   PostToolUseFailure      → same error a 2nd time: warn; 3rd time: tell it to stop
-//   budget PostToolUse             → at 150 actions (deploy-gate 80) tell it to finish and report BUDGET
-//                                    (maxTurns in each agent file hard-stops at 200 / 100)
+//   budget PostToolUse             → at the warn limit tell it to finish and report BUDGET
+//                                    SIZE: M brief → warn 80, hard stop 120 (action mode refuses tools);
+//                                    otherwise warn 150 (deploy-gate 80), maxTurns 200 / 100 hard-stops
+// Builder agents (erp-backend, erp-frontend, form-behaviour, legacy-page-refactor) also need a
+// precise brief (owner D3, 2026-12-11): FILES with file:line, PATTERN (file:line to copy),
+// CONTRACT (the packages/shared type, committed = locked; or "none — <reason>").
 // Only the 11 ERP agents are guarded; the main session and built-in helpers are untouched.
 // Any internal error → allow (a broken guard must never stop real work). Blocks are logged
 // to ~/.claude/agent-guard-log.tsv.
@@ -43,6 +47,11 @@ const OWN = {
 };
 
 const CARD = ['GOAL', 'FILES', 'WORKTREE', 'DONE TEST', 'LIMITS'];
+// Agents that write app code: their brief must carry the plan's trace (owner D3, 2026-12-11).
+const BUILDERS = new Set(['erp-backend', 'erp-frontend', 'form-behaviour', 'legacy-page-refactor']);
+const FILE_LINE = /[\w@./\\-]+\.[a-z]{1,5}:\d+/i; // apps/web/src/x.tsx:42
+// Action limits per job size (owner D3): a fuse, not a target.
+const LIMITS = { M: { warn: 80, stop: 120 } };
 const CARD_TEMPLATE =
   'GOAL:      <one sentence>\nFILES:     <exact files / folders>\nWORKTREE:  <absolute path, never innovicerp>\n' +
   'DONE TEST: <how we know it works>\nLIMITS:    <what it must not touch>';
@@ -78,6 +87,36 @@ function deny(input, reason, rule) {
 function cardWorktree(prompt) {
   const m = prompt.match(/^\s*\**WORKTREE\**\s*:\s*\**\s*`?([^`\n*]+)`?/im);
   return m ? m[1].trim() : '';
+}
+// The text of one card line ("FILES: ..." up to the next card line or blank line).
+function cardLine(prompt, key) {
+  const re = new RegExp(`^\\s*[-*>]*\\s*\\**${key.replace(' ', '\\s+')}\\**\\s*:([\\s\\S]*?)(?=\\n\\s*\\n|\\n\\s*[-*>]*\\s*\\**[A-Z][A-Z ]{2,}\\**\\s*:|$(?![\\s\\S]))`, 'im');
+  const m = prompt.match(re);
+  return m ? m[1].replace(/[`*]/g, '').trim() : null;
+}
+function git(dir, args) {
+  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+// D3 + P3: a builder brief names exact lines, the pattern to copy and the locked shared type.
+function briefProblems(prompt, wt) {
+  const bad = [];
+  const files = cardLine(prompt, 'FILES') || '';
+  if (!FILE_LINE.test(files)) bad.push('FILES has no file:line (e.g. apps/web/src/modules/x/list.tsx:42) — give the lines the plan traced');
+  const pattern = cardLine(prompt, 'PATTERN');
+  if (pattern === null) bad.push('PATTERN line missing — the existing code to copy, as file:line');
+  else if (!FILE_LINE.test(pattern)) bad.push('PATTERN has no file:line');
+  const contract = cardLine(prompt, 'CONTRACT');
+  if (contract === null) bad.push('CONTRACT line missing — the packages/shared type both sides use, or "none — <reason>"');
+  else if (/^none\b/i.test(contract)) { if (contract.replace(/^none\W*/i, '').length < 8) bad.push('CONTRACT "none" needs a reason'); }
+  else if (!/packages[\\/]shared[\\/]/i.test(contract)) bad.push('CONTRACT must name the packages/shared file and type');
+  else if (wt) {
+    try { // locked = committed in the agent's worktree
+      if (git(wt, ['status', '--porcelain', '--', 'packages/shared']).trim()) bad.push(`packages/shared has uncommitted changes in ${wt} — commit (lock) the contract before starting agents`);
+      const sha = (contract.match(/\b[0-9a-f]{7,40}\b/) || [])[0];
+      if (sha) { try { git(wt, ['merge-base', '--is-ancestor', sha, 'HEAD']); } catch { bad.push(`CONTRACT commit ${sha} is not in ${wt}`); } }
+    } catch { /* not a git folder → no opinion */ }
+  }
+  return bad;
 }
 // Helpers an ERP agent may start: read-only ones. general-purpose (or no type) can edit and is
 // not guarded, so an ERP agent must use the ERP agent that owns the folder instead (2026-12-01).
@@ -128,6 +167,15 @@ function modeCard(input) {
       `Start the brief with all five lines (owner rule, THE AGENT LOOP):\n${CARD_TEMPLATE}`, 'CARD');
   }
   const wt = norm(cardWorktree(prompt)).replace(/\/$/, '');
+  const size = ((cardLine(prompt, 'SIZE') || '').match(/^[SML]\b/i) || [''])[0].toUpperCase();
+  if (size === 'S') {
+    deny(input, `ERP agent "${type}" not started: SIZE S jobs use no agents — the main session edits, typechecks the affected package, lints the changed files and runs /code-review low. Re-size to M if agents are needed.`, 'CARD-SIZE');
+  }
+  if (BUILDERS.has(type)) {
+    const bad = briefProblems(prompt, wt);
+    if (bad.length) deny(input, `ERP agent "${type}" not started: the brief is not precise enough (owner rule D3 — agents must not re-search what the plan traced):\n- ${bad.join('\n- ')}\n` +
+      'Add to the card:\nFILES:     <file:line list from the plan>\nPATTERN:   <file:line of the code to copy>\nCONTRACT:  <packages/shared/src/schemas/x.ts TypeName [commit]>  (or "none — <reason>")\nSIZE:      M | L', 'CARD-BRIEF');
+  }
   if (/\/innovicerp(\/|$)/.test(wt + '/')) {
     deny(input, `ERP agent "${type}" not started: WORKTREE is innovicerp (the main checkout). Use a wt-* worktree on test.`, 'CARD-WT');
   }
@@ -149,7 +197,7 @@ function modeCard(input) {
   }
   ensureState();
   const f = path.join(STATE, `brief-${input.session_id}-${type}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
-  try { fs.writeFileSync(f, JSON.stringify({ worktree: wt, type, at: Date.now() })); } catch {}
+  try { fs.writeFileSync(f, JSON.stringify({ worktree: wt, type, size, at: Date.now() })); } catch {}
   log(['CARD-OK', type, wt, input.session_id || '']);
 }
 
@@ -251,6 +299,13 @@ function modeAction(input) {
   // count real actions per agent (logged at SubagentStop)
   const cf = path.join(STATE, `count-${input.agent_id}.json`);
   const c = readJson(cf, { n: 0 }); c.n++; try { fs.writeFileSync(cf, JSON.stringify(c)); } catch {}
+  const lim = limitsFor(input);
+  // The final report itself is a tool call (SubagentHandback) — never block it.
+  if (lim.stop && c.n > lim.stop && !/handback/i.test(input.tool_name || '')) {
+    deny(input, `THE AGENT LOOP: BUDGET STOP — ${c.n - 1} actions used (hard limit ${lim.stop} for a SIZE ${lim.size} job). ` +
+      'No more tools. Write your final report NOW: DONE (what is finished, with proof), LEFT (what is not done), ' +
+      'BLOCKED (what stopped you), then the LOOP block with "Stopped: BUDGET". The main session continues the rest.', 'BUDGET-STOP');
+  }
 
   if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') {
     const cmd = String(ti.command || '');
@@ -271,17 +326,27 @@ function modeAction(input) {
 
 // ---------- budget ----------
 const SOFT = { 'erp-deploy-gate': 80 };
+// Limits for this agent: SIZE from its brief (bound at start), else the per-type default.
+function limitsFor(input) {
+  const type = input.agent_type || '';
+  const bind = readJson(path.join(STATE, `bind-${input.agent_id}.json`), null);
+  const size = (bind && bind.size) || '';
+  if (LIMITS[size] && type !== 'erp-deploy-gate') return { size, warn: LIMITS[size].warn, stop: LIMITS[size].stop };
+  return { size, warn: SOFT[type] || 150, stop: 0 };
+}
 function modeBudget(input) {
   const type = input.agent_type || '';
   if (!ERP_AGENTS.has(type) || !input.agent_id) return;
-  const soft = SOFT[type] || 150;
+  const lim = limitsFor(input);
+  const soft = lim.warn;
   const n = (readJson(path.join(STATE, `count-${input.agent_id}.json`), { n: 0 }).n) || 0;
   if (n < soft || (n - soft) % 10 !== 0) return; // at the limit, then every 10 actions after
   if (n === soft) log(['BUDGET', type, String(n), input.session_id || '']);
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse',
-    additionalContext: `THE AGENT LOOP: BUDGET reached — ${n} actions used (limit ${soft}). Finish only the step you are on, ` +
-      'then write your final report now: what is DONE, what is NOT DONE, and end with the LOOP block (Stopped: BUDGET). ' +
-      'The main session will continue the rest.' } }));
+    additionalContext: `THE AGENT LOOP: BUDGET reached — ${n} actions used (warn limit ${soft}` +
+      (lim.stop ? `, tools stop at ${lim.stop}` : '') + '). Finish only the step you are on, ' +
+      'then write your final report now: DONE (finished, with proof), LEFT (not done), BLOCKED (what stopped you), ' +
+      'and end with the LOOP block (Stopped: BUDGET). The main session will continue the rest.' } }));
 }
 
 // ---------- fail ----------
