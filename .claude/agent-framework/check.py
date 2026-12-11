@@ -82,8 +82,10 @@ def check_built(name):
     if not shutil.which("node"):
         ok("node found for the guard test", False, "node missing")
         return
-    card = ("GOAL: x\nFILES: apps/web/src/a.tsx\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\n"
-            "DONE TEST: y\nLIMITS: z")
+    # a precise brief (owner D3, 2026-12-11): builders need file:line, PATTERN and CONTRACT
+    card = ("GOAL: x\nFILES: apps/web/src/a.tsx:12\nWORKTREE: C:/Innovic_projects/innovic-erp/wt-layout\n"
+            "DONE TEST: y\nLIMITS: z\nPATTERN: apps/web/src/b.tsx:9\n"
+            "CONTRACT: none — check.py sample, no data crosses api/web")
     hook_in = json.dumps({"session_id": "check-py", "tool_name": "Agent",
                           "tool_input": {"subagent_type": name, "prompt": card}})
 

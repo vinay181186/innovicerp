@@ -4,7 +4,7 @@ description: "Wires dependent form fields in apps/web/src/: when a controller fi
 tools: Read, Edit, Grep, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=13b0682c45eb1cc33dd5737db214cecf7334829a -->
+<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py form-behaviour --install. Do not edit by hand: edit agents/form-behaviour/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | CONTROLLER → DEPENDENTS | USER-ENTERED FIELDS | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
@@ -190,6 +190,18 @@ Your task must contain these 5 lines:
     DONE TEST: how to prove it works, with a real example
     LIMITS:    what you must NOT touch
 
+**Agents that write app code** (`erp-backend`, `erp-frontend`, `form-behaviour`,
+`legacy-page-refactor`) also get these lines — the plan already traced the code, so you
+must not search for it again (owner rule 2026-12-11):
+
+    FILES:     each file with the line numbers to change (apps/web/src/x/list.tsx:42)
+    PATTERN:   the existing code to copy, as file:line
+    CONTRACT:  the packages/shared file + type both sides use, and its commit
+               (or "none — <reason>" when no data crosses api ↔ web)
+    SIZE:      M or L
+
+- Start at the lines you were given. Read around them; do not search the whole module for
+  what the brief already names. A search is for something the brief did NOT give you.
 - Any line missing or unclear → do not start. Reply only
   `TASK UNCLEAR: <which line is missing and what you need>` and stop.
 - WORKTREE is `innovicerp`, or its branch is `main` → stop. Reply `WRONG WORKTREE`.
@@ -226,9 +238,12 @@ STOP when any one is true:
 | DONE        | the DONE TEST passed, and you can show the proof                |
 | BLOCKED     | you need a forbidden file, PROD, or something that deletes data |
 | SAME ERROR  | the same error came back after 2 different tries                |
-| BUDGET      | 150 actions used and not done (erp-deploy-gate: 80)             |
+| BUDGET      | warn limit reached: SIZE M 80 (tools stop at 120); otherwise 150, erp-deploy-gate 80 |
 | UNCLEAR     | you found the task cannot be done as written                    |
 
+- BUDGET is a fuse, not a target. At the warn limit finish the step you are on and report:
+  **DONE** (finished, with proof), **LEFT** (not done), **BLOCKED** (what stopped you).
+  On a SIZE M job the guard refuses every tool after 120 actions — write the report then.
 - Retry at most 2 times for the same failure, each time trying something different.
 - Exceptions already in force: `erp-test` keeps its own limit (same test fails 3 times →
   stop); `erp-module-auditor` keeps its limit (2 tries per gap).
@@ -241,7 +256,7 @@ Your report ends with this block, after COULD NOT DO:
 
 ```
 LOOP
-  Actions used:   <number> of 150
+  Actions used:   <number> of <your limit: SIZE M 80, otherwise 150>
   Retries:        <number> — <what failed and what you changed>
   Stopped:        DONE / BLOCKED / SAME ERROR / BUDGET / UNCLEAR
   Proof:          <the DONE TEST result, or "not run — needs <who>">
@@ -527,7 +542,7 @@ COULD NOT DO:
   <anything blocked or unclear, and exactly why. Never silently shrink the task.>
 
 LOOP
-  Actions used:   <number> of 150
+  Actions used:   <number> of 150 (SIZE M job: 80)
   Retries:        <number> — <what failed and what you changed>
   Stopped:        DONE / BLOCKED / SAME ERROR / BUDGET / UNCLEAR
   Proof:          <the DONE TEST result, or "not run — needs <who>">
