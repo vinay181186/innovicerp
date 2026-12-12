@@ -12,7 +12,7 @@ import {
 } from '@innovic/shared';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { useHistoryTab } from '@/components/shared/document-history';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { undecidedChangesOf, usePendingEditForDoc } from '@/modules/document-edits/api';
@@ -91,8 +91,8 @@ function VendorDetailPage(): React.JSX.Element {
   // old admin/manager + admin flags, which collapsed all seven tiers into two.
   const perms = effectiveFormPerms(eff, 'vendor_create');
   const canEdit = perms.edit;
-  // ADR-232 (owner, 2026-10-15): deleting any record is Super Admin only.
-  const canDelete = canDeleteRecords(eff);
+  // ADR-335: Delete = Super Admin, or anyone given the 🗑 Delete tick on this page.
+  const canDelete = canDeleteForm(eff, 'vendor_create');
   // "New PO" raises a purchase order to this vendor — gated on the PO's own
   // entry right, the same gate /purchase-orders/from-pr enforces.
   const canCreatePo = effectiveFormPerms(eff, 'po_create').entry;

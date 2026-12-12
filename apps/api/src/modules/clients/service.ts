@@ -828,16 +828,19 @@ export async function softDeleteClient(
   reason: string,
   user: AuthContext,
 ): Promise<{ ok: true }> {
-  // ADR-232: deleting any record needs L6 Super Admin.
-  await requireDeleteRight(user, 'Customers');
+  // ADR-335: L6 Super Admin, or the Delete tick on Customer Master.
+  await requireDeleteRight(user, 'Customers', 'client_create');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
     // The whole row, read BEFORE the update — the "before" of Before → After.
     const existing = await tx
       .select()
       .from(clients)
-      .where(and(eq(clients.id, id), isNull(clients.deletedAt)))
-      .limit(1);
+      .where(and(eq(clients.id, id), eq(clients.companyId, companyId), isNull(clients.deletedAt)))
+      .limit(1)
+      // ADR-335: a non-L6 with the Delete tick may delete now — own company only,
+      // and the row is locked so the usage count below and the update agree (§20.3).
+      .for('update');
     const before = existing[0];
     if (!before) throw new NotFoundError('Customer not found. It may have been moved to Trash.');
     // Owner D3 (2026-12-03): a customer on any document is not deleted.
@@ -846,7 +849,7 @@ export async function softDeleteClient(
     await tx
       .update(clients)
       .set({ ...softDeleteStamp(user), updatedBy: user.id })
-      .where(eq(clients.id, id));
+      .where(and(eq(clients.id, id), eq(clients.companyId, companyId)));
     await emitActivityLog(
       tx,
       {

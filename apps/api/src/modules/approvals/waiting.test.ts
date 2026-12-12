@@ -110,6 +110,7 @@ describe('approvals history (ADR-265)', () => {
       advanceOff: false,
       editOff: false,
       approveOff: true,
+      delete: false,
     };
     const ecrOnly = (): AuthContext =>
       asAccess(

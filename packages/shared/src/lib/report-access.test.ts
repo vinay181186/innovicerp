@@ -28,6 +28,7 @@ const page = (p: { price?: boolean; priceOff?: boolean }) => ({
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: false,
   ...p,
 });
 const user = { role: 'manager' };

@@ -15,7 +15,8 @@
 // Three fixed rules sit on top of the ticks:
 //   - L6 Super Admin (full access, the only way to role 'admin') passes all.
 //   - L7 Auditor never writes — enforced inside effectiveFormPerms.
-//   - Deleting any record needs Super Admin — `requireDeleteRight` below.
+//   - Deleting needs Super Admin, or the page's Delete tick on Item /
+//     Customer / Vendor Master (ADR-335) — `requireDeleteRight` below.
 // Genuine system screens (users, access control, company settings, backup,
 // approval setup) stay on `requireAdminRole` in ./auth.ts.
 //
@@ -26,6 +27,7 @@ import {
   type AccessAction,
   type AccessFormKey,
   ACCESS_FORMS,
+  canDeleteForm,
   canDeleteRecords,
   canWriteAnything,
   effectiveFormPerms,
@@ -178,26 +180,38 @@ export async function canSeeFormPrice(user: AuthContext, formKey: AccessFormKey)
 }
 
 /**
- * ADR-232 (owner, 2026-10-15): deleting ANY record — a document, a master or
- * an uploaded file — needs L6 Super Admin. No tier and no per-page tick grants
- * it. Cancel, short close, reverse and close are NOT deletes; they keep their
- * own rights (`requireFormAccess` with edit / advance / approve).
+ * ADR-335 (owner, 2026-12-12; replaces the delete half of ADR-232): moving a
+ * record to Trash needs L6 Super Admin, EXCEPT on the pages in
+ * DELETE_TICK_FORMS (Item / Customer / Vendor Master), where the page's own
+ * 🗑 Delete tick also grants it. Pass that page as `formKey`; without one the
+ * L6-only rule applies (documents, the other masters, files). The record's own
+ * in-use check still runs on top. Cancel, short close, reverse and close are
+ * NOT deletes; they keep their own rights (`requireFormAccess`).
  *
  * `what` names the record in the refusal, e.g. "Route Cards".
  */
-export async function requireDeleteRight(user: AuthContext, what: string): Promise<void> {
-  if (await hasDeleteRight(user)) return;
+export async function requireDeleteRight(
+  user: AuthContext,
+  what: string,
+  formKey?: AccessFormKey,
+): Promise<void> {
+  if (await hasDeleteRight(user, formKey)) return;
+  if (formKey) {
+    throw new AuthorizationError(
+      `You need the Delete tick on ${formLabel(formKey)} to delete ${what}. Ask a Super Admin.`,
+    );
+  }
   throw new AuthorizationError(
     `Only an L6 Super Admin can delete ${what}. Ask a Super Admin to do it.`,
   );
 }
 
 /** Non-throwing twin of requireDeleteRight, for read paths that decide whether
- *  to offer Delete. Same rule as `canDeleteRecords` on the web. */
-export async function hasDeleteRight(user: AuthContext): Promise<boolean> {
+ *  to offer Delete. Same rule as `canDeleteForm` / `canDeleteRecords` on the web. */
+export async function hasDeleteRight(user: AuthContext, formKey?: AccessFormKey): Promise<boolean> {
   if (user.role === 'admin') return true;
   const eff = await getMyAccess(user);
-  return canDeleteRecords(eff);
+  return formKey ? canDeleteForm(eff, formKey) : canDeleteRecords(eff);
 }
 
 /**

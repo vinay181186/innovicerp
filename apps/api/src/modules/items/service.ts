@@ -32,6 +32,7 @@ import { type AuthContext, type DbTransaction, withUserContext } from '../../db/
 import { primeAccess, requireDeleteRight, requireFormAccess } from '../../lib/access';
 import { type DiffField, diffFields, softDeleteStamp } from '../../lib/audit-trail';
 import { withUniqueRetry } from '../../lib/db-retry';
+import { getItemUsage, itemInUseMessage } from '../../lib/item-usage';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
@@ -893,19 +894,27 @@ export async function softDeleteItem(
   reason: string,
   user: AuthContext,
 ): Promise<{ ok: true }> {
-  // ADR-232: deleting any record needs L6 Super Admin — no tier or tick grants it.
-  await requireDeleteRight(user, 'Items');
+  // ADR-335: L6 Super Admin, or the Delete tick on Item Master.
+  await requireDeleteRight(user, 'Items', 'item_create');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
+    // FOR UPDATE: a document that COMMITTED before this lock is counted below.
+    // Known gap (ADR-335, all deletes): a document save that checked the item
+    // before this lock waits on it, then still inserts, because the FK only
+    // asks that the row exists — document writers do not re-check deleted_at.
     const existing = await tx
       .select({ id: items.id, code: items.code, name: items.name })
       .from(items)
-      .where(and(eq(items.id, id), isNull(items.deletedAt)))
-      .limit(1);
+      .where(and(eq(items.id, id), eq(items.companyId, companyId), isNull(items.deletedAt)))
+      .limit(1)
+      .for('update');
     const row = existing[0];
     if (!row) {
       throw new NotFoundError('Item not found. It may have been moved to Trash.');
     }
+    // ADR-335: an item on any document, stock or master is never deleted.
+    const usage = await getItemUsage(tx, id, companyId);
+    if (usage.total > 0) throw new ConflictError(itemInUseMessage(usage), { usage });
     await tx
       .update(items)
       .set({ ...softDeleteStamp(user), updatedBy: user.id })

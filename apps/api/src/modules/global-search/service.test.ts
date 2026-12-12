@@ -19,6 +19,7 @@ const perms = (p: Partial<AccessFormPerms>): AccessFormPerms => ({
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: false,
   ...p,
 });
 

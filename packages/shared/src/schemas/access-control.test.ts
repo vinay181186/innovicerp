@@ -6,6 +6,7 @@ import { ACCESS_TIERS, accessTier, tierPermsForDept } from '../enums/access-cont
 import {
   accessFormPermsSchema,
   canAdvanceForm,
+  canDeleteForm,
   canDeleteRecords,
   canUndoChain,
   cascadeFormPerms,
@@ -230,5 +231,77 @@ describe('canUndoChain (migration 0266)', () => {
   it('a stored payload without the field parses to false', () => {
     const parsed = effectiveAccessSchema.parse({ fullAccess: false, departments: {}, forms: {} });
     expect(parsed.undoChain).toBe(false);
+  });
+});
+
+// ADR-335 (owner 2026-12-12): the 🗑 Delete tick per page replaces "delete = L6 only".
+describe('Delete tick (ADR-335)', () => {
+  const ITEM = 'item_create' as const;
+  const GRN = 'grn_create' as const;
+
+  it('no tier grants Delete — not even L5', () => {
+    for (const t of ['L1', 'L2', 'L3', 'L4', 'L5'] as const) {
+      expect(canDeleteForm(access({ departments: { store: t } }), ITEM)).toBe(false);
+    }
+  });
+
+  it('the page tick grants Delete on THAT page only', () => {
+    const eff = access({
+      departments: { store: 'L2' },
+      forms: { [ITEM]: ticks({ delete: true }) },
+    });
+    expect(canDeleteForm(eff, ITEM)).toBe(true);
+    expect(canDeleteForm(eff, GRN)).toBe(false);
+  });
+
+  it('Delete implies View (cascade) — a Delete-only tick can open the page', () => {
+    const eff = access({ forms: { [ITEM]: ticks({ delete: true }) } });
+    expect(effectiveFormPerms(eff, ITEM).view).toBe(true);
+    expect(cascadeFormPerms(ticks({ delete: true })).view).toBe(true);
+    expect(cascadeFormPerms(ticks({ edit: true, delete: true })).delete).toBe(true);
+    expect(cascadeFormPerms(ticks({ edit: true })).delete).toBe(false);
+  });
+
+  it('Hide page beats the Delete tick', () => {
+    const eff = access({
+      departments: { store: 'L3' },
+      forms: { [ITEM]: ticks({ delete: true, viewOff: true }) },
+    });
+    expect(canDeleteForm(eff, ITEM)).toBe(false);
+  });
+
+  it('the L7 Auditor never deletes, even with the tick', () => {
+    const eff = access({ auditor: true, forms: { [ITEM]: ticks({ delete: true }) } });
+    expect(canDeleteForm(eff, ITEM)).toBe(false);
+  });
+
+  it('L6 Super Admin deletes everywhere; canDeleteRecords stays L6-only', () => {
+    expect(canDeleteForm(access({ fullAccess: true }), ITEM)).toBe(true);
+    expect(canDeleteRecords(access({ fullAccess: true }))).toBe(true);
+    expect(
+      canDeleteRecords(
+        access({ departments: { store: 'L5' }, forms: { [ITEM]: ticks({ delete: true }) } }),
+      ),
+    ).toBe(false);
+  });
+
+  it('the tick works only on Item, Customer and Vendor Master', () => {
+    const SO = 'so_create' as const;
+    const MACHINE = 'machine_create' as const;
+    const eff = access({
+      departments: { sales: 'L5', production: 'L5' },
+      forms: { [SO]: ticks({ delete: true }), [MACHINE]: ticks({ delete: true }) },
+    });
+    expect(canDeleteForm(eff, SO)).toBe(false);
+    expect(canDeleteForm(eff, MACHINE)).toBe(false);
+    for (const k of ['item_create', 'client_create', 'vendor_create'] as const) {
+      expect(canDeleteForm(access({ forms: { [k]: ticks({ delete: true }) } }), k)).toBe(true);
+    }
+    expect(canDeleteForm(access({ fullAccess: true }), SO)).toBe(true);
+  });
+
+  it('a row stored before ADR-335 parses with delete false', () => {
+    const old = accessFormPermsSchema.parse({ view: true, entry: true, edit: true });
+    expect(old.delete).toBe(false);
   });
 });

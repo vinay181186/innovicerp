@@ -54,6 +54,12 @@ import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
 import { labelOf, ROLE_LABEL } from '../../lib/status-labels';
 import { emitActivityLog } from '../activity-log/service';
+import {
+  assertDeleteTickLock,
+  deleteTickChanges,
+  deleteTickLogDetail,
+  stripNonTickDeletes,
+} from './delete-tick';
 import { asJsonMap, getMyAccess, toEffectiveAccess } from './my-access';
 import { ACCESS_SF_COLUMNS } from './sf-columns';
 import { syncTokenIdentity } from '../../lib/sync-token-identity';
@@ -590,7 +596,9 @@ export async function saveUserAccess(
   const callerIsL6 = (await getMyAccess(user)).fullAccess === true;
 
   const cleanDepts = pruneDeptsMap(input.departments);
-  const cleanForms = cascadeFormsMap(pruneFormsMap(input.forms));
+  // ADR-335: a Delete tick on a page outside DELETE_TICK_FORMS is dropped
+  // BEFORE the cascade, so it neither is stored nor implies View.
+  const cleanForms = cascadeFormsMap(stripNonTickDeletes(pruneFormsMap(input.forms)));
   // L6 and L7 are mutually exclusive: Super Admin already reads everything
   // AND writes, so an account marked both is really just a Super Admin.
   // Resolving it here means the stored row can never say two things at once.
@@ -742,6 +750,24 @@ export async function saveUserAccess(
       );
     }
 
+    // ADR-335 — only an L6 Super Admin may GIVE a Delete tick; removing one is
+    // fine for any admin. Compared against the locked stored row, before any write.
+    const deleteTicks = deleteTickChanges(
+      {
+        fullAccess: existing?.fullAccess ?? false,
+        auditor: existing?.auditor ?? false,
+        departments: asJsonMap<AccessDeptsMap>(existing?.departments ?? {}),
+        forms: asJsonMap<AccessFormsMap>(existing?.forms ?? {}),
+      },
+      {
+        fullAccess: input.fullAccess,
+        auditor: input.auditor,
+        departments: cleanDepts,
+        forms: cleanForms,
+      },
+    );
+    assertDeleteTickLock(deleteTicks.given, callerIsL6);
+
     if (targetUser.role !== derivedRole) {
       await tx
         .update(users)
@@ -836,6 +862,8 @@ export async function saveUserAccess(
           }` +
           // 0266 — asked of canUndoChain (L6 implies it), not the raw tick.
           `; undo chain ${canUndoChain({ fullAccess: input.fullAccess, undoChain }) ? 'YES' : 'no'}` +
+          // ADR-335 — which Delete ticks this save gave (+) or removed (−).
+          deleteTickLogDetail(deleteTicks) +
           ` [role → ${labelOf(ROLE_LABEL, derivedRole)}]`,
         refId: userId,
       },

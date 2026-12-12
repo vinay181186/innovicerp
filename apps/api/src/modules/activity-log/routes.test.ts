@@ -29,6 +29,7 @@ const NO_PERMS: AccessFormPerms = {
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: false,
 };
 
 /** A Tasks L1 user; `hidden` ticks "Hide page" on Activity Log. */

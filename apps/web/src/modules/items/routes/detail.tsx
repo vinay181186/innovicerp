@@ -48,7 +48,7 @@ import {
   PendingChangeChip,
   headerPendingChange,
 } from '@/modules/document-edits/components/pending-change-chip';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { useItemBalance, useStoreTransactionsList } from '@/modules/store-transactions/api';
 import { TxnTypeBadge } from '@/modules/store-transactions/components/txn-type-badge';
 import { STORE_TXN_SOURCE_LABELS } from '@/modules/store-transactions/lib/txn-labels';
@@ -135,8 +135,8 @@ function ItemDetailPage(): React.JSX.Element {
   // Tier-driven, per department (Store). Was admin/manager for Edit and
   // admin-only for Delete.
   const canEdit = perms.edit;
-  // ADR-232 (owner, 2026-10-15): deleting any record is Super Admin only.
-  const canDelete = canDeleteRecords(eff);
+  // ADR-335: Delete = Super Admin, or anyone given the 🗑 Delete tick on this page.
+  const canDelete = canDeleteForm(eff, 'item_create');
   // "Raise PR" opens a new Purchase Request for this item — gated on the PR's
   // own entry right, the same gate /purchase-requests/new enforces.
   const canRaisePr = effectiveFormPerms(eff, 'pr_create').entry;
