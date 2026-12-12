@@ -489,13 +489,23 @@ export function effectiveFormPerms(
     // ADR-335: only the page's own 🗑 Delete tick grants Delete — never the
     // tier — and the L7 Auditor never deletes. A hidden page (viewOff) returned
     // NO_PERMS above, so it offers no Delete either.
-    delete: !ro && fromForm.delete,
+    delete: !ro && fromForm.delete && isDeleteTickForm(formKey),
   };
+}
+
+// ADR-335 (owner 2026-12-12): the 🗑 Delete tick exists ONLY on these master
+// pages, and each one refuses to delete a record that is in use (Customer /
+// Vendor: party-usage.ts; Item: item-usage.ts). Every other page — documents
+// and the other masters — stays L6 Super Admin only. Add a page here only after
+// its delete has an in-use block.
+export const DELETE_TICK_FORMS = ['item_create', 'client_create', 'vendor_create'] as const;
+export function isDeleteTickForm(formKey: string): boolean {
+  return (DELETE_TICK_FORMS as readonly string[]).includes(formKey);
 }
 
 // ADR-335 (owner, 2026-12-12; replaces the delete half of ADR-232): may this
 // person move a record of THIS page to Trash? L6 Super Admin always; anyone else
-// only with the page's 🗑 Delete tick. Cancel, short close, reverse and close are
+// only with the page's 🗑 Delete tick, which exists only on DELETE_TICK_FORMS. Cancel, short close, reverse and close are
 // not deletes; they keep their own rights. The web Delete button and the API
 // guard (`requireDeleteRight(user, formKey, what)`) both ask this one question.
 // The record's own in-use checks still apply on top.
@@ -506,9 +516,8 @@ export function canDeleteForm(
   return effectiveFormPerms(eff, formKey).delete;
 }
 
-// L6 Super Admin only, for the few deletes that belong to NO page tick (OSP
-// processes — Super Admin creates them too — and other people's saved reports).
-// Every page delete uses `canDeleteForm` instead (ADR-335).
+// L6 Super Admin only — every delete OUTSIDE DELETE_TICK_FORMS (documents, the
+// other masters, OSP processes, other people's saved reports). ADR-335.
 export function canDeleteRecords(eff: EffectiveAccess | null | undefined): boolean {
   return !!eff?.fullAccess;
 }

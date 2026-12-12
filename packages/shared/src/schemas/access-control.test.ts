@@ -285,6 +285,21 @@ describe('Delete tick (ADR-335)', () => {
     ).toBe(false);
   });
 
+  it('the tick works only on Item, Customer and Vendor Master', () => {
+    const SO = 'so_create' as const;
+    const MACHINE = 'machine_create' as const;
+    const eff = access({
+      departments: { sales: 'L5', production: 'L5' },
+      forms: { [SO]: ticks({ delete: true }), [MACHINE]: ticks({ delete: true }) },
+    });
+    expect(canDeleteForm(eff, SO)).toBe(false);
+    expect(canDeleteForm(eff, MACHINE)).toBe(false);
+    for (const k of ['item_create', 'client_create', 'vendor_create'] as const) {
+      expect(canDeleteForm(access({ forms: { [k]: ticks({ delete: true }) } }), k)).toBe(true);
+    }
+    expect(canDeleteForm(access({ fullAccess: true }), SO)).toBe(true);
+  });
+
   it('a row stored before ADR-335 parses with delete false', () => {
     const old = accessFormPermsSchema.parse({ view: true, entry: true, edit: true });
     expect(old.delete).toBe(false);
