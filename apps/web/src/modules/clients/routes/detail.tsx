@@ -15,7 +15,7 @@ import {
 } from '@innovic/shared';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { useHistoryTab } from '@/components/shared/document-history';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { undecidedChangesOf, usePendingEditForDoc } from '@/modules/document-edits/api';
@@ -102,10 +102,10 @@ function ClientDetailPage(): React.JSX.Element {
     await navigate({ to: '/clients', replace: true });
   };
 
-  // Tier-driven, per department (client_create sits in Sales). Delete is not
-  // one of the page ticks: ADR-232 makes it L6 Super Admin only.
+  // Tier-driven, per department (client_create sits in Sales). Delete is
+  // its own 🗑 Delete tick (ADR-335): Super Admin, or anyone given the tick.
   const canEdit = perms.edit;
-  const canDelete = canDeleteRecords(eff); // ADR-232: delete = L6 Super Admin only
+  const canDelete = canDeleteForm(eff, 'client_create'); // ADR-335
 
   return (
     <div>

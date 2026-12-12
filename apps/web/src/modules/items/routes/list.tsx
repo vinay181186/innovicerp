@@ -57,7 +57,7 @@ import { MasterImportDialog } from '@/components/shared/master-import-dialog';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { apiDownload } from '@/lib/api';
 import { LIST_PAGE_SIZE, pageOffset, pageSearchParam, useClampPage } from '@/lib/list-paging';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Button, Icon } from '@/ui/core';
 import { DataTable, Panel } from '@/ui/data';
@@ -178,8 +178,8 @@ function ItemsListPage(): React.JSX.Element {
 
   const canCreate = perms.entry;
   const canEdit = perms.edit;
-  // ADR-232 (owner, 2026-10-15): deleting any record is Super Admin only.
-  const canDelete = canDeleteRecords(eff);
+  // ADR-335: Delete = Super Admin, or anyone given the 🗑 Delete tick on this page.
+  const canDelete = canDeleteForm(eff, 'item_create');
 
   const softDelete = useSoftDeleteItem();
   // ADR-197: Delete asks for a reason — the row's Delete opens this dialog.

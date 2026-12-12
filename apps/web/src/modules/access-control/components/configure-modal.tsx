@@ -68,7 +68,7 @@ import {
 } from '@innovic/shared';
 import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMyAccess } from '@/lib/access-control';
+import { isDeleteTickForm, useMyAccess } from '@/lib/access-control';
 import { useOpenedVersion } from '@/lib/use-opened-version';
 import { useRecordWatch } from '@/lib/use-record-watch';
 import { useUpdateUser, useUser } from '@/modules/users/api';
@@ -85,7 +85,10 @@ interface Props {
 
 type FormPerms = AccessFormPerms;
 type DeptTiers = Record<string, AccessTierKey>;
-type Action = 'view' | 'entry' | 'advance' | 'edit' | 'approve' | 'price';
+type Action = 'view' | 'entry' | 'advance' | 'edit' | 'approve' | 'price' | 'delete';
+// The actions that have a per-page OFF switch. Delete (ADR-335) has none: no
+// tier grants it, so there is nothing to switch off — it is only ever added.
+type OffAction = Exclude<Action, 'delete'>;
 
 /** One row of the Special Rights section — tick + label + hint. */
 const SPECIAL_ROW: React.CSSProperties = {
@@ -96,13 +99,24 @@ const SPECIAL_ROW: React.CSSProperties = {
   background: 'var(--bg2)',
 };
 
-// The six checkbox columns, in display order. `advance` (ADR-231 — move a
+// The seven checkbox columns, in display order. `advance` (ADR-231 — move a
 // saved record to its next step) sits between Entry and Edit; `price`
-// (can-see-money) sits after Approve.
-const ACTIONS: readonly Action[] = ['view', 'entry', 'advance', 'edit', 'approve', 'price'];
+// (can-see-money) sits after Approve; `delete` (ADR-335 — the 🗑 Delete tick)
+// is last, and its box shows only on DELETE_TICK_FORMS rows.
+const ACTIONS: readonly Action[] = [
+  'view',
+  'entry',
+  'advance',
+  'edit',
+  'approve',
+  'price',
+  'delete',
+];
 // ADR-232: the write actions an L7 Auditor never holds, and the one reason shown
 // on every box / tier switch that is locked because of it.
-const AUDITOR_LOCKED_ACTIONS: readonly Action[] = ['entry', 'advance', 'edit', 'approve'];
+const AUDITOR_LOCKED_ACTIONS: readonly Action[] = ['entry', 'advance', 'edit', 'approve', 'delete'];
+// ADR-335: only an L6 Super Admin may GIVE Delete; anyone may take it away.
+const DELETE_LOCK_TITLE = 'Only a Super Admin can give Delete';
 const AUDITOR_LOCK_TITLE = 'Auditor is view-only';
 
 const NO_PERMS: FormPerms = {
@@ -118,12 +132,13 @@ const NO_PERMS: FormPerms = {
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: false,
 };
 
 // The stored "OFF switch" field that backs each action's per-page removal.
 // Ticking a tier-granted box off writes the matching flag; the resolver
 // (effectiveFormPerms) subtracts it. Mirror of the long-standing priceOff.
-const OFF_FIELD: Record<Action, keyof FormPerms> = {
+const OFF_FIELD: Record<OffAction, keyof FormPerms> = {
   view: 'viewOff',
   entry: 'entryOff',
   advance: 'advanceOff',
@@ -170,7 +185,7 @@ const TIER_SHORT: Record<string, string> = {
 // View / Entry / Advance / Edit / Approve / See-Price columns line up under one
 // another. Seven columns are sized to fit the modal width with NO horizontal
 // scrollbar — the short-caption columns were trimmed to make room for Advance.
-const FORM_GRID = '1fr 44px 44px 58px 44px 58px 58px';
+const FORM_GRID = '1fr 44px 44px 58px 44px 58px 58px 44px';
 
 function roleBadgeClass(role: string): string {
   if (role === 'admin') return 'b-red';
@@ -187,6 +202,7 @@ const ACTION_COLOR: Record<Action, string> = {
   edit: 'var(--green)',
   approve: 'var(--purple)',
   price: 'var(--orange)',
+  delete: 'var(--red)',
 };
 
 // Short column captions. `price` shows as "See ₹" so the money column reads at
@@ -198,6 +214,7 @@ const ACTION_LABEL: Record<Action, string> = {
   edit: 'Edit',
   approve: 'Approve',
   price: 'See ₹',
+  delete: '🗑 Delete',
 };
 
 const ACTION_HINT: Record<Action, string> = {
@@ -210,6 +227,8 @@ const ACTION_HINT: Record<Action, string> = {
   price:
     'Can See Price = see rates, amounts, totals & costs on this form. ' +
     'Click a tier-granted tick to force money OFF for this one form.',
+  delete:
+    'May move this master to Trash — refused while it is used on any document. Only a Super Admin can give it.',
 };
 
 export function ConfigureAccessModal({ userId, userName, onClose }: Props): React.JSX.Element {
@@ -353,7 +372,10 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     setMainDept(src.mainDept ?? '');
     const tiers = loadDeptTiers(src.departments);
     setDepartments(tiers);
-    setForms(fillForms(src.forms));
+    // ADR-335: only L6 may give Delete, so for anyone else a copy keeps the
+    // Delete ticks this box already holds (same rule as Undo chain above).
+    const copied = fillForms(src.forms);
+    setForms((prev) => (callerIsL6 ? copied : keepDeleteTicks(copied, prev)));
     setExpanded(defaultExpanded(tiers, src.mainDept ?? ''));
     const who = userList.data?.items.find((u) => u.userId === copyFromId);
     setCopiedFrom(who?.userName ?? who?.userEmail ?? 'the selected user');
@@ -432,6 +454,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
       advanceOff: false,
       editOff: false,
       approveOff: false,
+      // ADR-335: no tier ever grants Delete — it is only the page's own tick.
+      delete: false,
     };
   }
 
@@ -457,8 +481,11 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
         advanceOff: cur.advanceOff,
         editOff: cur.editOff,
         approveOff: cur.approveOff,
+        delete: cur.delete,
       };
       for (const a of ACTIONS) {
+        // ADR-335: a Delete tick only counts on a page that offers the box.
+        if (a === 'delete' && !isDeleteTickForm(f.key)) continue;
         const fromTier = fullAccess || (auditor && (a === 'view' || a === 'price')) || base[a];
         if (own[a] && !fromTier) n++;
       }
@@ -494,6 +521,16 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     setForms((prev) => {
       const cur = prev[key] ?? { ...NO_PERMS };
       const next: FormPerms = { ...cur };
+
+      // ── ADR-335: the 🗑 Delete tick. No tier grants it, so it is always the
+      // additive World 2 shape; ticking it gives View (a page you cannot open
+      // offers no Delete button). Only an L6 caller may tick it on — the box is
+      // disabled otherwise — but anyone may take it off.
+      if (action === 'delete') {
+        next.delete = !cur.delete;
+        if (next.delete) next.view = true;
+        return { ...prev, [key]: next };
+      }
 
       // ── World 1: subtract a tier-granted action for this one page ──
       if (tierGrants) {
@@ -615,7 +652,9 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     setMainDept(m.mainDept ?? '');
     const tiers = loadDeptTiers(m.departments);
     setDepartments(tiers);
-    setForms(fillForms(m.forms));
+    // ADR-335: a pasted matrix cannot give Delete unless the caller is L6.
+    const pasted = fillForms(m.forms);
+    setForms((prev) => (callerIsL6 ? pasted : keepDeleteTicks(pasted, prev)));
     setExpanded(defaultExpanded(tiers, m.mainDept ?? ''));
     setShowImport(false);
     setImportText('');
@@ -1428,7 +1467,12 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
                               style={{
                                 fontSize: 'var(--fs-xs)',
                                 letterSpacing: '0.06em',
-                                color: a === 'price' ? 'var(--orange2)' : 'var(--text3)',
+                                color:
+                                  a === 'price'
+                                    ? 'var(--orange2)'
+                                    : a === 'delete'
+                                      ? 'var(--red2)'
+                                      : 'var(--text3)',
                                 textAlign: 'center',
                                 whiteSpace: 'nowrap',
                               }}
@@ -1447,6 +1491,10 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
                                     ₹
                                   </span>
                                 </>
+                              ) : a === 'delete' ? (
+                                // Short caption so the column stays 44px wide;
+                                // the full "🗑 Delete" + hint is on hover.
+                                <span aria-label={ACTION_LABEL.delete}>🗑 Del</span>
                               ) : (
                                 ACTION_LABEL[a]
                               )}
@@ -1473,6 +1521,7 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
                             advanceOff: cur.advanceOff,
                             editOff: cur.editOff,
                             approveOff: cur.approveOff,
+                            delete: cur.delete,
                           };
                           // On an OFF-switch department every box is a single
                           // toggle against the tier; elsewhere only money is.
@@ -1493,6 +1542,56 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
                             >
                               <span style={{ fontSize: 'var(--fs-sm)' }}>{f.label}</span>
                               {ACTIONS.map((action) => {
+                                // ── ADR-335: the 🗑 Delete box. Only on Item /
+                                // Customer / Vendor Master; every other row keeps
+                                // an empty cell so the grid never shifts.
+                                if (action === 'delete') {
+                                  if (!isDeleteTickForm(f.key)) return <span key={action} />;
+                                  const delAuditorLock = auditor && !fullAccess;
+                                  const delForcedByHide = pageHidden;
+                                  const delChecked =
+                                    fullAccess ||
+                                    (!delAuditorLock && !delForcedByHide && cur.delete);
+                                  // Only L6 may GIVE it: an unticked box is locked
+                                  // for anyone else, a ticked one may still be
+                                  // unticked.
+                                  const delL6Lock = !callerIsL6 && !cur.delete;
+                                  const delLocked =
+                                    disabled ||
+                                    fullAccess ||
+                                    delAuditorLock ||
+                                    delForcedByHide ||
+                                    delL6Lock;
+                                  return (
+                                    <span key={action} style={{ textAlign: 'center' }}>
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`${ACTION_LABEL.delete} — ${f.label}`}
+                                        disabled={delLocked}
+                                        checked={delChecked}
+                                        onChange={() => toggleAction(f.key, 'delete', false)}
+                                        title={
+                                          fullAccess
+                                            ? 'Included in L6 Super Admin'
+                                            : delAuditorLock
+                                              ? AUDITOR_LOCK_TITLE
+                                              : delForcedByHide
+                                                ? 'Page is hidden (View removed). Tick View to use this page again.'
+                                                : delL6Lock
+                                                  ? DELETE_LOCK_TITLE
+                                                  : cur.delete
+                                                    ? 'Delete given on this page. Click to take it away.'
+                                                    : ACTION_HINT.delete
+                                        }
+                                        style={{
+                                          width: 16,
+                                          height: 16,
+                                          accentColor: ACTION_COLOR.delete,
+                                        }}
+                                      />
+                                    </span>
+                                  );
+                                }
                                 const isPrice = action === 'price';
                                 // Does the department TIER grant this action?
                                 // (Money follows tierSeesPrice, already folded
@@ -1682,6 +1781,17 @@ function defaultExpanded(tiers: DeptTiers, main: string): Set<string> {
 
 // Every known form key present, so the table renders fully and a save never
 // silently drops a row the admin never touched.
+// ADR-335: carry every page's 🗑 Delete tick over from `prev` into `next` —
+// used when a non-L6 admin copies or pastes a matrix, so neither can give it.
+function keepDeleteTicks(
+  next: Record<string, FormPerms>,
+  prev: Record<string, FormPerms>,
+): Record<string, FormPerms> {
+  const out: Record<string, FormPerms> = {};
+  for (const [k, v] of Object.entries(next)) out[k] = { ...v, delete: prev[k]?.delete ?? false };
+  return out;
+}
+
 function fillForms(m: Record<string, AccessFormPerms>): Record<string, FormPerms> {
   const filled: Record<string, FormPerms> = {};
   for (const f of ACCESS_FORMS) {

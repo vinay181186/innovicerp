@@ -35,7 +35,7 @@ import { MasterImportDialog } from '@/components/shared/master-import-dialog';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { apiDownload } from '@/lib/api';
 import { LIST_PAGE_SIZE, pageOffset, pageSearchParam, useClampPage } from '@/lib/list-paging';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Button, Icon } from '@/ui/core';
 import { DataTable, Panel } from '@/ui/data';
@@ -138,8 +138,8 @@ function ClientsListPage(): React.JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; code: string } | null>(null);
   const canAdd = perms.entry;
   const canEdit = perms.edit;
-  // ADR-232: deleting any record is L6 Super Admin only; Edit is the Edit tick.
-  const canDelete = canDeleteRecords(eff);
+  // ADR-335: Delete = Super Admin or the 🗑 Delete tick; Edit is the Edit tick.
+  const canDelete = canDeleteForm(eff, 'client_create');
 
   // Excel import — ONE shared dialog (components/shared/master-import-dialog):
   // Import Type (Insert new / Update existing by Code) → preview (dryRun, the

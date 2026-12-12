@@ -38,6 +38,10 @@ export {
   canPrintDrawings,
   canAdvanceForm,
   canDeleteRecords,
+  // ADR-335 — the 🗑 Delete tick on Item / Customer / Vendor Master.
+  canDeleteForm,
+  DELETE_TICK_FORMS,
+  isDeleteTickForm,
   canEditForm,
   canApproveForm,
   effectiveFormPerms,

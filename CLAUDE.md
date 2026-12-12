@@ -1200,7 +1200,8 @@ ADR-230 is the design; this section is how to apply it.
    limits and edits follow §20.
 6. **Permissions:** page via `canOpenPage` (`packages/shared/src/lib/page-access.ts`),
    buttons via `effectiveFormPerms` (`packages/shared/src/schemas/access-control.ts`) —
-   ADR-232/234. The server enforces; the screen only hides.
+   ADR-232/234. The server enforces; the screen only hides. Delete: L6 only, except the 🗑
+   Delete tick on Item / Customer / Vendor Master (`canDeleteForm`, ADR-335; in use = refused).
 7. **Components from `apps/web/src/ui/`** — never hand-roll a dropdown, table, file input
    or `window.confirm()`:
 

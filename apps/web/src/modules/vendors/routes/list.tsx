@@ -47,7 +47,7 @@ import { MasterImportDialog } from '@/components/shared/master-import-dialog';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { apiDownload } from '@/lib/api';
 import { LIST_PAGE_SIZE, pageOffset, pageSearchParam, useClampPage } from '@/lib/list-paging';
-import { canDeleteRecords, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { canDeleteForm, effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Button, Icon } from '@/ui/core';
 import { DataTable, Panel } from '@/ui/data';
@@ -146,13 +146,13 @@ function VendorsListPage(): React.JSX.Element {
   //   Add / Excel import (Insert new)      -> entry  (L2 Data Entry and up)
   //   Edit / Excel import (Update existing) -> edit   (L3 Editor and up; L2
   //     creates but cannot alter)
-  //   Del                -> Super Admin only (ADR-232).
+  //   Del                -> Super Admin or the 🗑 Delete tick (ADR-335).
   const { data: eff } = useMyAccess();
   const perms = effectiveFormPerms(eff, 'vendor_create');
   const canAdd = perms.entry;
   const canEdit = perms.edit;
-  // ADR-232 (owner, 2026-10-15): deleting any record is Super Admin only.
-  const canDelete = canDeleteRecords(eff);
+  // ADR-335: Delete = Super Admin, or anyone given the 🗑 Delete tick on this page.
+  const canDelete = canDeleteForm(eff, 'vendor_create');
 
   const setStatus = useCallback(
     (status: 'active' | 'inactive' | undefined) => {

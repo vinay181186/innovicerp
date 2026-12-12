@@ -845,16 +845,19 @@ export async function softDeleteVendor(
   reason: string,
   user: AuthContext,
 ): Promise<{ ok: true }> {
-  // ADR-232: deleting any record needs L6 Super Admin — no tier or tick grants it.
-  await requireDeleteRight(user, 'Vendors');
+  // ADR-335: L6 Super Admin, or the Delete tick on Vendor Master.
+  await requireDeleteRight(user, 'Vendors', 'vendor_create');
   const companyId = requireCompany(user);
   return withUserContext(user, async (tx) => {
     // The whole row, read BEFORE the update — the "before" of Before → After.
     const existing = await tx
       .select()
       .from(vendors)
-      .where(and(eq(vendors.id, id), isNull(vendors.deletedAt)))
-      .limit(1);
+      .where(and(eq(vendors.id, id), eq(vendors.companyId, companyId), isNull(vendors.deletedAt)))
+      .limit(1)
+      // ADR-335: a non-L6 with the Delete tick may delete now — own company only,
+      // and the row is locked so the usage count below and the update agree (§20.3).
+      .for('update');
     const before = existing[0];
     if (!before) throw new NotFoundError('Vendor not found. It may have been moved to Trash.');
     // Owner D3 (2026-12-03): a vendor on any document is not deleted.
@@ -863,7 +866,7 @@ export async function softDeleteVendor(
     await tx
       .update(vendors)
       .set({ ...softDeleteStamp(user), updatedBy: user.id })
-      .where(eq(vendors.id, id));
+      .where(and(eq(vendors.id, id), eq(vendors.companyId, companyId)));
     await emitActivityLog(
       tx,
       {
