@@ -98,6 +98,13 @@ export const accessFormPermsSchema = z.object({
   advanceOff: z.boolean().default(false),
   editOff: z.boolean().default(false),
   approveOff: z.boolean().default(false),
+  // `delete` = the 🗑 Delete tick (ADR-335, owner 2026-12-12; replaces the
+  // "delete = L6 only" half of ADR-232). May this person move a record of THIS
+  // page to Trash? No department tier grants it — only this tick (or L6 Super
+  // Admin). Only an L6 may GIVE it; anyone who may save access may take it away
+  // (a tier change wipes the department's ticks, Delete included). Delete ⇒ View.
+  // Defaults false, so every row stored before ADR-335 deletes nothing.
+  delete: z.boolean().default(false),
 });
 export type AccessFormPerms = z.infer<typeof accessFormPermsSchema>;
 
@@ -256,6 +263,7 @@ const NO_PERMS: AccessFormPerms = {
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: false,
 };
 const ALL_PERMS: AccessFormPerms = {
   view: true,
@@ -270,6 +278,7 @@ const ALL_PERMS: AccessFormPerms = {
   advanceOff: false,
   editOff: false,
   approveOff: false,
+  delete: true,
 };
 
 export function emptyFormPerms(): AccessFormPerms {
@@ -299,18 +308,33 @@ export function cascadeFormPerms(p: AccessFormPerms): AccessFormPerms {
     editOff: p.editOff,
     approveOff: p.approveOff,
   };
+  // ADR-335: Delete passes through and implies View (a page you cannot open
+  // offers no Delete button). It never implies or is implied by a write action.
+  const del = p.delete;
   if (p.edit) {
-    return { view: true, entry: true, advance: true, edit: true, approve, price, ...off };
+    return {
+      view: true,
+      entry: true,
+      advance: true,
+      edit: true,
+      approve,
+      price,
+      ...off,
+      delete: del,
+    };
   }
-  if (p.entry) return { view: true, entry: true, advance, edit: false, approve, price, ...off };
+  if (p.entry) {
+    return { view: true, entry: true, advance, edit: false, approve, price, ...off, delete: del };
+  }
   return {
-    view: p.view || approve || advance,
+    view: p.view || approve || advance || del,
     entry: false,
     advance,
     edit: false,
     approve,
     price,
     ...off,
+    delete: del,
   };
 }
 
@@ -462,13 +486,29 @@ export function effectiveFormPerms(
     editOff: fromForm.editOff,
     approveOff: fromForm.approveOff,
     priceOff: fromForm.priceOff,
+    // ADR-335: only the page's own 🗑 Delete tick grants Delete — never the
+    // tier — and the L7 Auditor never deletes. A hidden page (viewOff) returned
+    // NO_PERMS above, so it offers no Delete either.
+    delete: !ro && fromForm.delete,
   };
 }
 
-// ADR-232 (owner, 2026-10-15): deleting ANY record — document, master or
-// uploaded file — needs L6 Super Admin. No tier or per-page tick grants it.
-// Cancel, short close, reverse and close are not deletes; they keep their own
-// rights. Web buttons and the API guard both ask this one question.
+// ADR-335 (owner, 2026-12-12; replaces the delete half of ADR-232): may this
+// person move a record of THIS page to Trash? L6 Super Admin always; anyone else
+// only with the page's 🗑 Delete tick. Cancel, short close, reverse and close are
+// not deletes; they keep their own rights. The web Delete button and the API
+// guard (`requireDeleteRight(user, formKey, what)`) both ask this one question.
+// The record's own in-use checks still apply on top.
+export function canDeleteForm(
+  eff: EffectiveAccess | null | undefined,
+  formKey: AccessFormKey,
+): boolean {
+  return effectiveFormPerms(eff, formKey).delete;
+}
+
+// L6 Super Admin only, for the few deletes that belong to NO page tick (OSP
+// processes — Super Admin creates them too — and other people's saved reports).
+// Every page delete uses `canDeleteForm` instead (ADR-335).
 export function canDeleteRecords(eff: EffectiveAccess | null | undefined): boolean {
   return !!eff?.fullAccess;
 }
