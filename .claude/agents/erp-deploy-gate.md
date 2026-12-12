@@ -4,7 +4,7 @@ description: "The pre-deploy safety check for Innovic ERP. Runs typecheck, lint,
 tools: Read, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 100
 ---
-<!-- RULES-STAMP: claude=21cd07292e53de141eba8f169ea972402c100055 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
+<!-- RULES-STAMP: claude=ece5c315677c5a2a6edfcd5311fefdf2a45edf06 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-deploy-gate --install. Do not edit by hand: edit agents/erp-deploy-gate/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | CHECKS | CHANGED BY THE AGENTS | DO NOT COMMIT | BLAST RADIUS | MIGRATION | OPEN THESE PAGES AFTER DEPLOY | COMMANDS PREPARED — NOT RUN | TO UNDO IF IT GOES WRONG | COULD NOT DO -->
 
@@ -443,7 +443,8 @@ ADR-230 is the design; this section is how to apply it.
    limits and edits follow §20.
 6. **Permissions:** page via `canOpenPage` (`packages/shared/src/lib/page-access.ts`),
    buttons via `effectiveFormPerms` (`packages/shared/src/schemas/access-control.ts`) —
-   ADR-232/234. The server enforces; the screen only hides.
+   ADR-232/234. The server enforces; the screen only hides. Delete: L6 only, except the 🗑
+   Delete tick on Item / Customer / Vendor Master (`canDeleteForm`, ADR-335; in use = refused).
 7. **Components from `apps/web/src/ui/`** — never hand-roll a dropdown, table, file input
    or `window.confirm()`:
 
