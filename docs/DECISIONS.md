@@ -17158,12 +17158,12 @@ delete items" — while a master that is used anywhere can never be deleted.
 
 ### Delete vs the other ways out
 
-| Action | For | Right |
-|---|---|---|
-| Delete (Trash) | made by mistake, never used | Delete tick (3 masters) / L6 |
-| Cancel (ADR-235) | a real document that must stop | page rights + approver |
-| Short close / Close | finished with less qty | Advance (ADR-231) |
-| Undo chain (0266) | step back everything on one SO / JWSO line | Undo chain tick, given by L6 |
+| Action              | For                                        | Right                        |
+| ------------------- | ------------------------------------------ | ---------------------------- |
+| Delete (Trash)      | made by mistake, never used                | Delete tick (3 masters) / L6 |
+| Cancel (ADR-235)    | a real document that must stop             | page rights + approver       |
+| Short close / Close | finished with less qty                     | Advance (ADR-231)            |
+| Undo chain (0266)   | step back everything on one SO / JWSO line | Undo chain tick, given by L6 |
 
 ### Alternatives Considered
 

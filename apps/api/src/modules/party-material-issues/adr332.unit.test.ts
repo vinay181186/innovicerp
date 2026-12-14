@@ -4,7 +4,7 @@
 // customer-RM branch SQL). The DB paths are in adr332.test.ts.
 
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { jwCardRefusal } from '../store-issues/guard';
 import { pmiHeaderSelect, pmiLineSelect, pmiWhere } from '../store-issues/customer-rm-rows';
 import {
@@ -15,6 +15,21 @@ import {
 } from '../store-issues/sf-columns';
 import { issuedToLogTail } from './issued-to';
 import { customerMaterialFigures } from './register';
+
+// Database-free: guard.ts pulls in modules that read the settings at load time. Give them
+// placeholders (never used to connect — the database client is stubbed) so CI, which has
+// no database settings, can run this file.
+vi.hoisted(() => {
+  const placeholder: Record<string, string> = {
+    DATABASE_URL: 'postgres://unit:unit@127.0.0.1:1/unit',
+    DATABASE_URL_POOLED: 'postgres://unit:unit@127.0.0.1:1/unit',
+    SUPABASE_URL: 'http://127.0.0.1:1',
+    SUPABASE_ANON_KEY: 'unit-test-placeholder-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'unit-test-placeholder-key',
+  };
+  for (const [k, v] of Object.entries(placeholder)) process.env[k] ??= v;
+});
+vi.mock('../../db/client', () => ({ db: {} }));
 
 const dialect = new PgDialect();
 const RM = { rmItemCode: 'P-100-RM', rmItemName: 'P-100 bar', uom: 'NOS', stock: 12 };
