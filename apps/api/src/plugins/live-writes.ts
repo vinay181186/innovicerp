@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
+import { IDEMPOTENT_REPLAYED_HEADER } from '../lib/idempotency-headers';
 import { type LiveWriteCollector, runWithLiveCollector } from '../modules/live-updates/collector';
 import type { LiveHub } from '../modules/live-updates/hub';
 import { StreamRegistry } from '../modules/live-updates/service';
@@ -18,9 +19,11 @@ import { resolveLiveChanges } from '../modules/live-updates/table-map';
 // onResponse, not onSend: it runs once the response has gone out, by which
 // time the handler's transaction committed long ago — so a browser that hears
 // the doorbell and re-reads cannot read the state from before the write.
-// A 4xx / 5xx means the transaction rolled back (or never ran), and an
-// Idempotency-Key replay (ADR-172) never runs the handler, so neither records
-// anything; nothing false is ever announced.
+// A 4xx / 5xx means the transaction rolled back (or never ran), so nothing is
+// announced. An Idempotency-Key replay (ADR-172) is 2xx but never runs the
+// handler: it records no document, yet the route alone would still name its
+// tables — so a reply marked `idempotent-replayed` is skipped too (the first
+// run already announced that write). Nothing false is ever announced.
 //
 // The onRequest hook uses the callback form on purpose: AsyncLocalStorage.run
 // must wrap `done()` so every later hook and the handler inherit the store
@@ -69,6 +72,7 @@ const liveWritesPluginImpl: FastifyPluginAsync<LiveWritesPluginOptions> = async 
     if (!collector) return;
     req.liveWrites = null;
     if (reply.statusCode < HTTP_OK_MIN || reply.statusCode > HTTP_OK_MAX) return;
+    if (reply.getHeader(IDEMPOTENT_REPLAYED_HEADER) !== undefined) return;
     const companyId = req.user?.companyId;
     if (!companyId) return;
     try {
@@ -83,6 +87,8 @@ const liveWritesPluginImpl: FastifyPluginAsync<LiveWritesPluginOptions> = async 
 
   // End open streams before the server waits for its connections to drain —
   // an SSE response never finishes on its own and would hold close() open.
+  // Each gets a last `event: bye` first, so the browser redials at once
+  // without reporting a drop (apps/web …/transports/sse-transport.ts).
   app.addHook('preClose', async () => {
     app.liveStreams.closeAll();
   });

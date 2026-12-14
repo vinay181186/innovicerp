@@ -20,12 +20,19 @@
 
 import type { LiveChange } from '@innovic/shared';
 import type { FastifyBaseLogger } from 'fastify';
-import IORedis, { type Redis } from 'ioredis';
+import IORedis, { type RedisOptions } from 'ioredis';
 import { LIVE_REDIS_CHANNEL_PREFIX } from './constants';
 import { parseLiveMessage } from './schema';
 
 export type LiveListener = (changes: readonly LiveChange[]) => void;
 export type HubLog = Pick<FastifyBaseLogger, 'info' | 'warn'>;
+
+/** One listener's hold on a company (see LiveHub.subscribe). */
+export interface LiveSubscription {
+  /** Settles when the company can be heard; rejects if the bus refused. */
+  ready: Promise<void>;
+  unsubscribe(): void;
+}
 
 /** The cross-replica wire. Redis in production; a fake in tests. */
 export interface LiveBus {
@@ -41,6 +48,10 @@ export const liveChannel = (companyId: string): string =>
 
 export class LiveHub {
   private readonly listeners = new Map<string, Set<LiveListener>>();
+  /** Redis mode: the SUBSCRIBE per company, pending or acknowledged. */
+  private readonly joins = new Map<string, Promise<void>>();
+  /** Redis mode: the last PUBLISH failed (an outage is logged once). */
+  private publishDown = false;
   readonly mode: 'redis' | 'in-process';
 
   constructor(
@@ -59,24 +70,33 @@ export class LiveHub {
     });
   }
 
-  /** Listen to one company. Returns the function that stops listening. */
-  subscribe(companyId: string, listener: LiveListener): () => void {
+  /**
+   * Listen to one company. `ready` settles once this replica can actually hear
+   * the company: at once in-process, and only after Redis acknowledged the
+   * SUBSCRIBE in Redis mode — a stream must not say `ready` before that, or a
+   * save in the gap is lost while the browser believes it is live. It rejects
+   * when the SUBSCRIBE failed; the next listener for the company tries again.
+   */
+  subscribe(companyId: string, listener: LiveListener): LiveSubscription {
     let set = this.listeners.get(companyId);
     if (!set) {
       set = new Set();
       this.listeners.set(companyId, set);
-      this.bus?.subscribe(liveChannel(companyId)).catch((err: unknown) => {
-        this.log.warn({ err, companyId }, 'live-updates: redis subscribe failed');
-      });
     }
     set.add(listener);
-    return () => {
-      const current = this.listeners.get(companyId);
-      if (!current?.delete(listener) || current.size > 0) return;
-      this.listeners.delete(companyId);
-      this.bus?.unsubscribe(liveChannel(companyId)).catch((err: unknown) => {
-        this.log.warn({ err, companyId }, 'live-updates: redis unsubscribe failed');
-      });
+    const ready = this.join(companyId);
+    return {
+      ready,
+      unsubscribe: () => {
+        const current = this.listeners.get(companyId);
+        if (!current?.delete(listener) || current.size > 0) return;
+        this.listeners.delete(companyId);
+        if (!this.bus) return;
+        this.joins.delete(companyId);
+        this.bus.unsubscribe(liveChannel(companyId)).catch((err: unknown) => {
+          this.log.warn({ err, companyId }, 'live-updates: redis unsubscribe failed');
+        });
+      },
     };
   }
 
@@ -88,11 +108,22 @@ export class LiveHub {
       this.deliver(companyId, changes);
       return;
     }
-    this.bus.publish(liveChannel(companyId), JSON.stringify({ changes })).catch((err: unknown) => {
-      // Redis is down: at least this replica's own listeners hear it.
-      this.log.warn({ err, companyId }, 'live-updates: redis publish failed — local only');
-      this.deliver(companyId, changes);
-    });
+    this.bus.publish(liveChannel(companyId), JSON.stringify({ changes })).then(
+      () => {
+        if (!this.publishDown) return;
+        this.publishDown = false;
+        this.log.info('live-updates: redis publish working again');
+      },
+      (err: unknown) => {
+        // Redis is down: at least this replica's own listeners hear it. Logged
+        // once per outage — every save would otherwise add a line.
+        if (!this.publishDown) {
+          this.publishDown = true;
+          this.log.warn({ err, companyId }, 'live-updates: redis publish failed — local only');
+        }
+        this.deliver(companyId, changes);
+      },
+    );
   }
 
   /** Open listeners — for one company, or all. */
@@ -105,7 +136,22 @@ export class LiveHub {
 
   async close(): Promise<void> {
     this.listeners.clear();
+    this.joins.clear();
     await this.bus?.close();
+  }
+
+  /** The company's channel join, shared by every listener that arrives while
+   *  it is pending or done. A failed join is forgotten so the next one retries. */
+  private join(companyId: string): Promise<void> {
+    if (!this.bus) return Promise.resolve();
+    const existing = this.joins.get(companyId);
+    if (existing) return existing;
+    const joined = this.bus.subscribe(liveChannel(companyId));
+    this.joins.set(companyId, joined);
+    joined.catch(() => {
+      if (this.joins.get(companyId) === joined) this.joins.delete(companyId);
+    });
+    return joined;
   }
 
   private deliver(companyId: string, changes: readonly LiveChange[]): void {
@@ -121,17 +167,27 @@ export class LiveHub {
   }
 }
 
-function buildRedis(url: string): Redis {
-  // Same options as lib/queue.ts: no per-command retry cap, so a command
-  // issued during a reconnect waits for it instead of failing.
-  return new IORedis(url, { maxRetriesPerRequest: null, enableReadyCheck: false });
-}
+/** Same options as lib/queue.ts: no per-command retry cap, so a command
+ *  issued during a reconnect waits for it instead of failing. */
+export const LIVE_SUBSCRIBER_REDIS_OPTIONS: RedisOptions = {
+  maxRetriesPerRequest: null,
+  enableReadyCheck: false,
+};
+
+/** The publisher must NOT wait: with an offline queue a PUBLISH during an
+ *  outage hangs until Redis is back (the queue growing with every save), so
+ *  the local-only fallback in LiveHub.publish never runs. Without it the
+ *  PUBLISH rejects at once and this replica's own listeners still hear. */
+export const LIVE_PUBLISHER_REDIS_OPTIONS: RedisOptions = {
+  ...LIVE_SUBSCRIBER_REDIS_OPTIONS,
+  enableOfflineQueue: false,
+};
 
 /** Two connections: one in subscribe mode, one for PUBLISH. ioredis re-joins
  *  every channel on its own after a reconnect (autoResubscribe). */
 export function createRedisBus(url: string, log: HubLog): LiveBus {
-  const pub = buildRedis(url);
-  const sub = buildRedis(url);
+  const pub = new IORedis(url, LIVE_PUBLISHER_REDIS_OPTIONS);
+  const sub = new IORedis(url, LIVE_SUBSCRIBER_REDIS_OPTIONS);
   // An unhandled 'error' event would crash the process; log the first one of
   // each outage only, ioredis emits one per retry.
   for (const [role, conn] of [

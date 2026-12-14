@@ -4,7 +4,20 @@
 //     event: ready        → sink.connected()   (core re-reads every screen)
 //     data: {"changes":…} → sink.changes()     (validated item by item)
 //     : ping              → nothing, but it feeds the silence watchdog
+//   event: bye          → the server is shutting down (deploy); the end is on purpose
 //   end / error / non-200 → sink.disconnected(reason) and reconnect with backoff
+//
+// A NORMAL end of a stream that had been up ≥ SSE_STABLE_AFTER_MS (Railway's
+// HTTP duration cap) or that said `bye` first (a deploy) is not a drop: the
+// transport redials once, at once, and says nothing. Only if that redial fails
+// or does not reach `ready` within the silence watchdog is sink.disconnected
+// called — before this, every such cut showed "paused" and sent a Sentry
+// warning per tab, then re-read every screen. The quiet redial's `ready` calls
+// nothing either (the core is still "live"). A change published in the gap —
+// about one round trip; the server says `bye` only as it stops — is missed and
+// the 60 s safety refresh picks it up. A redial after `bye` is quiet only once
+// in a row unless that stream became stable, so a server that says `bye` and
+// hangs up on every connect falls back to the normal backoff.
 //
 // fetch() streaming, not EventSource: EventSource cannot send a header, and a
 // token in the URL would land in proxy and access logs. A 401 needs no special
@@ -34,6 +47,10 @@ export const SSE_SILENCE_TIMEOUT_MS = 60_000;
  *  sooner keeps climbing it — a proxy that cuts every stream right after
  *  `ready` must not cause a reconnect (and a full screen re-read) every second. */
 export const SSE_STABLE_AFTER_MS = 30_000;
+
+const SSE_EVENT_READY = 'ready';
+const SSE_EVENT_BYE = 'bye';
+const SSE_REASON_STREAM_CLOSED = 'stream_closed';
 
 export interface SseTransportDeps {
   /** The stream URL, read on every connect. */
@@ -98,11 +115,26 @@ export function createSseTransport(deps: SseTransportDeps): LiveTransport {
       let wakeRetry: (() => void) | null = null;
       let warnedGarbage = false;
       let readyAt: number | null = null;
+      /** This attempt is a quiet redial that has not reached `ready` yet. */
+      let quiet = false;
+      /** The current stream itself came from a quiet redial. */
+      let streamWasQuiet = false;
+      /** The current stream said `bye` before it ended. */
+      let sawBye = false;
 
       const handle = (event: SseEvent): void => {
-        if (event.event === 'ready') {
+        if (event.event === SSE_EVENT_READY) {
           readyAt = Date.now();
+          streamWasQuiet = quiet;
+          if (quiet) {
+            quiet = false; // still "live" as far as the core knows
+            return;
+          }
           sink.connected();
+          return;
+        }
+        if (event.event === SSE_EVENT_BYE) {
+          sawBye = true;
           return;
         }
         if (event.event !== 'message') return;
@@ -117,6 +149,7 @@ export function createSseTransport(deps: SseTransportDeps): LiveTransport {
       const connectOnce = async (): Promise<Failure | null> => {
         const ctrl = new AbortController();
         controller = ctrl;
+        sawBye = false;
         let silenced = false;
         const arm = (): void => {
           clearTimeout(watchdog);
@@ -145,7 +178,7 @@ export function createSseTransport(deps: SseTransportDeps): LiveTransport {
           for (;;) {
             const { value, done } = await reader.read();
             if (stopped) return null;
-            if (done) return { reason: 'stream_closed' };
+            if (done) return { reason: SSE_REASON_STREAM_CLOSED };
             arm();
             for (const event of parser.feed(decoder.decode(value, { stream: true }))) handle(event);
           }
@@ -161,9 +194,17 @@ export function createSseTransport(deps: SseTransportDeps): LiveTransport {
         while (!stopped) {
           const failure = await connectOnce();
           if (stopped || !failure) return;
-          sink.disconnected(failure.reason, failure.error);
-          if (readyAt !== null && Date.now() - readyAt >= SSE_STABLE_AFTER_MS) attempt = 0;
+          const stable = readyAt !== null && Date.now() - readyAt >= SSE_STABLE_AFTER_MS;
+          const byeAfterReady = sawBye && readyAt !== null && !streamWasQuiet;
           readyAt = null;
+          if (!quiet && failure.reason === SSE_REASON_STREAM_CLOSED && (stable || byeAfterReady)) {
+            quiet = true;
+            attempt = 0;
+            continue; // redial now, report nothing
+          }
+          quiet = false;
+          sink.disconnected(failure.reason, failure.error);
+          if (stable) attempt = 0;
           const delay = retryDelayMs(attempt, deps.random);
           attempt++;
           await new Promise<void>((resolve) => {

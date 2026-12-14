@@ -3,7 +3,10 @@
 // Auth is the normal Authorization: Bearer header (the browser reads this with
 // fetch streaming, NOT EventSource, precisely so the token never goes into a
 // URL / proxy log). The token is checked once, at connect; the browser
-// reconnects with a fresh one whenever the stream drops.
+// reconnects with a fresh one whenever the stream drops. An open stream is NOT
+// re-checked: a login disabled or signed out mid-stream keeps hearing
+// "table X, id Y changed" (never the data itself — every re-read is authorised)
+// until the stream next drops.
 //
 // The reply is hijacked so Fastify does not try to serialise or end it. A
 // hijacked reply skips Fastify's own header writing, so every header the
@@ -53,13 +56,16 @@ export async function liveUpdatesRoutes(app: FastifyInstance): Promise<void> {
     try {
       reply.hijack();
       reply.raw.writeHead(200, { ...headersSetSoFar(reply), ...SSE_HEADERS });
+      // Node holds the headers until the first body byte, and `ready` may now
+      // wait for Redis — send them at once so the browser sees the 200.
+      reply.raw.flushHeaders();
     } catch (err) {
       registry.release(userId);
       req.log.warn({ err }, 'live-updates: could not open stream');
       reply.raw.destroy();
       return;
     }
-    runStream({
+    await runStream({
       req: req.raw,
       res: reply.raw,
       hub: app.liveHub,

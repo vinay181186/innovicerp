@@ -7,6 +7,7 @@ import type { LiveChange } from '@innovic/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../lib/errors';
+import { IDEMPOTENT_REPLAYED_HEADER } from '../lib/idempotency-headers';
 import { recordLiveWrite } from '../modules/live-updates/collector';
 import { LiveHub } from '../modules/live-updates/hub';
 import { liveWritesPlugin } from './live-writes';
@@ -40,9 +41,13 @@ async function buildApp(): Promise<{
   });
   const hub = new LiveHub(null, log);
   await instance.register(liveWritesPlugin, { hub });
-  // Like idempotency's preHandler: async work before the handler.
-  instance.addHook('preHandler', async () => {
+  // Like idempotency's preHandler: async work before the handler — and, for a
+  // repeated Idempotency-Key, answer with the stored result without running it.
+  instance.addHook('preHandler', async (req, reply) => {
     await tick();
+    if (req.headers['x-replay'] !== '1') return;
+    reply.header(IDEMPOTENT_REPLAYED_HEADER, 'true');
+    return reply.code(200).send({ ok: true });
   });
 
   // A service that logs its document after some async DB work, like
@@ -94,6 +99,19 @@ describe('live-writes plugin (ADR-230 v2)', () => {
     expect(heard(A)[0]).toContainEqual({ table: 'purchase_order_lines', id: null });
     expect(heard(A)[0]).not.toContainEqual({ table: 'purchase_orders', id: null });
     expect(heard(B)).toHaveLength(0);
+  });
+
+  it('announces nothing for an Idempotency-Key replay (the first run already did)', async () => {
+    const { app: a, heard } = await buildApp();
+    const res = await a.inject({
+      method: 'POST',
+      url: '/purchase-orders/po-1/approve',
+      headers: { 'x-company': A, 'x-replay': '1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers[IDEMPOTENT_REPLAYED_HEADER]).toBe('true');
+    await tick();
+    expect(heard(A)).toHaveLength(0);
   });
 
   it('announces nothing for a 4xx', async () => {

@@ -4,6 +4,7 @@ import fp from 'fastify-plugin';
 import { db } from '../db/client';
 import { idempotencyKeys } from '../db/schema';
 import { AppError, ValidationError } from '../lib/errors';
+import { IDEMPOTENT_REPLAYED_HEADER } from '../lib/idempotency-headers';
 
 // ADR-172 — Idempotency keys for write requests (migration 0135).
 //
@@ -241,7 +242,7 @@ const idempotencyPluginImpl: FastifyPluginAsync<IdempotencyPluginOptions> = asyn
             { idempotencyKey: key, statusCode: existing.statusCode },
             'idempotency: replaying stored response',
           );
-          reply.header('idempotent-replayed', 'true');
+          reply.header(IDEMPOTENT_REPLAYED_HEADER, 'true');
           if (existing.responseBody === null || existing.statusCode === 204) {
             return reply.code(existing.statusCode).send();
           }

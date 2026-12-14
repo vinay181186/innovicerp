@@ -3,15 +3,22 @@
 // Wire format (text/event-stream):
 //   event: ready\ndata: {}\n\n          once, when the stream is listening
 //   data: {"changes":[…]}\n\n           per published batch
-//   : ping\n\n                         every LIVE_PING_INTERVAL_MS (a comment;
-//                                      the browser ignores it but its watchdog
-//                                      sees bytes, and proxies see traffic)
+//   : ping\n\n                         every LIVE_PING_INTERVAL_MS after ready (a
+//                                      comment; the browser ignores it but its
+//                                      watchdog sees bytes, proxies see traffic)
+//   event: bye\ndata: {}\n\n            last, when the server shuts down (deploy):
+//                                      the browser redials at once, quietly
 //
-// "ready" is sent only AFTER the hub listener is attached, so the browser's
-// "connected → re-read every screen" can never land before a change that the
-// stream would then miss.
+// "ready" is sent only AFTER the hub listener is attached AND the hub confirmed
+// it can hear the company (Redis mode: the SUBSCRIBE was acknowledged), so the
+// browser's "connected → re-read every screen" can never land before a change
+// that the stream would then miss. A SUBSCRIBE that fails ends the stream
+// instead — the browser shows "paused" and redials, and the redial asks Redis
+// again. Pings start with ready, so a SUBSCRIBE that hangs leaves the line
+// silent and the browser's 60 s watchdog redials it.
 
 import type { LiveChange } from '@innovic/shared';
+import type { FastifyBaseLogger } from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   LIVE_MAX_BUFFERED_BYTES,
@@ -19,10 +26,13 @@ import {
   LIVE_MAX_STREAMS_PER_USER,
   LIVE_PING_INTERVAL_MS,
 } from './constants';
-import type { HubLog, LiveHub } from './hub';
+import type { LiveHub } from './hub';
+
+export type StreamLog = Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
 
 export const SSE_READY_FRAME = 'event: ready\ndata: {}\n\n';
 export const SSE_PING_FRAME = ': ping\n\n';
+export const SSE_BYE_FRAME = 'event: bye\ndata: {}\n\n';
 
 /** One or more `data:` frames for a batch, split at the per-message cap. */
 export function changeFrames(changes: readonly LiveChange[]): string[] {
@@ -84,16 +94,19 @@ export interface StreamSession {
   registry: StreamRegistry;
   companyId: string;
   userId: string;
-  log: HubLog;
+  log: StreamLog;
 }
 
 /**
  * Attach a hijacked response to the hub. The headers are already written by
- * the route. The caller has reserved the user's slot; this releases it on close.
+ * the route. The caller has reserved the user's slot; this releases it on
+ * close. Never throws; resolves once `ready` is sent or the stream is gone.
  */
-export function runStream(session: StreamSession): void {
+export async function runStream(session: StreamSession): Promise<void> {
   const { req, res, hub, registry, companyId, userId, log } = session;
   let closed = false;
+  let live = false;
+  let ping: ReturnType<typeof setInterval> | undefined = undefined;
 
   const write = (frame: string): void => {
     if (closed || res.writableEnded || res.destroyed) return;
@@ -105,22 +118,24 @@ export function runStream(session: StreamSession): void {
     }
   };
 
-  const unsubscribe = hub.subscribe(companyId, (changes) => {
+  // Before `ready` a change is dropped, not queued: the browser re-reads every
+  // screen on `ready`, which already includes it.
+  const subscription = hub.subscribe(companyId, (changes) => {
+    if (!live) return;
     for (const frame of changeFrames(changes)) write(frame);
   });
-  const ping = setInterval(() => write(SSE_PING_FRAME), registry.pingIntervalMs);
 
   const cleanup = (): void => {
     if (closed) return;
     closed = true;
     clearInterval(ping);
-    unsubscribe();
+    subscription.unsubscribe();
     untrack();
     registry.release(userId);
   };
   const untrack = registry.track(() => {
     cleanup();
-    res.end();
+    if (!res.writableEnded && !res.destroyed) res.end(SSE_BYE_FRAME);
   });
 
   // Either side's 'close' ends the stream: the request's when the socket goes
@@ -134,5 +149,26 @@ export function runStream(session: StreamSession): void {
     cleanup();
   });
 
+  // The client may have gone while the async auth hook ran: its 'close' then
+  // fired before the listeners above existed and will never fire again, so
+  // without this the slot, the hub listener and the Redis channel would leak
+  // (ten such aborts = a permanent 429 for the user).
+  if (req.destroyed || res.destroyed || res.writableEnded) {
+    cleanup();
+    return;
+  }
+
+  try {
+    await subscription.ready;
+  } catch (err) {
+    log.error({ err, userId, companyId }, 'live-updates: could not listen to the company');
+    cleanup();
+    res.destroy();
+    return;
+  }
+  if (closed) return;
+
+  live = true;
   write(SSE_READY_FRAME);
+  ping = setInterval(() => write(SSE_PING_FRAME), registry.pingIntervalMs);
 }

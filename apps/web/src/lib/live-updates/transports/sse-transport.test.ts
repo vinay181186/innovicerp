@@ -1,5 +1,6 @@
 // ADR-230 v2 — the SSE transport against a fake fetch / ReadableStream and fake
 // timers: ready → connected, data → changes, drops → disconnected + backoff,
+// a stable or `bye` normal end → one quiet redial,
 // the silence watchdog, garbage ignored, stop() releases everything.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,8 @@ const enc = new TextEncoder();
 interface FakeStream {
   push(text: string): void;
   end(): void;
+  /** The socket dies mid-stream. */
+  fail(): void;
   aborted: boolean;
 }
 
@@ -45,6 +48,7 @@ function fakeServer() {
       aborted: false,
       push: (text) => ctrl.enqueue(enc.encode(text)),
       end: () => ctrl.close(),
+      fail: () => ctrl.error(new TypeError('network error')),
     };
     init?.signal?.addEventListener('abort', () => {
       s.aborted = true;
@@ -84,7 +88,20 @@ function setup() {
   return { server, sink, stop, getAccessToken };
 }
 
+const BYE = 'event: bye\ndata: {}\n\n';
+const PING = ': ping\n\n';
+const PING_EVERY_MS = 20_000;
+
 const flush = () => vi.advanceTimersByTimeAsync(0);
+
+/** Keep the current stream up (pinged, so the watchdog stays quiet) until it
+ *  counts as stable. */
+async function stayUp(server: ReturnType<typeof fakeServer>): Promise<void> {
+  for (let t = 0; t < SSE_STABLE_AFTER_MS; t += PING_EVERY_MS) {
+    server.last().push(PING);
+    await vi.advanceTimersByTimeAsync(PING_EVERY_MS);
+  }
+}
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -205,17 +222,107 @@ describe('sse transport (ADR-230 v2)', () => {
     expect(server.fetchFn).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1);
     expect(server.fetchFn).toHaveBeenCalledTimes(4);
-    // Up long enough (pinged so the watchdog stays quiet): back to 1 s.
+    // Up long enough, then cut by a network error (reported): back to 1 s.
     server.last().push(READY);
-    for (let t = 0; t < SSE_STABLE_AFTER_MS; t += 20_000) {
-      server.last().push(': ping\n\n');
-      await vi.advanceTimersByTimeAsync(20_000);
-    }
+    await stayUp(server);
+    server.last().fail();
+    await flush();
+    expect(sink.disconnected).toHaveBeenLastCalledWith('network', expect.any(TypeError));
+    await vi.advanceTimersByTimeAsync(SSE_RETRY_DELAYS_MS[0] - 1);
+    expect(server.fetchFn).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.fetchFn).toHaveBeenCalledTimes(5);
+    stop();
+  });
+
+  it('a stable stream that ends normally redials at once and reports nothing', async () => {
+    const { server, sink, stop } = setup();
+    await flush();
+    server.last().push(READY);
+    await stayUp(server);
+    server.last().end(); // Railway's duration cap
+    await flush();
+    expect(server.fetchFn).toHaveBeenCalledTimes(2); // no backoff wait
+    expect(sink.disconnected).not.toHaveBeenCalled();
+
+    server.last().push(READY);
+    await flush();
+    expect(sink.connected).toHaveBeenCalledOnce(); // the quiet ready is not a reconnect
+    expect(sink.resync).not.toHaveBeenCalled();
+
+    // The quiet stream in turn stays up and is cut: quiet again.
+    await stayUp(server);
     server.last().end();
     await flush();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(server.fetchFn).toHaveBeenCalledTimes(5);
-    expect(sink.connected).toHaveBeenCalledTimes(2);
+    expect(server.fetchFn).toHaveBeenCalledTimes(3);
+    expect(sink.disconnected).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('a failed quiet redial reports the drop and backs off from 1 s', async () => {
+    const { server, sink, stop } = setup();
+    await flush();
+    server.last().push(READY);
+    await stayUp(server);
+    server.statuses.push(503);
+    server.last().end();
+    await flush();
+    expect(server.fetchFn).toHaveBeenCalledTimes(2);
+    expect(sink.disconnected).toHaveBeenCalledOnce();
+    expect(sink.disconnected).toHaveBeenCalledWith('http_503', undefined);
+    await vi.advanceTimersByTimeAsync(SSE_RETRY_DELAYS_MS[0] - 1);
+    expect(server.fetchFn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.fetchFn).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it('a quiet redial that never reaches ready is reported when the watchdog fires', async () => {
+    const { server, sink, stop } = setup();
+    await flush();
+    server.last().push(READY);
+    await stayUp(server);
+    server.last().end();
+    await flush();
+    expect(server.fetchFn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(SSE_SILENCE_TIMEOUT_MS - 1);
+    expect(sink.disconnected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sink.disconnected).toHaveBeenCalledWith('heartbeat_timeout', undefined);
+    stop();
+  });
+
+  it('a young stream that ends without bye is still reported', async () => {
+    const { server, sink, stop } = setup();
+    await flush();
+    server.last().push(READY);
+    await vi.advanceTimersByTimeAsync(SSE_STABLE_AFTER_MS - 1);
+    server.last().end();
+    await flush();
+    expect(sink.disconnected).toHaveBeenCalledWith('stream_closed', undefined);
+    expect(server.fetchFn).toHaveBeenCalledOnce(); // waits out the backoff
+    stop();
+  });
+
+  it('bye (a deploy) redials a young stream quietly — once in a row', async () => {
+    const { server, sink, stop } = setup();
+    await flush();
+    server.last().push(READY);
+    await flush();
+    server.last().push(BYE);
+    server.last().end();
+    await flush();
+    expect(server.fetchFn).toHaveBeenCalledTimes(2);
+    expect(sink.disconnected).not.toHaveBeenCalled();
+
+    // The quiet stream says bye again at once: no third quiet redial.
+    server.last().push(READY);
+    server.last().push(BYE);
+    server.last().end();
+    await flush();
+    expect(sink.disconnected).toHaveBeenCalledWith('stream_closed', undefined);
+    expect(server.fetchFn).toHaveBeenCalledTimes(2);
+    expect(sink.connected).toHaveBeenCalledOnce();
     stop();
   });
 

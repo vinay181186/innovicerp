@@ -3,24 +3,42 @@
 
 import type { LiveChange } from '@innovic/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { type HubLog, type LiveBus, LiveHub, liveChannel } from './hub';
+import { type HubLog, type LiveBus, LiveHub, createRedisBus, liveChannel } from './hub';
+
+// Records the options each connection is built with; never connects.
+const redisBuilt = vi.hoisted(() => [] as { options: Record<string, unknown> }[]);
+vi.mock('ioredis', () => ({
+  default: class {
+    constructor(_url: string, options: Record<string, unknown>) {
+      redisBuilt.push({ options });
+    }
+    on(): void {}
+  },
+}));
 
 const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
 const PO: LiveChange[] = [{ table: 'purchase_orders', id: 'po-1' }];
 
-const silentLog = (): HubLog & { warn: ReturnType<typeof vi.fn> } =>
-  ({ info: vi.fn(), warn: vi.fn() }) as unknown as HubLog & { warn: ReturnType<typeof vi.fn> };
+type SpyLog = HubLog & { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> };
+const silentLog = (): SpyLog => ({ info: vi.fn(), warn: vi.fn() }) as unknown as SpyLog;
 
 /** One in-memory "Redis": every bus attached to it hears every publish on a
  *  channel that bus subscribed to — like two API replicas on one Redis. */
 function fakeRedis() {
   const buses: { channels: Set<string>; handler: ((c: string, m: string) => void) | null }[] = [];
   let failPublish = false;
+  // Each SUBSCRIBE waits for the test to acknowledge (or fail) it when held.
+  let holdSubscribe = false;
+  const pendingSubscribes: { ack: () => void; fail: (err: Error) => void }[] = [];
   return {
     failPublish: (v: boolean) => {
       failPublish = v;
     },
+    holdSubscribe: (v: boolean) => {
+      holdSubscribe = v;
+    },
+    pendingSubscribes,
     bus(): LiveBus & { channels: Set<string> } {
       const state = {
         channels: new Set<string>(),
@@ -33,8 +51,20 @@ function fakeRedis() {
           if (failPublish) throw new Error('redis down');
           for (const b of buses) if (b.channels.has(channel)) b.handler?.(channel, message);
         },
-        subscribe: async (channel) => {
-          state.channels.add(channel);
+        subscribe: (channel) => {
+          if (!holdSubscribe) {
+            state.channels.add(channel);
+            return Promise.resolve();
+          }
+          return new Promise<void>((resolve, reject) => {
+            pendingSubscribes.push({
+              ack: () => {
+                state.channels.add(channel);
+                resolve();
+              },
+              fail: reject,
+            });
+          });
         },
         unsubscribe: async (channel) => {
           state.channels.delete(channel);
@@ -71,9 +101,9 @@ describe('LiveHub — in-process', () => {
   it('stops delivering after unsubscribe and forgets the empty company', () => {
     const hub = new LiveHub(null, silentLog());
     const a1 = vi.fn();
-    const off = hub.subscribe(A, a1);
-    off();
-    off(); // twice is harmless
+    const sub = hub.subscribe(A, a1);
+    sub.unsubscribe();
+    sub.unsubscribe(); // twice is harmless
     hub.publish(A, PO);
     expect(a1).not.toHaveBeenCalled();
     expect(hub.listenerCount()).toBe(0);
@@ -98,6 +128,11 @@ describe('LiveHub — in-process', () => {
     hub.subscribe(A, a1);
     hub.publish(A, []);
     expect(a1).not.toHaveBeenCalled();
+  });
+
+  it('is ready at once (nothing to join)', async () => {
+    const hub = new LiveHub(null, silentLog());
+    await expect(hub.subscribe(A, vi.fn()).ready).resolves.toBeUndefined();
   });
 });
 
@@ -127,14 +162,14 @@ describe('LiveHub — through a shared bus (two replicas)', () => {
     const redis = fakeRedis();
     const bus = redis.bus();
     const hub = new LiveHub(bus, silentLog());
-    const off1 = hub.subscribe(A, vi.fn());
-    const off2 = hub.subscribe(A, vi.fn());
+    const sub1 = hub.subscribe(A, vi.fn());
+    const sub2 = hub.subscribe(A, vi.fn());
     await flush();
     expect([...bus.channels]).toEqual([liveChannel(A)]);
-    off1();
+    sub1.unsubscribe();
     await flush();
     expect(bus.channels.size).toBe(1);
-    off2();
+    sub2.unsubscribe();
     await flush();
     expect(bus.channels.size).toBe(0);
   });
@@ -155,6 +190,78 @@ describe('LiveHub — through a shared bus (two replicas)', () => {
     expect(log.warn).toHaveBeenCalled();
   });
 
+  it('a Redis outage is logged once, not once per publish, and its end is logged', async () => {
+    const redis = fakeRedis();
+    const log = silentLog();
+    const hub = new LiveHub(redis.bus(), log);
+    const onA = vi.fn();
+    hub.subscribe(A, onA);
+    await flush();
+    redis.failPublish(true);
+
+    hub.publish(A, PO);
+    hub.publish(A, PO);
+    hub.publish(A, PO);
+    await flush();
+    expect(onA).toHaveBeenCalledTimes(3); // each one still heard locally
+    expect(log.warn).toHaveBeenCalledOnce();
+
+    redis.failPublish(false);
+    hub.publish(A, PO);
+    await flush();
+    expect(log.info).toHaveBeenCalledOnce();
+    redis.failPublish(true);
+    hub.publish(A, PO);
+    await flush();
+    expect(log.warn).toHaveBeenCalledTimes(2); // a new outage is logged again
+  });
+
+  it('ready waits for the SUBSCRIBE acknowledgement, shared by the company', async () => {
+    const redis = fakeRedis();
+    redis.holdSubscribe(true);
+    const hub = new LiveHub(redis.bus(), silentLog());
+    let ready1 = false;
+    let ready2 = false;
+    void hub.subscribe(A, vi.fn()).ready.then(() => (ready1 = true));
+    void hub.subscribe(A, vi.fn()).ready.then(() => (ready2 = true));
+    await flush();
+    expect(ready1 || ready2).toBe(false);
+    expect(redis.pendingSubscribes).toHaveLength(1); // one SUBSCRIBE per company
+
+    redis.pendingSubscribes[0]!.ack();
+    await flush();
+    expect(ready1 && ready2).toBe(true);
+  });
+
+  it('a failed SUBSCRIBE rejects ready, and the next listener asks Redis again', async () => {
+    const redis = fakeRedis();
+    redis.holdSubscribe(true);
+    const bus = redis.bus();
+    const hub = new LiveHub(bus, silentLog());
+    const first = hub.subscribe(A, vi.fn());
+    redis.pendingSubscribes[0]!.fail(new Error('redis down'));
+    await expect(first.ready).rejects.toThrow('redis down');
+    first.unsubscribe();
+
+    const second = hub.subscribe(A, vi.fn());
+    expect(redis.pendingSubscribes).toHaveLength(2);
+    redis.pendingSubscribes[1]!.ack();
+    await expect(second.ready).resolves.toBeUndefined();
+    expect([...bus.channels]).toEqual([liveChannel(A)]);
+  });
+
+  it('retries a failed SUBSCRIBE even while an earlier listener is still attached', async () => {
+    const redis = fakeRedis();
+    redis.holdSubscribe(true);
+    const hub = new LiveHub(redis.bus(), silentLog());
+    const first = hub.subscribe(A, vi.fn());
+    redis.pendingSubscribes[0]!.fail(new Error('redis down'));
+    await expect(first.ready).rejects.toThrow();
+
+    hub.subscribe(A, vi.fn()); // `first` not yet unsubscribed
+    expect(redis.pendingSubscribes).toHaveLength(2);
+  });
+
   it('drops a malformed bus message instead of forwarding it', async () => {
     const redis = fakeRedis();
     const log = silentLog();
@@ -169,5 +276,16 @@ describe('LiveHub — through a shared bus (two replicas)', () => {
 
     expect(onA).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('createRedisBus', () => {
+  it('the publisher fails fast in an outage (no offline queue); the subscriber waits', () => {
+    redisBuilt.length = 0;
+    createRedisBus('redis://test', silentLog());
+    const [pub, sub] = redisBuilt;
+    expect(pub?.options.enableOfflineQueue).toBe(false);
+    expect(sub?.options.enableOfflineQueue).toBeUndefined();
+    expect(sub?.options.maxRetriesPerRequest).toBeNull();
   });
 });
