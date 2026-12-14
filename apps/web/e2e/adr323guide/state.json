@@ -1,0 +1,18 @@
+{
+  "soNo": "IN-SO-00027",
+  "soUrl": "https://innovic-erp.pages.dev/sales-orders/1a88570d-a034-4028-93d0-1fd90bbd4449",
+  "item": "RVC-ITM-01",
+  "due": "2026-12-27",
+  "revId": "8d320987-b698-4276-ab50-c0e7740e2f83",
+  "itemId": "3c639541-793b-46ee-aedd-e56ff835ff94",
+  "rcTabNote": "checked",
+  "rcNo": "IN-RC-00030",
+  "rcUrl": "https://innovic-erp.pages.dev/route-cards/a251c769-148a-45d8-83d4-23d22c4d8bb8",
+  "replaced": "yes",
+  "planNo": "PLN-0023",
+  "planOrderUrl": "https://innovic-erp.pages.dev/planning?soId=1a88570d-a034-4028-93d0-1fd90bbd4449&page=1",
+  "proHref": "/production-orders/new?planId=131c2df7-78b9-4652-a0cb-f42fb16cf34d&planCode=PLN-0023",
+  "proNo": "IN-PRO-00009",
+  "jcNo": "IN-JC-26-00041",
+  "proUrl": "https://innovic-erp.pages.dev/production-orders/64b9be44-78ee-4dfd-90ee-e926eb811fa0"
+}
