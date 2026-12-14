@@ -27,7 +27,8 @@ import type { BadgeTone } from './Badge';
  * so · jc · jcop (JC operation) · pr · po · prodorder (Production Order) ·
  * grnqc · grn · dc · nc · ncdisp (NC disposition) · txn (store txn) ·
  * invoice · task · run (running op) · bom (BOM Master state) ·
- * plan (stored plan status) ·
+ * plan (stored plan status) · dsnsev (design-issue severity) ·
+ * dsnissue (design-issue status) · assembly (assembly-order roll-up) ·
  * useractive (a login: Active/Inactive, amber not red) ·
  * planderived (ADR-170 derived plan status) · machine (shop-floor machine
  * state) · masteractive (a quality master: Active/Inactive, amber not red) ·
@@ -58,6 +59,9 @@ export type StatusKind =
   | 'task'
   | 'grn'
   | 'run'
+  | 'dsnsev'
+  | 'dsnissue'
+  | 'assembly'
   | 'doc';
 
 /**
@@ -199,6 +203,27 @@ const MAP: Record<StatusKind, Record<string, StatusTone>> = {
     against_nc: 'red',
   },
   run: { running: 'green', done: 'grey', stopped: 'red' },
+  // A DESIGN ISSUE's severity, and its status, drawn as two kinds for the same
+  // reason `nc` and `ncdisp` are two: one fact, one map. Both are carried
+  // VERBATIM from the private `Badge` helper that design-issues/routes/list.tsx
+  // and design-projects/routes/detail.tsx each declare (itself a port of legacy
+  // _dpBadge, HTML L7555-7562).
+  // MAJOR IS ORANGE, not amber — that is the legacy decision, and amber is
+  // already what this app's other maps use for "waiting on someone". The
+  // generic `doc` map has none of these six words, so every severity and every
+  // issue status would fall to grey and Critical would stop reading as the
+  // alarm the design desk treats it as.
+  dsnsev: { critical: 'red', major: 'orange', minor: 'green' },
+  // `closed` is GREY, not green: a closed issue is filed away, not a success,
+  // and `resolved` above it is the green one. Legacy drew closed in --text3.
+  dsnissue: { open: 'red', in_progress: 'blue', resolved: 'green', closed: 'grey' },
+  // An ASSEMBLY ORDER's roll-up state (PL-5b). Carried verbatim from
+  // assembly/routes/list.tsx STATUS_BADGE_CLASS and the identical switch on
+  // assembly/routes/detail.tsx, both ports of legacy L28778-28781. `done` is
+  // TEAL, not green: green is "all components ready to build", and the shop
+  // floor reads the two apart. The badge TEXT is dynamic ("Assembling 3/10",
+  // "Waiting — 3/7"), so both screens pass `label`; only the colour is here.
+  assembly: { waiting: 'amber', ready: 'green', assembling: 'cyan', done: 'teal' },
   doc: {
     open: 'amber',
     in_planning: 'amber',

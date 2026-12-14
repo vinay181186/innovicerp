@@ -39,6 +39,24 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
+      # Does apps/web/src/styles/tokens.css still agree with the design system?
+      #
+      # The app does NOT read the design system at runtime — it is a spec, and
+      # every value in it is carried into tokens.css by hand. So the two drift
+      # silently. This is the only thing that notices: a field-width change made
+      # in Claude Design on 2026-09-25 sat unspotted until someone mentioned it
+      # in conversation.
+      #
+      # continue-on-error ON PURPOSE. Drift is information, not a reason to block
+      # a deploy: the design system is a separate repo on its own schedule, and a
+      # red X here must never stop a fix reaching production. Read the step, then
+      # run `pnpm design:sync` when you mean to adopt the change.
+      - name: Design system drift
+        continue-on-error: true
+        run: |
+          git clone --depth 1 https://github.com/vinay181186/erp-design-system.git /tmp/erp-design-system
+          DESIGN_SYSTEM_DIR=/tmp/erp-design-system pnpm design:check
+
   test:
     name: Test
     runs-on: ubuntu-latest

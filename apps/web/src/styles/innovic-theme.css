@@ -809,6 +809,13 @@ table.tbl-ctr td .innovic-select {
 .innovic-table.tbl-grid tbody tr.row-selected td {
   box-shadow: inset 0 0 0 9999px var(--cyan3);
 }
+/* Low-stock row (Store / Inventory). Same reason and same technique as
+   .row-selected above: a `<tr>` background is painted over by the cream / white
+   alternation on the cells, so the wash goes on as an inset shadow. --red3 is
+   the pale red wash token; it replaces the screen's hand-written rgba(). */
+.innovic-table.tbl-grid tbody tr.row-low td {
+  box-shadow: inset 0 0 0 9999px var(--red3);
+}
 /* The blink animation paints the row itself; the cell must not cover it. */
 .innovic-table.tbl-grid tbody tr.qc-alert-blink td {
   background: transparent;

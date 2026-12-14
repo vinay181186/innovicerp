@@ -12,14 +12,37 @@
 //
 // Port additions with NO legacy counterpart (kept deliberately, not parity):
 //   - red/bold Due when overdue (legacy L28785 prints the date unstyled)
-//   - active-tile ring + click-to-toggle (legacy tiles only set the filter)
+//   - active-tile indicator + click-to-toggle (legacy tiles only set the filter)
 //   - Dispatched column (legacy shows it only in the expanded body, L28795)
+//
+// PHASE 4 GROUP 5 — moved off the plain `.innovic-table` onto the ruled sheet.
+// Canonical LIST composition (design-ref/README.md "Uniformity rule"):
+//   ListHeader(+StatStrip) → Panel/DataTable → ListFooter
+// The five hand-built KPI tiles became ONE StatStrip, the local Toolbar became
+// ListHeader's search + tools, the <table>/<thead> became DataTable, the three
+// `.empty-state` / spinner panels became DataTable's own states + PageState,
+// and the status chip became <StatusBadge kind="assembly">, whose map carries
+// these exact four colours so this list and /assemblies/$soId cannot drift.
+//
+// What did NOT change: the route and its (absent) search params — status and
+// search have never been in the URL and still are not; the same
+// `useAssembliesList` fetch (the endpoint takes no limit / offset and returns
+// every equipment SO, so the footer is in scroll-count mode with no cap and
+// there is no pager to keep); the same client-side filter + search over
+// soCode / customerName / bomCode / bomName / partName; the same tile-toggle
+// behaviour; the same badge text; the same overdue rule
+// (dueDate < today && status !== 'done'); the same columns in the same order;
+// the same two empty-state sentences. This screen has no permission gate and
+// still has none.
 
 import type { AssemblyListItem } from '@innovic/shared';
-import { Link, createRoute } from '@tanstack/react-router';
-import { Loader2 } from 'lucide-react';
+import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { StatusBadge } from '@/ui/core';
+import { DataTable, Panel, StatStrip, type DataTableColumn } from '@/ui/data';
+import { Select } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState } from '@/ui/layout';
 import { useAssembliesList } from '../api';
 
 export const assemblyListRoute = createRoute({
@@ -31,18 +54,11 @@ export const assemblyListRoute = createRoute({
 type StatusKey = AssemblyListItem['status'];
 type FilterKey = 'all' | StatusKey;
 
-// Badge colours mirror legacy L28778–28781 (green / cyan / teal / amber).
-const STATUS_BADGE_CLASS: Record<StatusKey, string> = {
-  waiting: 'b-amber',
-  ready: 'b-green',
-  assembling: 'b-cyan',
-  done: 'b-teal',
-};
-
 // Legacy badge text (L28778–28781). The waiting variant's "— <ready>/<total>"
 // component counter used to be dropped because the list payload carried no
 // readiness figures; listAssemblies now computes them (batched), so it reads
-// exactly as legacy does.
+// exactly as legacy does. The COLOURS live in StatusBadge's `assembly` map
+// (green / cyan / teal / amber, legacy L28778–28781); only the text is here.
 function statusBadgeLabel(row: AssemblyListItem): string {
   switch (row.status) {
     case 'ready':
@@ -56,17 +72,28 @@ function statusBadgeLabel(row: AssemblyListItem): string {
   }
 }
 
-// Tile order matches legacy L28747–28749.
+// Tile order matches legacy L28747–28749. `--teal` is the token; the old code
+// wrote `var(--teal, #14b8a6)` with a hex fallback, which the house rules ban
+// and which was never needed — tokens.css has declared --teal all along.
 const TILES: Array<{ key: FilterKey; label: string; color: string }> = [
   { key: 'all', label: 'Total', color: 'var(--blue)' },
   { key: 'waiting', label: 'Waiting', color: 'var(--amber)' },
   { key: 'ready', label: 'Ready', color: 'var(--green)' },
   { key: 'assembling', label: 'Assembling', color: 'var(--cyan)' },
-  { key: 'done', label: 'Done', color: 'var(--teal, #14b8a6)' },
+  { key: 'done', label: 'Done', color: 'var(--teal)' },
+];
+
+const FILTERS: Array<{ value: FilterKey; label: string }> = [
+  { value: 'all', label: 'All Status' },
+  { value: 'waiting', label: 'Waiting' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'assembling', label: 'Assembling' },
+  { value: 'done', label: 'Done' },
 ];
 
 function AssemblyListPage(): React.JSX.Element {
-  const { data, isLoading, isError, error } = useAssembliesList();
+  const navigate = useNavigate();
+  const { data, isLoading, isFetching, isError, error } = useAssembliesList();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [search, setSearch] = useState<string>('');
 
@@ -98,212 +125,182 @@ function AssemblyListPage(): React.JSX.Element {
     });
   }, [data, filter, search]);
 
+  // Widths sum to 100 — this register has no Action column (it never had one:
+  // the row's only action is opening its tracker).
+  const columns: DataTableColumn<AssemblyListItem>[] = [
+    {
+      header: 'Sr No',
+      width: '5%',
+      className: 'text3',
+      nowrap: true,
+      render: (_row, idx) => idx + 1,
+    },
+    {
+      header: 'SO No.',
+      width: '13%',
+      className: 'td-code',
+      nowrap: true,
+      // A real <Link>, so the SO number keeps ctrl-click / middle-click / "open
+      // in new tab". stopPropagation sits on the link, not the cell, so a click
+      // anywhere else in the cell still opens the row.
+      render: (row) => (
+        <Link
+          to="/assemblies/$soId"
+          params={{ soId: row.soId }}
+          style={{ color: 'inherit', textDecoration: 'none' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {row.soCode}
+        </Link>
+      ),
+    },
+    {
+      header: 'Customer',
+      width: '20%',
+      align: 'left',
+      className: 'fw-700',
+      ellipsis: true,
+      title: (row) => row.customerName ?? '',
+      render: (row) => row.customerName ?? '—',
+    },
+    {
+      header: 'BOM No.',
+      width: '18%',
+      // Legacy prints "BOM: <bomNo> Rev <n>" plus the BOM NAME in the card
+      // title (L28784-28785). Two lines on purpose — the code is the fact, the
+      // name is the caption — so this cell is the one that does not nowrap.
+      render: (row) => (
+        <>
+          <span className="td-code">
+            {row.bomCode ?? '—'}
+            {/* Loose != null on purpose: web and API deploy independently, so
+                for a few minutes the old API returns no bomRevision at all.
+                Strict !== null would print "Rev undefined". */}
+            {row.bomRevision != null ? ` BOM Rev ${row.bomRevision}` : ''}
+          </span>
+          {row.bomName ? (
+            <div className="text3" style={{ fontSize: 'var(--fs-xs)' }}>
+              {row.bomName}
+            </div>
+          ) : null}
+        </>
+      ),
+      title: (row) => row.bomName ?? '',
+    },
+    {
+      header: 'Due Date',
+      width: '10%',
+      nowrap: true,
+      render: (row) => {
+        const overdue = row.dueDate !== null && row.dueDate < today && row.status !== 'done';
+        return (
+          <span
+            className={overdue ? 'fw-700' : undefined}
+            style={overdue ? { color: 'var(--red)' } : undefined}
+          >
+            {row.dueDate ?? '—'}
+          </span>
+        );
+      },
+    },
+    { header: 'Required', width: '7%', className: 'mono fw-700', nowrap: true, key: 'orderQty' },
+    {
+      header: 'Assembled',
+      width: '8%',
+      className: 'mono fw-700',
+      nowrap: true,
+      render: (row) => <span style={{ color: 'var(--green2)' }}>{row.assembledQty}</span>,
+    },
+    {
+      header: 'Dispatched',
+      width: '8%',
+      className: 'mono fw-700',
+      nowrap: true,
+      render: (row) => <span style={{ color: 'var(--cyan)' }}>{row.dispatchedQty}</span>,
+    },
+    {
+      header: 'Assembly Status',
+      width: '11%',
+      nowrap: true,
+      render: (row) => (
+        <StatusBadge kind="assembly" status={row.status} label={statusBadgeLabel(row)} />
+      ),
+    },
+  ];
+
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="section-hdr m-0">🔧 Assembly Tracker</div>
-      </div>
-
-      {isLoading ? (
-        <div className="panel">
-          <div className="panel-body">
-            <div className="text3" style={{ fontSize: 12 }}>
-              <Loader2 size={14} className="inline animate-spin" /> Loading…
-            </div>
-          </div>
-        </div>
-      ) : isError ? (
-        <div className="panel">
-          <div className="panel-body">
-            <div className="empty-state" style={{ color: 'var(--red)' }}>
-              {error instanceof Error ? error.message : 'Failed to load assemblies'}
-            </div>
-          </div>
-        </div>
-      ) : data ? (
-        <>
-          <KpiTiles counts={counts} filter={filter} setFilter={setFilter} />
-
-          <Toolbar
-            search={search}
-            setSearch={setSearch}
-            filter={filter}
-            setFilter={setFilter}
+      <ListHeader
+        icon="🔧"
+        title="Assembly Tracker"
+        count={data ? filtered.length : undefined}
+        noun="assembly order"
+        filterNote={filter === 'all' ? undefined : filter}
+        search={search}
+        onSearch={setSearch}
+        searchPlaceholder="Search SO, customer, item…"
+        updating={isFetching && !isLoading}
+        tools={
+          <Select
+            aria-label="Assembly Status"
+            fieldWidth="md"
+            value={filter}
+            options={FILTERS}
+            onChange={(e) => setFilter(e.target.value as FilterKey)}
           />
-
-          {filtered.length === 0 ? (
-            <div className="panel">
-              <div className="panel-body">
-                <div className="empty-state">
-                  <div className="empty-icon">🔧</div>
-                  {data.items.length === 0
-                    ? 'No equipment assembly orders found. Create an Equipment SO with a linked BOM to see assembly tracking here.'
-                    : 'No results match your filter.'}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="panel">
-              <div className="tbl-wrap">
-                <table className="innovic-table">
-                  <thead>
-                    <tr>
-                      <th>SO No.</th>
-                      <th>Customer</th>
-                      <th>BOM No.</th>
-                      <th>Due Date</th>
-                      <th>Required</th>
-                      <th>Assembled</th>
-                      <th>Dispatched</th>
-                      <th>Assembly Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((row) => {
-                      const overdue =
-                        row.dueDate !== null && row.dueDate < today && row.status !== 'done';
-                      return (
-                        <tr key={row.soId}>
-                          <td>
-                            <Link
-                              to="/assemblies/$soId"
-                              params={{ soId: row.soId }}
-                              className="td-code"
-                              style={{ color: 'var(--cyan)', fontWeight: 600 }}
-                            >
-                              {row.soCode}
-                            </Link>
-                          </td>
-                          <td>{row.customerName ?? '—'}</td>
-                          {/* Legacy prints "BOM: <bomNo> Rev <n>" plus the BOM
-                              NAME in the card title (L28784-28785). Both were
-                              absent from the list payload until now. */}
-                          <td>
-                            <span className="text3" style={{ fontSize: 12 }}>
-                              {row.bomCode ?? '—'}
-                              {/* Loose != null on purpose: web and API deploy
-                                  independently, so for a few minutes the old
-                                  API returns no bomRevision at all. Strict
-                                  !== null would print "Rev undefined". */}
-                              {row.bomRevision != null ? ` BOM Rev ${row.bomRevision}` : ''}
-                            </span>
-                            {row.bomName ? (
-                              <div style={{ fontSize: 11 }}>{row.bomName}</div>
-                            ) : null}
-                          </td>
-                          <td style={{ color: overdue ? 'var(--red)' : undefined, fontWeight: overdue ? 600 : undefined }}>
-                            {row.dueDate ?? '—'}
-                          </td>
-                          <td>{row.orderQty}</td>
-                          <td style={{ color: 'var(--green2)' }}>
-                            {row.assembledQty}
-                          </td>
-                          <td style={{ color: 'var(--cyan)' }}>
-                            {row.dispatchedQty}
-                          </td>
-                          <td>
-                            <span className={`badge ${STATUS_BADGE_CLASS[row.status]}`}>
-                              {statusBadgeLabel(row)}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function KpiTiles({
-  counts,
-  filter,
-  setFilter,
-}: {
-  counts: Record<FilterKey, number>;
-  filter: FilterKey;
-  setFilter: (k: FilterKey) => void;
-}): React.JSX.Element {
-  return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-        gap: 10,
-        marginBottom: 20,
-      }}
-    >
-      {TILES.map((t) => {
-        const active = filter === t.key;
-        return (
-          <div
-            key={t.key}
-            onClick={() => setFilter(filter === t.key ? 'all' : t.key)}
-            style={{
-              cursor: 'pointer',
-              textAlign: 'center',
-              padding: 14,
-              borderRadius: 10,
-              background: 'var(--bg2)',
-              border: '1px solid var(--border)',
-              boxShadow: active ? `0 0 0 2px ${t.color}` : undefined,
-              transition: 'box-shadow .15s',
-            }}
-          >
-            <div style={{ fontSize: 11, color: 'var(--text3)' }}>{t.label}</div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: t.color }}>{counts[t.key]}</div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function Toolbar({
-  search,
-  setSearch,
-  filter,
-  setFilter,
-}: {
-  search: string;
-  setSearch: (v: string) => void;
-  filter: FilterKey;
-  setFilter: (k: FilterKey) => void;
-}): React.JSX.Element {
-  return (
-    <div
-      style={{
-        display: 'flex',
-        gap: 10,
-        marginBottom: 16,
-        flexWrap: 'wrap',
-        alignItems: 'center',
-      }}
-    >
-      <input
-        type="text"
-        className="innovic-input"
-        placeholder="🔍 Search SO, customer, item…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ minWidth: 240 }}
-      />
-      <select
-        className="innovic-select"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value as FilterKey)}
+        }
       >
-        <option value="all">All Status</option>
-        <option value="waiting">Waiting</option>
-        <option value="ready">Ready</option>
-        <option value="assembling">Assembling</option>
-        <option value="done">Done</option>
-      </select>
+        {/* Five separate KPI tiles became ONE StatStrip (design-ref README,
+            "Uniformity rule"). Each cell still sets — and un-sets — the same
+            filter it always did; the active one is underlined in its own colour
+            instead of ringed, which is the standard active marker. */}
+        <StatStrip
+          items={TILES.map((t) => ({
+            key: t.key,
+            label: t.label,
+            count: counts[t.key],
+            color: t.color,
+            active: filter === t.key,
+            onClick: () => setFilter(filter === t.key ? 'all' : t.key),
+          }))}
+        />
+      </ListHeader>
+
+      {isError ? (
+        <PageState
+          state="error"
+          message={error instanceof Error ? error.message : 'Failed to load assemblies'}
+        />
+      ) : (
+        <Panel bodyPadding="none">
+          <DataTable
+            columns={columns}
+            rows={filtered}
+            loading={isLoading}
+            rowKey={(row) => row.soId}
+            onRowClick={(row) =>
+              void navigate({ to: '/assemblies/$soId', params: { soId: row.soId } })
+            }
+            // The two sentences are unchanged, and still chosen the same way:
+            // an empty REGISTER tells you how to get one, an empty FILTER tells
+            // you it is the filter.
+            emptyText={
+              data && data.items.length > 0
+                ? 'No results match your filter.'
+                : 'No equipment assembly orders found. Create an Equipment SO with a linked BOM to see assembly tracking here.'
+            }
+          />
+        </Panel>
+      )}
+
+      {data ? (
+        <ListFooter
+          total={data.items.length}
+          shown={filtered.length}
+          noun="assembly order"
+          hint="Click a row to open its per-SO assembly tracker · click a count above to filter by status."
+        />
+      ) : null}
     </div>
   );
 }

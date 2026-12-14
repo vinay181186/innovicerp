@@ -1,218 +1,174 @@
-// Purchase Orders — List View. The ruled-sheet table (`tbl-grid`, the same
-// look the Job Cards list ships) that sits beside the original card layout
-// under a List View / Card View toggle. Split out of routes/list.tsx to keep
-// that file under 400 lines.
+// Purchase Orders — List View, the ruled sheet.
+//
+// PHASE 4 (group 5): the hand-written <table>/<colgroup>/<thead> and the 2×2
+// `jc-row-acts` button grid are gone; this is now <DataTable> inside a
+// <Panel bodyPadding="none">, the same sheet every other register draws.
+// The 💡 hint that used to sit under the table moved to the route's
+// <ListFooter> — that is the one place the hint and the count line live
+// (ui/data/DataTable.tsx, "WHAT THIS COMPONENT DOES NOT OWN").
+//
+// Split out of routes/list.tsx to keep that file reviewable (CLAUDE.md §12).
 //
 // One row per PO, one column per thing the card already shows: PO No. + date,
-// type chip, vendor, PR ref, lines, qty strip (total / received / pending),
-// value, status, and the SAME row actions with the SAME gates as the card —
-// View, Edit (edit tier, not closed), DC (edit tier, sends material out, not
-// draft), Assign (admin/manager, not closed/cancelled). Nothing here reads a
-// field the card does not, except Value, which is `totalAmount` off the list
-// payload — the API nulls it when the viewer's access hides prices, and that
-// null renders as "—".
+// type chip, vendor, PR ref, lines, total / received / pending qty, value,
+// status, and the SAME row actions with the SAME gates as the card — the route
+// builds the cluster once and hands it to both views, so the two can never
+// disagree. Nothing here reads a field the card does not, except Value, which
+// is `totalAmount` off the list payload — the API nulls it when the viewer's
+// access hides prices, and that null renders as "—".
 
-import { type PurchaseOrderListItem, poSendsMaterialOut } from '@innovic/shared';
+import { type PurchaseOrderListItem } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
-import { AssignTaskButton } from '@/modules/tasks/components/assign-task-button';
-import { PoStatusBadge } from './po-status-badge';
+import { useMemo, type ReactNode } from 'react';
+import { Badge, StatusBadge } from '@/ui/core';
+import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
 
 // Whole rupees, Indian grouping — the same shape the Invoices list uses.
 const inr = (v: number): string => `₹${Math.round(v).toLocaleString('en-IN')}`;
 
 export function PoSheetTable({
   rows,
-  canEdit,
+  loading,
+  emptyText,
   onOpen,
+  rowActions,
 }: {
   rows: PurchaseOrderListItem[];
-  /** Edit tier (L3 Editor and up) — gates Edit and Create DC, as on the card. */
-  canEdit: boolean;
+  loading: boolean;
+  emptyText: string;
   /** Row click → PO detail page. Same handler the card's bands use. */
   onOpen: (id: string) => void;
+  /** The route's shared action cluster — same buttons, same gates, as the card. */
+  rowActions: (po: PurchaseOrderListItem) => ReactNode;
 }): React.JSX.Element {
-  return (
-    <>
-      {/* The sheet look (tbl-grid): bold blue column names, gridlines, cream /
-          white rows, fixed widths that add up to 100% so nothing scrolls
-          sideways. The sheet centres every column; only Vendor is left-aligned
-          so the names share one edge. */}
-      <div className="tbl-wrap" style={{ overflowX: 'hidden' }}>
-        <table className="innovic-table tbl-grid">
-          <colgroup>
-            <col style={{ width: '4%' }} />
-            <col style={{ width: '11%' }} />
-            <col style={{ width: '5%' }} />
-            <col style={{ width: '16%' }} />
-            <col style={{ width: '10%' }} />
-            <col style={{ width: '5%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '14%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Sr No</th>
-              <th>PO No.</th>
-              <th>PO Type</th>
-              <th style={{ textAlign: 'left' }}>Vendor</th>
-              <th>PR Ref</th>
-              <th>Lines</th>
-              <th>Total Qty</th>
-              <th>Received</th>
-              <th>Pending</th>
-              <th>Value</th>
-              <th>PO Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((po, i) => {
-              const isJW = po.poType === 'job_work';
-              const isSvc = po.poType === 'service';
-              const pending = po.totalQty - po.receivedQty;
-              const vendor = po.vendorName ?? po.vendorCodeText ?? '—';
-              return (
-                <tr key={po.id} onClick={() => onOpen(po.id)} style={{ cursor: 'pointer' }}>
-                  <td className="text3">{i + 1}</td>
-                  <td>
-                    <Link
-                      to="/purchase-orders/$id"
-                      params={{ id: po.id }}
-                      className="td-code"
-                      style={{ color: 'var(--blue)', fontWeight: 800, fontSize: 13 }}
-                      title="Open the PO detail page"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {po.code}
-                    </Link>
-                    <div className="mono" style={{ fontSize: 11, color: 'var(--text3)' }}>
-                      {po.poDate}
-                    </div>
-                  </td>
-                  <td>
-                    {/* Same chip the card shows — amber JW, teal SVC, blue MAT. */}
-                    <span className={`badge ${isJW ? 'b-amber' : isSvc ? 'b-teal' : 'b-blue'}`}>
-                      {isJW ? 'JW' : isSvc ? 'SVC' : 'MAT'}
-                    </span>
-                  </td>
-                  <td style={{ textAlign: 'left' }}>
-                    <span
-                      className="fw-700"
-                      style={{
-                        display: 'block',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={vendor}
-                    >
-                      {vendor}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      className="mono"
-                      style={{ color: 'var(--purple)', fontWeight: 700, fontSize: 12 }}
-                    >
-                      {po.prCodeText ?? '—'}
-                    </span>
-                  </td>
-                  <td className="mono">{po.lineCount}</td>
-                  <td>
-                    <span className="mono fw-700">{po.totalQty}</span>
-                  </td>
-                  <td>
-                    <span
-                      className="mono fw-700"
-                      style={{ color: po.receivedQty > 0 ? 'var(--green)' : 'var(--text3)' }}
-                    >
-                      {po.receivedQty}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      className="mono fw-700"
-                      style={{ color: pending > 0 ? 'var(--amber)' : 'var(--green)' }}
-                    >
-                      {pending}
-                    </span>
-                  </td>
-                  <td>
-                    {/* null = prices hidden for this viewer (API-side). */}
-                    {po.totalAmount == null ? (
-                      <span className="text3">—</span>
-                    ) : (
-                      <span className="mono">{inr(po.totalAmount)}</span>
-                    )}
-                  </td>
-                  <td>
-                    <PoStatusBadge status={po.status} />
-                  </td>
-                  <td>
-                    {/* 2×2 action grid — the card's actions and gates, verbatim.
-                        stopPropagation so a button click does not also open
-                        the row. */}
-                    <div
-                      className="jc-row-acts"
-                      style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Link
-                        to="/purchase-orders/$id"
-                        params={{ id: po.id }}
-                        className="btn btn-primary btn-sm"
-                        title="View"
-                      >
-                        👁 View
-                      </Link>
-                      {canEdit && po.status !== 'closed' ? (
-                        <Link
-                          to="/purchase-orders/$id/edit"
-                          params={{ id: po.id }}
-                          className="btn btn-ghost btn-sm"
-                          title="Edit"
-                        >
-                          ✎ Edit
-                        </Link>
-                      ) : null}
-                      {/* Job Work AND Service both send material out — same DC lane. */}
-                      {canEdit && poSendsMaterialOut(po.poType) && po.status !== 'draft' ? (
-                        <Link
-                          to="/delivery-challans/new"
-                          search={{ poId: po.id }}
-                          className="btn btn-ghost btn-sm"
-                          title="Create DC"
-                        >
-                          📦 DC
-                        </Link>
-                      ) : null}
-                      {po.status !== 'closed' && po.status !== 'cancelled' ? (
-                        <AssignTaskButton
-                          linkedRef={{
-                            type: 'purchase_order',
-                            id: po.id,
-                            display: `PO ${po.code}`,
-                            navPage: `/purchase-orders/${po.id}`,
-                          }}
-                          suggestedTitle={`Follow up ${po.code}`}
-                        />
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+  // Widths are `%` and must sum to 100 WITH the Action column
+  // (rowActionsWidth below): 4+11+5+16+10+5+7+7+7+7+7 = 86, + 14 = 100, so the
+  // sheet never scrolls sideways. Carried over unchanged from the hand-written
+  // <colgroup> this replaces. Centred by the standard; only Vendor is
+  // left-aligned so the names share one edge, and Value is right-aligned
+  // because it is money.
+  const columns = useMemo<DataTableColumn<PurchaseOrderListItem>[]>(
+    () => [
+      { header: 'Sr No', width: '4%', className: 'text3', nowrap: true, render: (_po, i) => i + 1 },
+      {
+        header: 'PO No.',
+        width: '11%',
+        nowrap: true,
+        // A real <Link>, so the code can be ctrl/middle-clicked into a new tab.
+        // stopPropagation sits on the link, not the cell, so clicking the rest
+        // of the cell still opens the row.
+        render: (po) => (
+          <>
+            <Link
+              to="/purchase-orders/$id"
+              params={{ id: po.id }}
+              className="td-code"
+              style={{ color: 'var(--blue)', fontWeight: 800 }}
+              title="Open the PO detail page"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {po.code}
+            </Link>
+            {/* The PO date as a second line, not a column — the widths above
+                already add up and the date belongs to the number. */}
+            <div className="mono text3" style={{ fontSize: 'var(--fs-xs)' }}>
+              {po.poDate}
+            </div>
+          </>
+        ),
+      },
+      {
+        header: 'PO Type',
+        width: '5%',
+        nowrap: true,
+        // Same chip the card shows — amber JW, teal SVC, blue MAT.
+        render: (po) =>
+          po.poType === 'job_work' ? (
+            <Badge tone="amber">JW</Badge>
+          ) : po.poType === 'service' ? (
+            <Badge tone="teal">SVC</Badge>
+          ) : (
+            <Badge tone="blue">MAT</Badge>
+          ),
+      },
+      {
+        header: 'Vendor',
+        width: '16%',
+        align: 'left',
+        className: 'fw-700',
+        ellipsis: true,
+        render: (po) => po.vendorName ?? po.vendorCodeText ?? '—',
+        title: (po) => po.vendorName ?? po.vendorCodeText ?? '',
+      },
+      {
+        header: 'PR Ref',
+        width: '10%',
+        className: 'mono fw-700',
+        nowrap: true,
+        render: (po) => <span style={{ color: 'var(--purple)' }}>{po.prCodeText ?? '—'}</span>,
+      },
+      { header: 'Lines', width: '5%', className: 'mono', nowrap: true, key: 'lineCount' },
+      { header: 'Total Qty', width: '7%', className: 'mono fw-700', nowrap: true, key: 'totalQty' },
+      {
+        header: 'Received',
+        width: '7%',
+        className: 'mono fw-700',
+        nowrap: true,
+        headColor: 'var(--green)',
+        render: (po) => (
+          <span style={{ color: po.receivedQty > 0 ? 'var(--green)' : 'var(--text3)' }}>
+            {po.receivedQty}
+          </span>
+        ),
+      },
+      {
+        header: 'Pending',
+        width: '7%',
+        className: 'mono fw-700',
+        nowrap: true,
+        render: (po) => {
+          const pending = po.totalQty - po.receivedQty;
+          return (
+            <span style={{ color: pending > 0 ? 'var(--amber)' : 'var(--green)' }}>{pending}</span>
+          );
+        },
+      },
+      {
+        header: 'Value',
+        width: '7%',
+        align: 'right',
+        className: 'mono',
+        nowrap: true,
+        // null = prices hidden for this viewer (API-side), NOT "no value yet".
+        render: (po) =>
+          po.totalAmount == null ? <span className="text3">—</span> : inr(po.totalAmount),
+      },
+      {
+        header: 'PO Status',
+        width: '7%',
+        nowrap: true,
+        // kind="po", whose map (draft grey · open blue · partial / qc_pending
+        // amber · closed green · cancelled grey) is the SAME map the local
+        // po-status-badge.tsx carries, checked value by value — nothing about
+        // what a colour means has changed.
+        render: (po) => <StatusBadge kind="po" status={po.status} />,
+      },
+    ],
+    [],
+  );
 
-      <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
-        💡 Click a row to open the purchase order.
-      </div>
-    </>
+  return (
+    <Panel bodyPadding="none">
+      <DataTable
+        columns={columns}
+        rows={rows}
+        loading={loading}
+        emptyText={emptyText}
+        rowKey={(po) => po.id}
+        onRowClick={(po) => onOpen(po.id)}
+        rowActionsWidth="14%"
+        rowActions={rowActions}
+      />
+    </Panel>
   );
 }

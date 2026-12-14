@@ -1,15 +1,59 @@
-// All Design Issues (Design slice D) — cross-project view.
+// All Design Issues (Design slice D) — cross-project register.
 // Mirrors legacy renderDesignIssuesPage (HTML L7890).
+//
+// PHASE 4 GROUP 5 — moved off the plain `.innovic-table` onto the ruled sheet.
+// Canonical LIST composition (design-ref/README.md "Uniformity rule"):
+//   ListHeader(+StatStrip) → Panel/DataTable → ListFooter
+//
+// What this file used to draw by hand and now composes from apps/web/src/ui/:
+// the four `.panel` count tiles (→ ONE StatStrip), the search box and the
+// filter select (→ ListHeader search + tools), the <table>/<thead>/colSpan
+// empty row (→ DataTable), the spinner and the error / no-access blocks
+// (→ PageState), the two private `Badge` chips (→ StatusBadge kind="dsnsev" /
+// kind="dsnissue", whose maps carry these exact colours), and the count line
+// (→ ListFooter).
+//
+// What did NOT change: the route and its (absent) search params — this screen
+// has never put its search or filter in the URL, so neither does it now; the
+// same `useDesignIssuesAll` query with the same single limit=200 / offset=0
+// fetch; the same un-debounced keystroke → refetch; the same
+// `dsnissue_create` view gate; the same `ageDays > 5 && not Resolved/Closed`
+// stale rule; the same columns in the same order; the same "No issues" empty
+// line; the same AssignTaskButton, on the same rows (not Resolved, not Closed),
+// with the same linkedRef and suggested title.
+//
+// The Issue title stays the ONLY navigation on the row, and it stays a real
+// <Link> so it can be ctrl / middle-clicked. The row itself is deliberately NOT
+// clickable: there is no design-issue detail page, and a whole-row click would
+// jump to a DIFFERENT record (the design project) than the row is about.
 
+import type { DesignIssueListItem } from '@innovic/shared';
 import { Link, createRoute } from '@tanstack/react-router';
-import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { AssignTaskButton } from '@/modules/tasks/components/assign-task-button';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { StatusBadge } from '@/ui/core';
+import { DataTable, Panel, StatStrip, type DataTableColumn } from '@/ui/data';
+import { Select } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState, RowActions } from '@/ui/layout';
 import { useDesignIssuesAll } from '../api';
 
 type FilterKey = 'all' | 'open' | 'resolved' | 'critical';
+
+// One fetch, no pager: the register asks for 200 rows at offset 0 and has never
+// carried a `page` param. ListFooter is therefore in scroll-count mode with
+// this as its cap, so a company past 200 open issues is TOLD the list is cut
+// ("Showing first 200 of N — refine with search") instead of silently losing
+// the tail, which is what the old screen did.
+const LIST_LIMIT = 200;
+
+const FILTERS: Array<{ value: FilterKey; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'open', label: 'Open' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'critical', label: 'Critical' },
+];
 
 export const designIssuesListRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -23,239 +67,215 @@ function DesignIssuesAllPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
 
-  const { data, isLoading, isError, error } = useDesignIssuesAll({
+  const { data, isLoading, isFetching, isError, error } = useDesignIssuesAll({
     search: search.trim() || undefined,
     filter,
-    limit: 200,
+    limit: LIST_LIMIT,
     offset: 0,
   });
   const summary = data?.summary ?? { total: 0, open: 0, resolved: 0, critical: 0 };
 
+  // Widths sum to 91; the Action column takes the remaining 9.
+  const columns: DataTableColumn<DesignIssueListItem>[] = [
+    {
+      header: 'Sr No',
+      width: '4%',
+      className: 'text3',
+      nowrap: true,
+      render: (_row, idx) => idx + 1,
+    },
+    {
+      header: 'Issue',
+      width: '26%',
+      align: 'left',
+      className: 'fw-700',
+      ellipsis: true,
+      title: (i) => i.title,
+      // The one navigation on the row, and a real link — ctrl-click and
+      // middle-click open the design project in a new tab, as they did before.
+      render: (i) => (
+        <Link
+          to="/design-projects/$id"
+          params={{ id: i.designProjectId }}
+          style={{ color: 'inherit', textDecoration: 'none' }}
+        >
+          {i.title}
+        </Link>
+      ),
+    },
+    {
+      header: 'Project',
+      width: '13%',
+      ellipsis: true,
+      title: (i) => i.projectName ?? '',
+      render: (i) => <span style={{ color: 'var(--purple)' }}>{i.projectName ?? '—'}</span>,
+    },
+    {
+      header: 'Severity',
+      width: '9%',
+      nowrap: true,
+      render: (i) => <StatusBadge kind="dsnsev" status={i.severity} />,
+    },
+    {
+      header: 'Issue Status',
+      width: '11%',
+      nowrap: true,
+      render: (i) => <StatusBadge kind="dsnissue" status={i.status} />,
+    },
+    {
+      header: 'Assigned To',
+      width: '13%',
+      className: 'fw-700',
+      ellipsis: true,
+      title: (i) => i.assignedToText ?? '',
+      render: (i) => i.assignedToText ?? '—',
+    },
+    { header: 'Raised Date', width: '9%', nowrap: true, key: 'raisedDate' },
+    {
+      header: 'Age',
+      width: '6%',
+      className: 'mono fw-700',
+      nowrap: true,
+      // Unchanged rule: an issue older than 5 days that nobody has resolved or
+      // closed turns red. Resolved / Closed rows never do, however old.
+      render: (i) => {
+        const stale = i.ageDays > 5 && i.status !== 'Resolved' && i.status !== 'Closed';
+        return <span style={{ color: stale ? 'var(--red)' : 'var(--text3)' }}>{i.ageDays}d</span>;
+      },
+    },
+  ];
+
   // "Hide page" (Access Control → Config): a user whose VIEW was removed for
-  // the Design Issues page sees the no-access panel, not the page.
+  // the Design Issues page sees the no-access panel, not the page. PageState's
+  // default `noaccess` line is this screen's existing wording, unchanged.
   if (eff && !perms.view) {
-    return (
-      <div className="empty-state" style={{ color: 'var(--amber)', padding: 40 }}>
-        ⛔ This page is hidden for your access. Ask an admin if you need access to it.
-      </div>
-    );
+    return <PageState as="page" state="noaccess" />;
   }
 
   return (
     <div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
-          gap: 10,
-          marginBottom: 16,
-        }}
-      >
-        <Tile
-          label="Total"
-          value={summary.total}
-          color="var(--blue)"
-          onClick={() => setFilter('all')}
-        />
-        <Tile
-          label="Open"
-          value={summary.open}
-          color="var(--red)"
-          onClick={() => setFilter('open')}
-        />
-        <Tile
-          label="Resolved"
-          value={summary.resolved}
-          color="var(--green)"
-          onClick={() => setFilter('resolved')}
-        />
-        <Tile
-          label="Critical"
-          value={summary.critical}
-          color="var(--red)"
-          onClick={() => setFilter('critical')}
-        />
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 14,
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <div className="section-hdr" style={{ marginBottom: 0 }}>
-          ⚠ All Design Issues
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            type="text"
-            className="innovic-input"
-            placeholder="🔍 Search..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 220, fontSize: 12 }}
-          />
-          <select
-            className="innovic-select"
+      <ListHeader
+        icon="⚠"
+        title="All Design Issues"
+        // The rows this search + filter actually returned. NOT the payload's
+        // `total`: the server computes that over the whole register, ignoring
+        // both the search and the filter (apps/api/.../design-issues/service.ts
+        // — the count query drops searchFrag and filterFrag), so "57 issues ·
+        // open only" would be a lie. `total` is used once, in the footer, where
+        // it is explicitly "N shown of the register's M".
+        count={data ? data.items.length : undefined}
+        noun="issue"
+        filterNote={filter === 'all' ? undefined : filter}
+        search={search}
+        onSearch={setSearch}
+        searchPlaceholder="Search issues…"
+        updating={isFetching && !isLoading}
+        tools={
+          <Select
+            aria-label="Design issue filter"
+            fieldWidth="md"
             value={filter}
+            options={FILTERS}
             onChange={(e) => setFilter(e.target.value as FilterKey)}
-            style={{ fontSize: 12 }}
-          >
-            <option value="all">All</option>
-            <option value="open">Open</option>
-            <option value="resolved">Resolved</option>
-            <option value="critical">Critical</option>
-          </select>
-        </div>
-      </div>
+          />
+        }
+      >
+        {/* Legacy drew these as four separate .panel tiles. Counts above a list
+            are ONE StatStrip (design-ref README, "Uniformity rule"), and each
+            one still sets the same filter it always did — now with the active
+            filter underlined, which the old tiles never showed. */}
+        <StatStrip
+          items={[
+            {
+              key: 'all',
+              label: 'Total',
+              count: summary.total,
+              color: 'var(--blue)',
+              active: filter === 'all',
+              onClick: () => setFilter('all'),
+            },
+            {
+              key: 'open',
+              label: 'Open',
+              count: summary.open,
+              color: 'var(--red)',
+              active: filter === 'open',
+              onClick: () => setFilter('open'),
+            },
+            {
+              key: 'resolved',
+              label: 'Resolved',
+              count: summary.resolved,
+              color: 'var(--green)',
+              active: filter === 'resolved',
+              onClick: () => setFilter('resolved'),
+            },
+            {
+              key: 'critical',
+              label: 'Critical',
+              count: summary.critical,
+              color: 'var(--red)',
+              active: filter === 'critical',
+              onClick: () => setFilter('critical'),
+            },
+          ]}
+        />
+      </ListHeader>
 
-      <div className="panel">
-        {isLoading ? (
-          <div className="panel-body">
-            <div className="text3" style={{ fontSize: 12 }}>
-              <Loader2 size={14} className="inline animate-spin" /> Loading…
-            </div>
-          </div>
-        ) : isError ? (
-          <div className="panel-body">
-            <div className="empty-state" style={{ color: 'var(--red)' }}>
-              {error instanceof Error ? error.message : 'Failed to load'}
-            </div>
-          </div>
-        ) : data ? (
-          <div className="tbl-wrap">
-            <table className="innovic-table">
-              <thead>
-                <tr>
-                  <th>Issue</th>
-                  <th>Project</th>
-                  <th>Severity</th>
-                  <th>Issue Status</th>
-                  <th>Assigned To</th>
-                  <th>Raised Date</th>
-                  <th>Age</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="empty-state">
-                      No issues
-                    </td>
-                  </tr>
-                ) : null}
-                {data.items.map((i) => {
-                  const stale =
-                    i.ageDays > 5 && i.status !== 'Resolved' && i.status !== 'Closed';
-                  return (
-                    <tr key={i.id}>
-                      <td className="fw-700">
-                        <Link
-                          to="/design-projects/$id"
-                          params={{ id: i.designProjectId }}
-                          style={{ color: 'inherit', textDecoration: 'none' }}
-                        >
-                          {i.title}
-                        </Link>
-                      </td>
-                      <td style={{ fontSize: 11, color: 'var(--purple)' }}>
-                        {i.projectName ?? ''}
-                      </td>
-                      <td>
-                        <Badge value={i.severity} />
-                      </td>
-                      <td>
-                        <Badge value={i.status} kind="status" />
-                      </td>
-                      <td style={{ fontSize: 11, fontWeight: 600 }}>{i.assignedToText ?? ''}</td>
-                      <td style={{ fontSize: 11 }}>{i.raisedDate}</td>
-                      <td
-                        className="mono fw-700"
-                        style={{ color: stale ? 'var(--red)' : 'var(--text3)' }}
-                      >
-                        {i.ageDays}d
-                      </td>
-                      <td>
-                        {i.status !== 'Closed' && i.status !== 'Resolved' ? (
-                          <AssignTaskButton
-                            linkedRef={{
-                              type: 'design_issue',
-                              id: i.id,
-                              display: `Design issue: ${i.title}`,
-                              navPage: `/design-projects/${i.designProjectId}`,
-                            }}
-                            suggestedTitle={`Resolve design issue: ${i.title}`}
-                          />
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </div>
+      {isError ? (
+        <PageState
+          state="error"
+          message={error instanceof Error ? error.message : 'Failed to load'}
+        />
+      ) : (
+        <Panel bodyPadding="none">
+          <DataTable
+            columns={columns}
+            rows={data?.items ?? []}
+            loading={isLoading}
+            rowKey={(i) => i.id}
+            emptyText="No issues"
+            rowActionsWidth="9%"
+            rowActions={(i) => (
+              <RowActions
+                // No view / edit / delete on this register — an issue is only
+                // ever opened through its project, and the Assign button is the
+                // one action the row has always had. Resolved and Closed issues
+                // keep their blank Action cell.
+                extra={
+                  i.status !== 'Closed' && i.status !== 'Resolved' ? (
+                    <AssignTaskButton
+                      linkedRef={{
+                        type: 'design_issue',
+                        id: i.id,
+                        display: `Design issue: ${i.title}`,
+                        navPage: `/design-projects/${i.designProjectId}`,
+                      }}
+                      suggestedTitle={`Resolve design issue: ${i.title}`}
+                    />
+                  ) : null
+                }
+              />
+            )}
+          />
+        </Panel>
+      )}
+
+      {data ? (
+        <ListFooter
+          // `total` = every issue in the register (the server counts it
+          // unfiltered); `shown` = the rows this search + filter returned. The
+          // line therefore reads "Showing 3 of 57 issues" while a filter is on,
+          // "Showing all 57 issues" when it is not, and "Showing first 200 of
+          // 640 — refine with search" once the fetch cap bites — which the old
+          // screen never told anyone about.
+          total={data.total}
+          shown={data.items.length}
+          noun="issue"
+          limit={LIST_LIMIT}
+          hint="Click an issue title to open its design project · click a count above to filter · 👤+ Assign raises a task linked to the issue."
+        />
+      ) : null}
     </div>
-  );
-}
-
-function Tile({
-  label,
-  value,
-  color,
-  onClick,
-}: {
-  label: string;
-  value: number;
-  color: string;
-  onClick?: () => void;
-}): React.JSX.Element {
-  return (
-    <div
-      className="panel"
-      onClick={onClick}
-      style={{ textAlign: 'center', padding: 12, cursor: 'pointer' }}
-    >
-      <div style={{ fontSize: 10, color: 'var(--text3)' }}>{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 700, color }}>{value}</div>
-    </div>
-  );
-}
-
-function Badge({ value, kind }: { value: string; kind?: 'status' }): React.JSX.Element {
-  const v = value.toLowerCase().replace(/[\s/]/g, '');
-  // Colour map mirrors legacy _dpBadge (HTML L7555-7562) exactly — note Major
-  // is orange there, not amber.
-  const colors: Record<string, string> = {
-    critical: 'var(--red)',
-    major: 'var(--orange)',
-    minor: 'var(--green)',
-    open: 'var(--red)',
-    inprogress: 'var(--blue)',
-    resolved: 'var(--green)',
-    closed: 'var(--text3)',
-  };
-  const c = colors[v] ?? 'var(--text3)';
-  return (
-    <span
-      style={{
-        display: 'inline-block',
-        padding: '2px 9px',
-        borderRadius: kind === 'status' ? 4 : 12,
-        fontSize: 10,
-        fontWeight: 700,
-        color: c,
-        background: `${c}12`,
-        border: `1px solid ${c}30`,
-      }}
-    >
-      {value}
-    </span>
   );
 }

@@ -1,9 +1,38 @@
+// Activity Log register — the system audit trail (T-051).
+//
+// PHASE 4 / GROUP 5 — moved off the legacy plain `.innovic-table` onto the
+// ruled sheet. Canonical LIST composition (design-ref/README.md):
+//
+//   <ListHeader>        📜 Activity Log · N entries · ⟳ Updating…
+//     <form><FilterBar> search · action · user · From / To · Apply / Clear
+//   <Panel><DataTable>  THE ruled sheet — loading + empty are its own states
+//   <ListFooter>        "Showing 51–100 of 4 312" + Prev / Next
+//   <PageState>         load failure
+//
+// PAGER, NOT SCROLL. This is an unbounded register — every write anyone has
+// ever made — so it keeps Prev/Next with `page` in the URL (design-ref README,
+// "Lists that scroll vs page"; audit/03 §"Pagination"). The 50-row page, the
+// limit/offset query and the deep-linkable `?page=` are unchanged; only the
+// buttons that draw them moved into <ListFooter>.
+//
+// THE TEXT SEARCH IS STILL SUBMIT-DRIVEN. Legacy searches in memory on every
+// keystroke; we hit the server, so the box only reports into local state and
+// nothing is queried until Apply (or Enter — which is why the FilterBar sits
+// inside a real <form> with a submit button, exactly as before). The action /
+// user / date filters still apply the moment they change. Same URL params, same
+// query shape, same reset-to-page-1 on every filter change.
+
 import { createRoute } from '@tanstack/react-router';
-import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { Badge, Button, type BadgeTone } from '@/ui/core';
+import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
+import { Input } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState } from '@/ui/layout';
+import { FilterBar } from '@/ui/navigation';
 import { useActivityLog } from '../api';
+import type { ListActivityLogResponse } from '@innovic/shared';
 
 const PAGE_SIZE = 50;
 
@@ -23,53 +52,75 @@ export const activityLogListRoute = createRoute({
   component: ActivityLogListPage,
 });
 
-// Theme badge class keyed by action label — replaces the Tailwind map.
+type ActivityLogRow = ListActivityLogResponse['entries'][number];
+
+// Badge tone keyed by action label.
+//
+// An ACTION is not a document status — it is what somebody DID — so this is a
+// <Badge> with its own tone, never <StatusBadge>, whose maps are enum → tone
+// for a document's state. The tones below are the ones this screen has always
+// drawn (the old `b-*` class map), so nothing about what a colour means here
+// changed; only the component that paints it did.
 //
 // Legacy `actionColors` (L11283) is a hex map; the port is a LIGHT theme
 // (ISSUE-067) so the hex values are MAPPED to tokens, never copied:
-//   CREATE      #22c55e → b-green   EDIT        #3b82f6 → b-blue
-//   DELETE      #ef4444 → b-red     RESTORE     #f59e0b → b-amber
-//   OP START    #f59e0b → b-amber   OP COMPLETE #22c55e → b-green
-//   DISPATCH    #06b6d4 → b-cyan    PERM DELETE #b91c1c → b-red
+//   CREATE      #22c55e → green    EDIT        #3b82f6 → blue
+//   DELETE      #ef4444 → red      RESTORE     #f59e0b → amber
+//   OP START    #f59e0b → amber    OP COMPLETE #22c55e → green
+//   DISPATCH    #06b6d4 → cyan     PERM DELETE #b91c1c → red
 // (--red2 IS #b91c1c, so PERM DELETE lands exactly; legacy's lighter
-//  DELETE red has no separate token, so the two share b-red here.)
+//  DELETE red has no separate token, so the two share `red` here.)
 //
 // The underscore forms + cross-module actions below have NO legacy
 // counterpart — they are emitted by our own services (T-051a) and keep the
 // colour the port already gave them. Legacy's space forms are kept beside
 // them so migrated rows render identically.
 //
-// Unmapped actions fall back to b-grey. Legacy's default was `var(--text2)`
+// Unmapped actions fall back to grey. Legacy's default was `var(--text2)`
 // text with `background:var(--text2)22` — an invalid declaration that never
 // painted (ISSUE-063), so legacy's default chip is a bare muted label.
-const ACTION_BADGE: Record<string, string> = {
+const ACTION_TONE: Record<string, BadgeTone> = {
   // CRUD baseline
-  CREATE: 'b-green',
-  EDIT: 'b-blue',
-  DELETE: 'b-red',
-  RESTORE: 'b-amber',
-  DISPATCH: 'b-cyan',
-  'PERM DELETE': 'b-red',
+  CREATE: 'green',
+  EDIT: 'blue',
+  DELETE: 'red',
+  RESTORE: 'amber',
+  DISPATCH: 'cyan',
+  'PERM DELETE': 'red',
   // Op-entry (new — T-051a #4)
-  OP_START: 'b-amber',
-  OP_STOP: 'b-orange',
-  OP_COMPLETE: 'b-green',
+  OP_START: 'amber',
+  OP_STOP: 'orange',
+  OP_COMPLETE: 'green',
   // Legacy space-form variants (migrated rows render with the same colour)
-  'OP START': 'b-amber',
-  'OP COMPLETE': 'b-green',
+  'OP START': 'amber',
+  'OP COMPLETE': 'green',
   // Cross-module + NC dispositions (T-051a #6, #8)
-  PR_CONVERT: 'b-cyan',
-  NC_DISPOSE: 'b-amber',
-  NC_CLOSE_REWORK: 'b-green',
+  PR_CONVERT: 'cyan',
+  NC_DISPOSE: 'amber',
+  NC_CLOSE_REWORK: 'green',
   // Auto-cascade (T-051a #9) — line-close intermediate, header-close terminal
-  JC_COMPLETE: 'b-green',
-  SO_LINE_CLOSED: 'b-blue',
-  SO_CLOSED: 'b-green',
-  JW_LINE_CLOSED: 'b-blue',
-  JW_CLOSED: 'b-green',
+  JC_COMPLETE: 'green',
+  SO_LINE_CLOSED: 'blue',
+  SO_CLOSED: 'green',
+  JW_LINE_CLOSED: 'blue',
+  JW_CLOSED: 'green',
 };
 
-function ActivityLogListPage() {
+const fmtDate = (ts: string): string =>
+  new Date(ts).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+const fmtTime = (ts: string): string =>
+  new Date(ts).toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+function ActivityLogListPage(): React.JSX.Element {
   const search = activityLogListRoute.useSearch();
   const navigate = activityLogListRoute.useNavigate();
 
@@ -90,7 +141,7 @@ function ActivityLogListPage() {
   );
   const { data, isLoading, isError, error, isFetching } = useActivityLog(query);
 
-  const onSearchSubmit = (e: React.FormEvent) => {
+  const onSearchSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
     void navigate({
       search: () => ({
@@ -105,7 +156,7 @@ function ActivityLogListPage() {
     });
   };
 
-  const setFilter = (key: 'action' | 'userId' | 'fromDate' | 'toDate', value: string) => {
+  const setFilter = (key: 'action' | 'userId' | 'fromDate' | 'toDate', value: string): void => {
     void navigate({
       search: (prev) => {
         const next = { ...prev, page: 1 };
@@ -120,220 +171,187 @@ function ActivityLogListPage() {
     });
   };
 
-  const onClear = () => {
+  const onClear = (): void => {
     setPendingSearch('');
     void navigate({ search: () => ({ page: 1 }), replace: true });
   };
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const goToPage = (n: number) => {
-    void navigate({ search: (prev) => ({ ...prev, page: n }), replace: true });
-  };
+  // `data.total` is the server's count over the same WHERE — never
+  // data.entries.length, which is one page (legacy L11298 shows `log.length`,
+  // the full filtered count, because legacy renders every row).
+  const total = data?.total ?? 0;
+  const entries = data?.entries ?? [];
+
+  // 7 columns, widths in `%` summing to 100 under `table-layout: fixed`, so the
+  // register never scrolls sideways. Centred by the standard; Detail is the one
+  // long free-text column so it sits left and ellipsizes with the full value on
+  // hover. `Document No.` is a port-only column (see report).
+  const columns = useMemo<DataTableColumn<ActivityLogRow>[]>(
+    () => [
+      {
+        header: 'Log Date',
+        width: '11%',
+        className: 'mono text3',
+        nowrap: true,
+        render: (e) => fmtDate(e.ts),
+      },
+      {
+        header: 'Log Time',
+        width: '7%',
+        className: 'mono text3',
+        nowrap: true,
+        render: (e) => fmtTime(e.ts),
+      },
+      {
+        header: 'Action',
+        width: '13%',
+        nowrap: true,
+        render: (e) => <Badge tone={ACTION_TONE[e.action] ?? 'grey'}>{e.action}</Badge>,
+      },
+      {
+        header: 'Document Type',
+        width: '13%',
+        className: 'fw-700',
+        ellipsis: true,
+        key: 'entity',
+      },
+      {
+        header: 'Detail',
+        width: '31%',
+        align: 'left',
+        className: 'text2',
+        ellipsis: true,
+        key: 'detail',
+      },
+      {
+        header: 'Document No.',
+        width: '14%',
+        className: 'mono text3',
+        ellipsis: true,
+        render: (e) => e.refId ?? '—',
+        title: (e) => e.refId ?? '',
+      },
+      {
+        header: 'User',
+        width: '11%',
+        align: 'left',
+        className: 'amber',
+        ellipsis: true,
+        render: (e) => (
+          <>
+            {e.userName}
+            {e.userId === null ? (
+              <span
+                className="text3"
+                style={{ fontSize: 'var(--fs-xs)', marginLeft: 'var(--sp-1)' }}
+              >
+                (snapshot)
+              </span>
+            ) : null}
+          </>
+        ),
+        title: (e) => (e.userId === null ? `${e.userName} (snapshot)` : e.userName),
+      },
+    ],
+    [],
+  );
 
   return (
     <div>
-      {/* Legacy L11292: header flex row — section-hdr left, controls right. */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 14,
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
+      <ListHeader
+        icon="📜"
+        title="Activity Log"
+        count={total}
+        noun="entry"
+        nounPlural="entries"
+        updating={isFetching && !isLoading}
       >
-        <div className="section-hdr" style={{ marginBottom: 0 }}>
-          Activity Log
-        </div>
-        {/* Legacy L11294: inline control row. From/To + Apply/Clear are
-            port-only — legacy searches in-memory on every keystroke, we hit
-            the server, so the text search stays submit-driven. */}
-        <form
-          onSubmit={onSearchSubmit}
-          style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
-        >
-          <input
-            type="search"
-            className="innovic-input"
-            style={{ width: 180 }}
-            placeholder="Search..."
-            value={pendingSearch}
-            onChange={(e) => setPendingSearch(e.target.value)}
-          />
-          <select
-            className="innovic-select"
-            style={{ width: 150 }}
-            value={search.action ?? ''}
-            onChange={(e) => setFilter('action', e.target.value)}
+        {/* A real <form> around the strip: Enter in the search box submits it,
+            which is how this screen has always applied a text search. */}
+        <form onSubmit={onSearchSubmit}>
+          <FilterBar
+            search={pendingSearch}
+            onSearch={setPendingSearch}
+            placeholder="Search activity…"
+            filters={[
+              {
+                key: 'action',
+                value: search.action ?? '',
+                onChange: (v) => setFilter('action', v),
+                options: [
+                  { value: '', label: 'All Actions' },
+                  ...(data?.actions ?? []).map((a) => ({ value: a, label: a })),
+                ],
+              },
+              {
+                key: 'user',
+                value: search.userId ?? '',
+                onChange: (v) => setFilter('userId', v),
+                options: [
+                  { value: '', label: 'All Users' },
+                  ...(data?.users ?? [])
+                    .filter((u) => u.id !== null)
+                    .map((u) => ({ value: u.id ?? '', label: u.name })),
+                ],
+              },
+            ]}
           >
-            <option value="">All Actions</option>
-            {(data?.actions ?? []).map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-          <select
-            className="innovic-select"
-            style={{ width: 130 }}
-            value={search.userId ?? ''}
-            onChange={(e) => setFilter('userId', e.target.value)}
-          >
-            <option value="">All Users</option>
-            {(data?.users ?? [])
-              .filter((u) => u.id !== null)
-              .map((u) => (
-                <option key={u.id ?? u.name} value={u.id ?? ''}>
-                  {u.name}
-                </option>
-              ))}
-          </select>
-          <input
-            type="date"
-            className="innovic-input"
-            style={{ width: 140 }}
-            title="From"
-            value={search.fromDate ?? ''}
-            onChange={(e) => setFilter('fromDate', e.target.value)}
-          />
-          <input
-            type="date"
-            className="innovic-input"
-            style={{ width: 140 }}
-            title="To"
-            value={search.toDate ?? ''}
-            onChange={(e) => setFilter('toDate', e.target.value)}
-          />
-          {/* Legacy L11298: `log.length` is the full filtered count (legacy
-              renders every row). data.total is the server's count over the
-              same WHERE — never data.entries.length, which is one page. */}
-          <span className="text3" style={{ fontSize: 11 }}>
-            {data ? data.total : 0} entries
-          </span>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={isFetching}>
-            {isFetching ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-            Apply
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>
-            Clear
-          </button>
+            {/* Dates are not dropdowns, and Apply / Clear are not filters, so
+                they ride in FilterBar's own slot for extra controls. */}
+            <Input
+              type="date"
+              value={search.fromDate ?? ''}
+              onChange={(e) => setFilter('fromDate', e.target.value)}
+              title="From date"
+              aria-label="From date"
+            />
+            <Input
+              type="date"
+              value={search.toDate ?? ''}
+              onChange={(e) => setFilter('toDate', e.target.value)}
+              title="To date"
+              aria-label="To date"
+            />
+            <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center' }}>
+              <Button type="submit" size="sm" loading={isFetching}>
+                Apply
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+                Clear
+              </Button>
+            </div>
+          </FilterBar>
         </form>
-      </div>
+      </ListHeader>
 
-      {/* Legacy L11302: bare panel → tbl-wrap → table. No panel-hdr, no
-          tbl-frozen. Ref is a port-only column (see report). */}
-      <div className="panel">
-        <div className="tbl-wrap">
-          <table className="innovic-table">
-            <thead>
-              <tr>
-                <th>Log Date</th>
-                <th>Log Time</th>
-                <th>Action</th>
-                <th>Document Type</th>
-                <th>Detail</th>
-                <th>Document No.</th>
-                <th>User</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="empty-state">
-                    <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />
-                    Loading…
-                  </td>
-                </tr>
-              ) : isError ? (
-                <tr>
-                  <td colSpan={7} className="empty-state">
-                    <span className="red">
-                      {error instanceof Error ? error.message : 'Failed to load activity log'}
-                    </span>
-                  </td>
-                </tr>
-              ) : !data || data.entries.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="empty-state" style={{ padding: 24 }}>
-                    No activity recorded yet
-                  </td>
-                </tr>
-              ) : (
-                data.entries.map((e) => {
-                  const dt = new Date(e.ts);
-                  const date = dt.toLocaleDateString('en-IN', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  });
-                  const time = dt.toLocaleTimeString('en-IN', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  });
-                  const badgeClass = ACTION_BADGE[e.action] ?? 'b-grey';
-                  return (
-                    <tr key={e.id}>
-                      <td className="mono text3" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
-                        {date}
-                      </td>
-                      <td className="mono text3" style={{ fontSize: 11 }}>
-                        {time}
-                      </td>
-                      <td>
-                        <span className={`badge ${badgeClass}`}>{e.action}</span>
-                      </td>
-                      <td className="fw-700" style={{ fontSize: 12 }}>
-                        {e.entity}
-                      </td>
-                      <td className="text2" style={{ fontSize: 11 }}>
-                        {e.detail}
-                      </td>
-                      <td className="mono text3" style={{ fontSize: 11 }}>
-                        {e.refId ?? '—'}
-                      </td>
-                      <td className="amber" style={{ fontSize: 11 }}>
-                        {e.userName}
-                        {e.userId === null ? (
-                          <span className="text3" style={{ fontSize: 10, marginLeft: 4 }}>
-                            (snapshot)
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Port-only: legacy renders every row with no pager. */}
-      {data && data.total > PAGE_SIZE ? (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => goToPage(search.page - 1)}
-            disabled={search.page <= 1}
-          >
-            Previous
-          </button>
-          <span className="text3" style={{ fontSize: 11 }}>
-            Page {search.page} of {totalPages}
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => goToPage(search.page + 1)}
-            disabled={search.page >= totalPages}
-          >
-            Next
-          </button>
-        </div>
-      ) : null}
+      {isError ? (
+        <PageState
+          state="error"
+          message={error instanceof Error ? error.message : 'Failed to load activity log'}
+        />
+      ) : (
+        <>
+          <Panel bodyPadding="none">
+            <DataTable
+              columns={columns}
+              rows={entries}
+              loading={isLoading}
+              rowKey={(e) => e.id}
+              emptyText="No activity recorded yet"
+            />
+          </Panel>
+          <ListFooter
+            total={total}
+            noun="entry"
+            nounPlural="entries"
+            page={search.page}
+            pageSize={PAGE_SIZE}
+            onPage={(p) =>
+              void navigate({ search: (prev) => ({ ...prev, page: p }), replace: true })
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

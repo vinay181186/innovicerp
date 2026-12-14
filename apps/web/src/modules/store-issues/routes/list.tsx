@@ -1,23 +1,67 @@
 // Item Issue Register (PL-II-1) — daily-use consumable register.
 // Mirrors legacy renderIssueRegister (HTML L23874) + addIssue (L23914).
+//
+// PHASE 4 GROUP 5 — migrated off the legacy plain `.innovic-table` onto the
+// ruled sheet, with modules/invoices/routes/list.tsx and
+// modules/clients/routes/list.tsx as the reference. The composition is the
+// canonical one and nothing else:
+//
+//   <TabStrip>              📋 Item Issues | 🔧 Tool Issues
+//   <ListHeader>            title · count · SearchInput · primary
+//   <Panel><DataTable>      THE ruled sheet — loading + empty are its own states
+//   <ListFooter>            Showing 26–50 of 312 · Prev / Page n / Next · 💡 hint
+//   <PageState>             no-access and load failure
+//   <Modal>                 + New Issue
+//
+// Everything this file used to draw by hand — the tab strip, the section header,
+// the search box, the <table>/<thead>, the colSpan empty row, the loading and
+// error blocks, the no-access `.empty-state` div, the count line, the Prev/Next
+// pager, the overlay + `.modal` markup, the raw `.form-grid`/`.innovic-input`
+// fields and the hand-rolled item dropdown — now comes from ui/. What is left is
+// the DATA and the RULES.
+//
+// WHAT DID NOT CHANGE: the route and its `?tab` / `?search` deep-link schema,
+// the once-only seeding of the local search box from that landing, the 25-row
+// server page, the un-debounced search straight into the query, "typing resets
+// to page 1", the `issue_create` gate (view hides the page, entry shows + New
+// Issue), the Tool Issues tab (a separate component under its own
+// `toolissue_create` key, untouched), and the modal's own validation in its own
+// words.
+//
+// PAGER, NOT SCROLL COUNT: this is an unbounded register — one row per issue
+// ever posted — so it keeps Prev/Next, exactly the pager it drew by hand.
+// The page number stays in LOCAL state rather than moving into the URL: the
+// route's validateSearch is deliberately unchanged, and adding `page` to it
+// would change what a link to this screen means.
 
 import {
   type CreateStoreIssueInput,
   STORE_ISSUE_REF_TYPES,
+  type StoreIssueListItem,
   type StoreIssueRefType,
 } from '@innovic/shared';
 import { createRoute } from '@tanstack/react-router';
-import { Loader2, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
-import { ToolIssueRegisterView } from '@/modules/tool-issues/components/tool-issue-register-view';
-import { todayLocal } from '@/lib/date';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import { todayLocal } from '@/lib/date';
+import { ToolIssueRegisterView } from '@/modules/tool-issues/components/tool-issue-register-view';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { Button } from '@/ui/core';
+import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
+import { Banner, Modal } from '@/ui/feedback';
+import { FormField, FormGrid, Input, SearchableSelect, Select } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState } from '@/ui/layout';
+import { TabStrip } from '@/ui/navigation';
 import { useItemsList } from '../../items/api';
 import { useCreateStoreIssue, useNextStoreIssueCode, useStoreIssuesList } from '../api';
 
 const PAGE_SIZE = 25;
+
+const TABS = [
+  { key: 'items', label: '📋 Item Issues' },
+  { key: 'tools', label: '🔧 Tool Issues' },
+];
 
 // Deep-link seed for Global Search (no detail page here): `?tab=tools&search=
 // TIS-00003` opens the Tool Issues tab with its box pre-filled. Read ONCE into
@@ -54,57 +98,125 @@ function StoreIssuesListPage(): React.JSX.Element {
   const { data: eff } = useMyAccess();
   const perms = effectiveFormPerms(eff, 'issue_create');
 
-  const { data, isLoading, isError, error } = useStoreIssuesList({
+  const { data, isLoading, isFetching, isError, error } = useStoreIssuesList({
     search: search.trim() || undefined,
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
   });
 
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  // Widths are `%` and sum to 100 — there is no Action column on this register
+  // (an issue has no detail page and is never edited), so the ten data columns
+  // carry the whole width and the sheet never scrolls sideways. Centred by the
+  // standard; the three name columns are left-aligned so they share one edge,
+  // and every free-text column ellipsizes with the full value on hover.
+  const columns = useMemo<DataTableColumn<StoreIssueListItem>[]>(
+    () => [
+      {
+        header: 'Issue No.',
+        width: '9%',
+        className: 'td-code',
+        nowrap: true,
+        render: (iss) => <span style={{ color: 'var(--cyan)' }}>{iss.code}</span>,
+      },
+      {
+        header: 'Issue Date',
+        width: '8%',
+        className: 'mono text2',
+        nowrap: true,
+        key: 'issueDate',
+      },
+      {
+        header: 'Item Code',
+        width: '11%',
+        className: 'td-code',
+        nowrap: true,
+        // The item code is the main thing on the row: mono 700 (from .td-code
+        // inside the sheet) in the item-code purple, never the faint --text3.
+        render: (iss) => (
+          <span style={{ color: 'var(--purple)' }}>{iss.itemCode ?? iss.itemCodeText ?? '—'}</span>
+        ),
+      },
+      {
+        header: 'Item Name',
+        width: '14%',
+        align: 'left',
+        className: 'fw-700',
+        ellipsis: true,
+        render: (iss) => iss.itemName || '—',
+        title: (iss) => iss.itemName ?? '',
+      },
+      {
+        header: 'Issue Qty',
+        width: '6%',
+        className: 'mono fw-700',
+        nowrap: true,
+        key: 'qty',
+      },
+      {
+        header: 'Issued To',
+        width: '11%',
+        align: 'left',
+        ellipsis: true,
+        render: (iss) => iss.issuedTo || '—',
+        title: (iss) => iss.issuedTo ?? '',
+      },
+      {
+        header: 'Reference',
+        width: '11%',
+        className: 'mono',
+        ellipsis: true,
+        render: (iss) => (
+          <span
+            style={{ color: 'var(--purple)' }}
+          >{`${iss.refType ?? ''} ${iss.refNo || '—'}`}</span>
+        ),
+        title: (iss) => `${iss.refType ?? ''} ${iss.refNo ?? ''}`.trim(),
+      },
+      {
+        header: 'Purpose',
+        width: '10%',
+        className: 'text3',
+        ellipsis: true,
+        render: (iss) => iss.purpose || '—',
+        title: (iss) => iss.purpose ?? '',
+      },
+      {
+        header: 'Remarks',
+        width: '10%',
+        className: 'text3',
+        ellipsis: true,
+        render: (iss) => iss.remarks || '—',
+        title: (iss) => iss.remarks ?? '',
+      },
+      {
+        header: 'Issued By',
+        width: '10%',
+        align: 'left',
+        ellipsis: true,
+        render: (iss) => iss.issuedByName || '—',
+        title: (iss) => iss.issuedByName ?? '',
+      },
+    ],
+    [],
+  );
 
   // "Hide page" (Access Control → Config): once access has loaded, a user whose
   // VIEW was removed for this page sees the no-access panel, not the page. `eff`
   // is undefined only while access loads — don't block then, or every legitimate
-  // user flashes this panel on cold load.
+  // user flashes this panel on cold load. PageState's own wording is the exact
+  // sentence this screen used to spell out for itself.
   if (eff && !perms.view) {
-    return (
-      <div className="empty-state" style={{ color: 'var(--amber)', padding: 40 }}>
-        ⛔ This page is hidden for your access. Ask an admin if you need access to it.
-      </div>
-    );
+    return <PageState as="page" state="noaccess" />;
   }
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          gap: 4,
-          borderBottom: '1px solid var(--border)',
-          marginBottom: 14,
-        }}
-      >
-        {(['items', 'tools'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            style={{
-              background: 'none',
-              border: 'none',
-              borderBottom: tab === t ? '2px solid var(--cyan)' : '2px solid transparent',
-              color: tab === t ? 'var(--cyan)' : 'var(--text3)',
-              fontSize: 12,
-              fontWeight: 700,
-              padding: '6px 12px',
-              cursor: 'pointer',
-              marginBottom: -1,
-            }}
-          >
-            {t === 'items' ? '📋 Item Issues' : '🔧 Tool Issues'}
-          </button>
-        ))}
-      </div>
+      <TabStrip
+        label="Issue register type"
+        tabs={TABS}
+        activeKey={tab}
+        onChange={(k) => setTab(k === 'tools' ? 'tools' : 'items')}
+      />
 
       {tab === 'tools' ? (
         // key: a new ?search landing while already on this page remounts the
@@ -112,186 +224,77 @@ function StoreIssuesListPage(): React.JSX.Element {
         <ToolIssueRegisterView key={routeSearch.search ?? ''} initialSearch={routeSearch.search} />
       ) : (
         <>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 14,
+          <ListHeader
+            icon="📋"
+            title="Item Issue Register"
+            count={data?.total}
+            noun="issue"
+            search={search}
+            onSearch={(v) => {
+              setSearch(v);
+              setPage(1);
             }}
-          >
-            <div className="section-hdr" style={{ marginBottom: 0 }}>
-              📋 Item Issue Register
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="🔍 Search issue, item, JC…"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                style={{ minWidth: 220, fontSize: 13 }}
-              />
-              {perms.entry ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowModal(true)}
-                >
-                  <Plus size={14} /> New Issue
-                </button>
-              ) : null}
-            </div>
-          </div>
+            searchPlaceholder="Search issue, item, JC…"
+            updating={!isLoading && isFetching}
+            primary={
+              perms.entry ? (
+                <Button variant="primary" onClick={() => setShowModal(true)}>
+                  + New Issue
+                </Button>
+              ) : null
+            }
+          />
 
-          <div className="panel">
-            {isLoading ? (
-              <div className="panel-body">
-                <div className="text3" style={{ fontSize: 12 }}>
-                  <Loader2 size={14} className="inline animate-spin" /> Loading…
-                </div>
-              </div>
-            ) : isError ? (
-              <div className="panel-body">
-                <div className="empty-state" style={{ color: 'var(--red)' }}>
-                  {error instanceof Error ? error.message : 'Failed to load issues'}
-                </div>
-              </div>
-            ) : data ? (
-              <div className="tbl-wrap">
-                <table className="innovic-table">
-                  <thead>
-                    <tr>
-                      <th>Issue No.</th>
-                      <th>Issue Date</th>
-                      <th>Item Code</th>
-                      <th>Item Name</th>
-                      <th className="td-ctr">Issue Qty</th>
-                      <th>Issued To</th>
-                      <th>Reference</th>
-                      <th>Purpose</th>
-                      <th>Remarks</th>
-                      <th>Issued By</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((iss) => (
-                      <tr key={iss.id}>
-                        <td>
-                          <span className="td-code" style={{ color: 'var(--cyan)' }}>
-                            {iss.code}
-                          </span>
-                        </td>
-                        <td className="text2" style={{ fontSize: 11 }}>
-                          {iss.issueDate}
-                        </td>
-                        <td>
-                          <span className="td-code" style={{ color: 'var(--purple)' }}>
-                            {iss.itemCode ?? iss.itemCodeText ?? '—'}
-                          </span>
-                        </td>
-                        <td>{iss.itemName || '—'}</td>
-                        <td className="td-ctr mono fw-700" style={{ fontSize: 14 }}>
-                          {iss.qty}
-                        </td>
-                        <td>{iss.issuedTo || '—'}</td>
-                        <td className="mono" style={{ fontSize: 11, color: 'var(--purple)' }}>
-                          {`${iss.refType ?? ''} ${iss.refNo || '—'}`}
-                        </td>
-                        <td className="text3" style={{ fontSize: 11 }}>
-                          {iss.purpose || '—'}
-                        </td>
-                        <td
-                          className="text3"
-                          style={{
-                            fontSize: 11,
-                            maxWidth: 100,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                          title={iss.remarks ?? ''}
-                        >
-                          {iss.remarks || '—'}
-                        </td>
-                        <td>{iss.issuedByName || '—'}</td>
-                      </tr>
-                    ))}
-                    {data.items.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="empty-state">
-                          No issues recorded — click + New Issue
-                        </td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </div>
+          {isError ? (
+            <PageState
+              state="error"
+              message={error instanceof Error ? error.message : 'Failed to load issues'}
+            />
+          ) : (
+            <Panel bodyPadding="none">
+              <DataTable
+                columns={columns}
+                rows={data?.items ?? []}
+                loading={isLoading}
+                rowKey={(iss) => iss.id}
+                emptyText="No issues recorded — click + New Issue"
+              />
+            </Panel>
+          )}
 
           {data ? (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                marginTop: 8,
-                fontSize: 12,
-                color: 'var(--text3)',
-              }}
-            >
-              <span>
-                {data.total === 0
-                  ? 'No issues'
-                  : `Showing ${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, data.total)} of ${data.total}`}
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Prev
-                </button>
-                <span style={{ fontFamily: 'var(--mono)', padding: '0 8px' }}>
-                  {page} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <ListFooter
+              total={data.total}
+              noun="issue"
+              // Unbounded register: `page` switches the footer to the Prev/Next
+              // pager, the same one this screen drew by hand.
+              page={page}
+              pageSize={PAGE_SIZE}
+              onPage={setPage}
+              hint={
+                <>
+                  Item Issue Register tracks material/consumables issued from Store. Stock is
+                  auto-deducted. For returnable tools, use the{' '}
+                  <button
+                    type="button"
+                    onClick={() => setTab('tools')}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      color: 'var(--cyan)',
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      font: 'inherit',
+                    }}
+                  >
+                    🔧 Tool Issues
+                  </button>{' '}
+                  tab.
+                </>
+              }
+            />
           ) : null}
-
-          <div className="text3" style={{ fontSize: 11, marginTop: 6 }}>
-            💡 Item Issue Register tracks material/consumables issued from Store. Stock is
-            auto-deducted. For returnable tools, use the{' '}
-            <button
-              type="button"
-              onClick={() => setTab('tools')}
-              style={{
-                background: 'none',
-                border: 'none',
-                padding: 0,
-                color: 'var(--cyan)',
-                cursor: 'pointer',
-                textDecoration: 'underline',
-                font: 'inherit',
-              }}
-            >
-              🔧 Tool Issues
-            </button>{' '}
-            tab.
-          </div>
 
           {showModal && perms.entry ? <NewIssueModal onClose={() => setShowModal(false)} /> : null}
         </>
@@ -314,15 +317,22 @@ function NewIssueModal({ onClose }: { onClose: () => void }): React.JSX.Element 
 
   const createMut = useCreateStoreIssue();
   const { data: next } = useNextStoreIssueCode();
-  const { data: itemsData } = useItemsList({
+  const {
+    data: itemsData,
+    isLoading: itemsLoading,
+    isFetching: itemsFetching,
+  } = useItemsList({
     search: itemSearch.trim() || undefined,
     limit: 50,
     offset: 0,
   });
 
-  const selectedItem = useMemo(
-    () => itemsData?.items.find((i) => i.id === itemId) ?? null,
-    [itemsData, itemId],
+  // The picker is the shared SearchableSelect over the SAME server-searched page
+  // the hand-rolled dropdown read: `onSearch` feeds the hook's ?search= param,
+  // so the candidate set is unchanged.
+  const options = useMemo(
+    () => (itemsData?.items ?? []).map((it) => ({ id: it.id, code: it.code, name: it.name })),
+    [itemsData],
   );
 
   const onSave = (): void => {
@@ -357,196 +367,115 @@ function NewIssueModal({ onClose }: { onClose: () => void }): React.JSX.Element 
   };
 
   return (
-    <div
-      className="overlay"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal">
-        <div className="modal-hdr">
-          <span className="modal-title">📋 New Item Issue</span>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        <div className="modal-body">
-          <div className="form-grid">
-            <div className="form-grp">
-              <label className="form-label">Issue No.</label>
-              <input
-                type="text"
-                className="innovic-input"
-                value={next?.code ?? '(auto on save)'}
-                readOnly
-              />
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Issue Date</label>
-              <input
-                type="date"
-                className="innovic-input"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </div>
-
-            <div className="form-grp form-full">
-              <label className="form-label">Item ★ (type to search from Item Master)</label>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="🔍 Type item code or name…"
-                value={selectedItem ? `${selectedItem.code} — ${selectedItem.name}` : itemSearch}
-                onChange={(e) => {
-                  setItemId(null);
-                  setItemSearch(e.target.value);
-                }}
-              />
-              {!itemId && itemSearch && itemsData ? (
-                <div
-                  style={{
-                    border: '1px solid var(--border)',
-                    borderRadius: 4,
-                    background: 'var(--bg2)',
-                    marginTop: 4,
-                    maxHeight: 180,
-                    overflowY: 'auto',
-                  }}
-                >
-                  {itemsData.items.slice(0, 20).map((it) => (
-                    <div
-                      key={it.id}
-                      onClick={() => {
-                        setItemId(it.id);
-                        setItemSearch('');
-                      }}
-                      style={{
-                        padding: '6px 10px',
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        borderBottom: '1px solid var(--border)',
-                      }}
-                    >
-                      <span style={{ color: 'var(--purple)', fontWeight: 700 }}>{it.code}</span> —{' '}
-                      {it.name}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Qty to Issue ★</label>
-              <input
-                type="number"
-                min={1}
-                className="innovic-input"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-                placeholder="0"
-                style={{ fontSize: 16, fontWeight: 700 }}
-              />
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Issued To ★</label>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="Person / Dept / Machine"
-                value={issuedTo}
-                onChange={(e) => setIssuedTo(e.target.value)}
-              />
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Reference Type</label>
-              <select
-                className="innovic-select"
-                value={refType}
-                onChange={(e) => setRefType(e.target.value as StoreIssueRefType)}
-              >
-                {STORE_ISSUE_REF_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Reference No.</label>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="e.g. JC-00001, SO-001"
-                value={refNo}
-                onChange={(e) => setRefNo(e.target.value)}
-              />
-            </div>
-
-            <div className="form-grp">
-              <label className="form-label">Purpose</label>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="Manufacturing / Testing / Repair"
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-              />
-            </div>
-
-            <div className="form-grp form-full">
-              <label className="form-label">Remarks</label>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="Additional notes"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {err ? (
-            <div
-              style={{
-                marginTop: 12,
-                padding: 8,
-                background: 'rgba(239,68,68,0.08)',
-                color: 'var(--red)',
-                borderRadius: 4,
-                fontSize: 12,
-              }}
-            >
-              {err}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+    <Modal
+      title="📋 New Item Issue"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={createMut.isPending}
-            onClick={onSave}
-          >
-            {createMut.isPending ? (
-              <>
-                <Loader2 size={14} className="inline animate-spin" /> Saving…
-              </>
-            ) : (
-              'Save'
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+          <Button variant="primary" onClick={onSave} loading={createMut.isPending}>
+            {createMut.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </>
+      }
+    >
+      <FormGrid>
+        <FormField label="Issue No." size="sm" htmlFor="ni-code">
+          <Input id="ni-code" mono value={next?.code ?? '(auto on save)'} readOnly />
+        </FormField>
+
+        <FormField label="Issue Date" size="sm" htmlFor="ni-date">
+          <Input
+            id="ni-date"
+            type="date"
+            mono
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </FormField>
+
+        <FormField
+          label="Item"
+          required
+          size="lg"
+          htmlFor="ni-item"
+          help="Type to search from Item Master"
+        >
+          <SearchableSelect
+            id="ni-item"
+            value={itemId}
+            onChange={setItemId}
+            options={options}
+            onSearch={setItemSearch}
+            loading={itemsLoading || itemsFetching}
+            placeholder="🔍 Type item code or name…"
+          />
+        </FormField>
+
+        <FormField label="Qty to Issue" required size="sm" htmlFor="ni-qty">
+          <Input
+            id="ni-qty"
+            type="number"
+            min={1}
+            mono
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
+            placeholder="0"
+          />
+        </FormField>
+
+        <FormField label="Issued To" required size="lg" htmlFor="ni-issued-to">
+          <Input
+            id="ni-issued-to"
+            value={issuedTo}
+            onChange={(e) => setIssuedTo(e.target.value)}
+            placeholder="Person / Dept / Machine"
+          />
+        </FormField>
+
+        <FormField label="Reference Type" size="md" htmlFor="ni-ref-type">
+          <Select
+            id="ni-ref-type"
+            value={refType}
+            onChange={(e) => setRefType(e.target.value as StoreIssueRefType)}
+            options={STORE_ISSUE_REF_TYPES.map((t) => ({ value: t, label: t }))}
+          />
+        </FormField>
+
+        <FormField label="Reference No." size="md" htmlFor="ni-ref-no">
+          <Input
+            id="ni-ref-no"
+            value={refNo}
+            onChange={(e) => setRefNo(e.target.value)}
+            placeholder="e.g. JC-00001, SO-001"
+          />
+        </FormField>
+
+        <FormField label="Purpose" size="md" htmlFor="ni-purpose">
+          <Input
+            id="ni-purpose"
+            value={purpose}
+            onChange={(e) => setPurpose(e.target.value)}
+            placeholder="Manufacturing / Testing / Repair"
+          />
+        </FormField>
+
+        <FormField label="Remarks" size="full" htmlFor="ni-remarks">
+          <Input
+            id="ni-remarks"
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder="Additional notes"
+          />
+        </FormField>
+      </FormGrid>
+      {err ? (
+        <Banner tone="error" role="alert" flush>
+          {err}
+        </Banner>
+      ) : null}
+    </Modal>
   );
 }

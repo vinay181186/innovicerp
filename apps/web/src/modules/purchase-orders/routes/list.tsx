@@ -1,20 +1,45 @@
 // Purchase Orders list (UI-003-04). Ports legacy renderPurchaseOrders L25209.
 //
-// Column order follows legacy L25350-25355: PO No. | Lines | Date | Vendor |
-// SO/JW | Total Qty | Received | Pending | Value | Status | Actions.
+// PHASE 4 (group 5) — composed from apps/web/src/ui/, following the group-1
+// reference implementation (modules/clients/routes/list.tsx) and the screen the
+// design system itself was built from:
 //
-// Legacy puts its cell classes on the <td> itself (e.g. `<td class="td-ctr mono
-// fw-700">` for Total Qty), not on a wrapper span — `td-ctr` is
-// text-align:center, which only takes effect on the block-level cell. Carry the
-// class through the column def so the flexRender loop can put it where legacy
-// has it (ISSUE-020).
+//   <ListHeader>            title · count · SearchInput · status / type selects
+//                           · ⟳ Updating… · + New PO · ☰ List / ▦ Card
+//   filter chip row         "Filtered: open" + Show All
+//   <PoSheetTable>          LIST VIEW — the ruled sheet (Panel + DataTable)
+//   … or the card list      CARD VIEW — the same anatomy, kit primitives inside
+//   <ListFooter>            count line · 💡 hint
+//   <PageState>             no-access, load failure, and the card view's states
 //
-// Two layouts, one data set: "List View" is the ruled sheet (PoSheetTable,
-// components/po-sheet-table.tsx — the Job Cards list's look); "Card View" is
-// the original one-panel-per-PO layout below, untouched. The toggle sits at the
-// right end of the filter row and the choice is remembered per browser. Search,
-// filters, permissions and row actions are shared — the sheet renders the same
-// rows through the same gates.
+// NO KPI strip: this register has never had one (ISSUE-030 — legacy's stat-card
+// filter row was deliberately not ported) and the design reference for this
+// screen shows none either.
+//
+// Gone from this file: the hand-built sticky band, the bare <input>, the two
+// raw <select>s, the three hand-written loading / error / empty panels, the
+// local QtyBox, the local status badge, the emoji row-action buttons and the
+// hand-written count line. What stays is the DATA and the RULES.
+//
+// WHAT DID NOT CHANGE:
+//   · the route and its four search params (`search`, `status`, `poType`,
+//     `page`), the 300ms debounce on the URL write, normalizeSearchTerm, every
+//     filter writing page: 1;
+//   · ONE fetch capped at 200, offset 0 — no Prev/Next. `page` stays in
+//     validateSearch (a deep link may still carry it) but nothing pages on it,
+//     exactly as before, so the footer is the scroll-count line;
+//   · the permission expressions: + New PO = entry (L2 and up), Edit and
+//     Create DC = edit (L3 and up); Edit hidden on a closed PO; DC only where
+//     the PO sends material out (job work OR service) and is past draft;
+//     Assign Task hidden on a closed / cancelled PO and self-gated inside;
+//   · the List / Card choice remembered per browser in a try/catch;
+//   · the card's accent bar (green closed · red cancelled · blue otherwise).
+//
+// PO STATUS COLOURS are now <StatusBadge kind="po">, whose map (draft grey ·
+// open blue · partial / qc_pending amber · closed green · cancelled grey) is
+// the SAME map the local po-status-badge.tsx carries, checked value by value.
+// That file stays: the PO detail page still imports it, and that is another
+// screen's migration.
 //
 // Legacy deltas kept deliberately (see docs/ISSUES.md ISSUE-030):
 //  - The CARD shows no "Value" (legacy L25256): when it was built the list
@@ -23,8 +48,7 @@
 //    shows it; the card stays as it was.
 //  - "PR ref" occupies legacy's SO/JW slot: the payload has `prCodeText` but no
 //    SO/JW back-reference (legacy reads first.soRefId → CASCADE.findOrder).
-//  - No stat-card filter row (L25332-25345) and no "PO Creation Pending —
-//    Approved PRs" panel (L25315-25331). See ISSUE-030.
+//  - No "PO Creation Pending — Approved PRs" panel (L25315-25331). ISSUE-030.
 //  - No expand-to-lines (L25276-25303) — the list payload has no lines — and so
 //    the tip line at L25358 that advertises it is not shipped either (trap 1,
 //    ISSUE-017).
@@ -44,18 +68,21 @@ import {
   poSendsMaterialOut,
   type PoStatus,
   type PoType,
+  type PurchaseOrderListItem,
 } from '@innovic/shared';
 import { Link, createRoute } from '@tanstack/react-router';
-import { Loader2, Plus } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { AssignTaskButton } from '@/modules/tasks/components/assign-task-button';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { Badge, Button, Icon, StatusBadge } from '@/ui/core';
+import { QtyStrip } from '@/ui/data';
+import { Select } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState, RowActions, ViewToggle } from '@/ui/layout';
 import { usePurchaseOrdersList } from '../api';
 import { PoSheetTable } from '../components/po-sheet-table';
-import { PoStatusBadge } from '../components/po-status-badge';
 
 // No pagination — mirror the SO/WO list: one fetch, scroll (no Prev/Next). The
 // PO list-query cap is 200; the count line flags a rare larger set.
@@ -63,49 +90,6 @@ const LIST_LIMIT = 200;
 
 // Where the List / Card choice is remembered (per browser).
 const VIEW_STORAGE_KEY = 'po-list-view';
-
-/** One cell of the card's metric strip — big mono number over a tiny uppercase
- *  label, mirroring the SO/WO list (TOTAL QTY / RECEIVED / PENDING / LINES). */
-function QtyBox({
-  label,
-  value,
-  color,
-  bordered,
-}: {
-  label: string;
-  value: number;
-  color?: string;
-  bordered?: boolean;
-}): React.JSX.Element {
-  return (
-    <div
-      style={{
-        padding: '4px 12px',
-        textAlign: 'center',
-        minWidth: 58,
-        borderLeft: bordered ? '1px solid var(--border)' : undefined,
-      }}
-    >
-      <div
-        className="mono fw-700"
-        style={{ fontSize: 15, color: color ?? 'var(--text)', lineHeight: 1.2 }}
-      >
-        {value}
-      </div>
-      <div
-        className="mono"
-        style={{
-          fontSize: 9,
-          color: 'var(--text3)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.08em',
-        }}
-      >
-        {label}
-      </div>
-    </div>
-  );
-}
 
 const listSearchSchema = z.object({
   search: z.string().optional(),
@@ -120,6 +104,13 @@ export const purchaseOrdersListRoute = createRoute({
   validateSearch: listSearchSchema,
   component: PurchaseOrdersListPage,
 });
+
+/** Left accent bar — green closed, red cancelled, blue otherwise. */
+function accentFor(po: PurchaseOrderListItem): string {
+  if (po.status === 'closed') return 'var(--green)';
+  if (po.status === 'cancelled') return 'var(--red)';
+  return 'var(--blue)';
+}
 
 function PurchaseOrdersListPage(): React.JSX.Element {
   const search = purchaseOrdersListRoute.useSearch();
@@ -152,6 +143,9 @@ function PurchaseOrdersListPage(): React.JSX.Element {
   useEffect(() => {
     // normalizeSearchTerm (shared) — trims and collapses inner spacing so
     // "  IN-PO  26 " and "IN-PO 26" are one query, one cache entry, one URL.
+    //
+    // The debounce stays HERE, not on <ListHeader>'s SearchInput: what is being
+    // delayed is the URL write, and the box must show the keystroke at once.
     const trimmed = normalizeSearchTerm(searchInput);
     const next = trimmed === '' ? undefined : trimmed;
     if (next === search.search) return;
@@ -186,7 +180,7 @@ function PurchaseOrdersListPage(): React.JSX.Element {
   const total = data?.total ?? 0;
   const rows = data?.items ?? [];
 
-  // Legacy L25347-25348: when a filter is on, the panel title names it and a
+  // Legacy L25347-25348: when a filter is on, the header names it and a
   // "Show All" button clears it. Legacy's `_poFlt` is set by the stat cards;
   // ours by the status / type selects, which drive the same table.
   const activeFilter = [search.status, search.poType]
@@ -194,58 +188,85 @@ function PurchaseOrdersListPage(): React.JSX.Element {
     .map((v) => v.replaceAll('_', ' '))
     .join(', ');
 
+  const openPo = (id: string): void => {
+    void navigate({ to: '/purchase-orders/$id', params: { id } });
+  };
+
+  /** The row actions, in the sheet's order: View · Edit · DC · Assign. ONE
+   *  definition for both views — `labelled` draws the card's text buttons
+   *  instead of the sheet's icons, so the gates cannot drift apart. There is
+   *  no Delete on this register (a PO is cancelled on its detail page). */
+  const rowActions = (po: PurchaseOrderListItem, labelled: boolean): ReactNode => (
+    <RowActions
+      labelled={labelled}
+      // View and Edit are ROUTES, so they stay real links — ctrl-click /
+      // middle-click / "open in new tab" keep working.
+      viewTo={`/purchase-orders/${po.id}`}
+      editTo={canEdit && po.status !== 'closed' ? `/purchase-orders/${po.id}/edit` : undefined}
+      renderLink={(p) => <Link {...p} />}
+      extra={
+        <>
+          {/* Job Work AND Service both send material out — same DC lane. */}
+          {canEdit && poSendsMaterialOut(po.poType) && po.status !== 'draft' ? (
+            <Link
+              to="/delivery-challans/new"
+              search={{ poId: po.id }}
+              className={`btn btn-ghost btn-sm${labelled ? '' : ' btn-icon'}`}
+              title="Create DC"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {labelled ? 'Create DC' : <Icon name="package" size={13} />}
+            </Link>
+          ) : null}
+          {po.status !== 'closed' && po.status !== 'cancelled' ? (
+            <AssignTaskButton
+              linkedRef={{
+                type: 'purchase_order',
+                id: po.id,
+                display: `PO ${po.code}`,
+                navPage: `/purchase-orders/${po.id}`,
+              }}
+              suggestedTitle={`Follow up ${po.code}`}
+              {...(labelled ? {} : { className: 'btn btn-ghost btn-sm btn-icon', label: '' })}
+            />
+          ) : null}
+        </>
+      }
+    />
+  );
+
   // "Hide page" (Access Control → Config): once access has loaded, a user
   // whose VIEW was removed for this page sees the no-access panel, not the
   // page. `eff` is undefined only while access is still loading — don't block
   // then, or every legitimate user flashes this panel on cold load.
   if (eff && !perms.view) {
-    return (
-      <div className="empty-state" style={{ color: 'var(--amber)', padding: 40 }}>
-        ⛔ This page is hidden for your access. Ask an admin if you need access to it.
-      </div>
-    );
+    return <PageState as="page" state="noaccess" />;
   }
 
   return (
     <div>
-      {/* Frozen header band — matches the SO/WO list (sales-orders/routes/list.tsx).
-          Title + search + filters + New button stay pinned while the PO cards
-          scroll underneath. Background must be opaque var(--bg) or cards show
-          through as they pass under. Not bled edge-to-edge — that would give the
-          app a horizontal scrollbar. */}
-      <div
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 20,
-          background: 'var(--bg)',
-          paddingBottom: 8,
-          marginBottom: 10,
-          borderBottom: '1px solid var(--border)',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 8,
-          }}
-        >
-          <div className="section-hdr" style={{ marginBottom: 0 }}>
-            🛒 Purchase Orders
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              className="innovic-input"
-              placeholder="🔍 Search this list…"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              style={{ width: 240, fontSize: 12 }}
-            />
-            <select
-              className="innovic-select"
+      {/* The frozen header band: title, count, search, the two filter selects,
+          + New PO and the view switch stay pinned while the rows scroll
+          underneath. */}
+      <ListHeader
+        title="Purchase Orders"
+        icon="🛒"
+        count={total}
+        noun="purchase order"
+        filterNote={activeFilter || undefined}
+        search={searchInput}
+        onSearch={setSearchInput}
+        searchPlaceholder="Search this list…"
+        updating={isFetching && !isLoading}
+        tools={
+          <>
+            <Select
+              aria-label="Filter by PO status"
               value={search.status ?? ''}
+              options={[
+                { value: '', label: 'All statuses' },
+                ...PO_STATUSES.map((s) => ({ value: s, label: s.replaceAll('_', ' ') })),
+              ]}
               onChange={(e) => {
                 const v = e.target.value as PoStatus | '';
                 void navigate({
@@ -253,18 +274,14 @@ function PurchaseOrdersListPage(): React.JSX.Element {
                   replace: true,
                 });
               }}
-              style={{ width: 140, fontSize: 12 }}
-            >
-              <option value="">All statuses</option>
-              {PO_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-            <select
-              className="innovic-select"
+            />
+            <Select
+              aria-label="Filter by PO type"
               value={search.poType ?? ''}
+              options={[
+                { value: '', label: 'All types' },
+                ...PO_TYPES.map((t) => ({ value: t, label: t.replaceAll('_', ' ') })),
+              ]}
               onChange={(e) => {
                 const v = e.target.value as PoType | '';
                 void navigate({
@@ -272,61 +289,36 @@ function PurchaseOrdersListPage(): React.JSX.Element {
                   replace: true,
                 });
               }}
-              style={{ width: 140, fontSize: 12 }}
-            >
-              <option value="">All types</option>
-              {PO_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-            {isFetching && !isLoading ? (
-              <span className="text3" style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>
-                <Loader2 className="inline h-3 w-3 animate-spin" /> Updating…
-              </span>
-            ) : null}
-            {canAdd ? (
-              <Link to="/purchase-orders/from-pr" className="btn btn-primary">
-                <Plus size={14} /> New PO
-              </Link>
-            ) : null}
-            {/* List / Card view toggle */}
-            <div style={{ display: 'flex', gap: 4 }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${view === 'list' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => changeView('list')}
-                aria-pressed={view === 'list'}
-              >
-                List View
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${view === 'card' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => changeView('card')}
-                aria-pressed={view === 'card'}
-              >
-                Card View
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+            />
+            <ViewToggle value={view} onChange={changeView} />
+          </>
+        }
+        primary={
+          canAdd ? (
+            <Link to="/purchase-orders/from-pr" className="btn btn-primary">
+              <Icon name="plus" size={14} /> New PO
+            </Link>
+          ) : null
+        }
+      />
 
+      {/* The filter chip row — what is filtered, and the one button that
+          clears both selects at once. */}
       {activeFilter ? (
         <div
-          style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12 }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--sp-2)',
+            marginBottom: 'var(--panel-gap)',
+            fontSize: 'var(--fs-sm)',
+          }}
         >
-          <span className="text3">
-            Filtered:{' '}
-            <span className="amber" style={{ fontWeight: 700 }}>
-              {activeFilter}
-            </span>
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
+          <span className="text3">Filtered:</span>
+          <Badge tone="amber">{activeFilter}</Badge>
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={() =>
               void navigate({
                 search: (prev) => ({ ...prev, status: undefined, poType: undefined, page: 1 }),
@@ -335,68 +327,56 @@ function PurchaseOrdersListPage(): React.JSX.Element {
             }
           >
             Show All
-          </button>
+          </Button>
         </div>
       ) : null}
 
-      {isLoading ? (
-        <div className="panel">
-          <div className="empty-state" style={{ padding: 20 }}>
-            <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />
-            Loading…
-          </div>
-        </div>
-      ) : isError ? (
-        <div className="panel">
-          <div className="empty-state" style={{ padding: 20, color: 'var(--red)' }}>
-            {error instanceof Error ? error.message : 'Failed to load purchase orders'}
-          </div>
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="panel">
-          <div className="empty-state" style={{ padding: 20 }}>
-            No purchase orders yet
-          </div>
-        </div>
+      {isError ? (
+        <PageState
+          state="error"
+          message={error instanceof Error ? error.message : 'Failed to load purchase orders'}
+        />
       ) : view === 'list' ? (
-        // ── LIST VIEW (the sheet) ────────────────────────────────────────────
+        // ── LIST VIEW (the ruled sheet) ──────────────────────────────────────
         <PoSheetTable
           rows={rows}
-          canEdit={canEdit}
-          onOpen={(id) => void navigate({ to: '/purchase-orders/$id', params: { id } })}
+          loading={isLoading}
+          emptyText="No purchase orders yet"
+          onOpen={openPo}
+          rowActions={(po) => rowActions(po, false)}
         />
+      ) : isLoading ? (
+        <PageState state="loading" />
+      ) : rows.length === 0 ? (
+        <PageState state="empty" message="No purchase orders yet" />
       ) : (
-        // ── CARD VIEW (the original layout, unchanged) ───────────────────────
+        // ── CARD VIEW (the original anatomy; kit primitives inside) ──────────
         rows.map((po) => {
-          const isJW = po.poType === 'job_work';
-          const isSvc = po.poType === 'service';
           const pending = po.totalQty - po.receivedQty;
-          const accent =
-            po.status === 'closed'
-              ? 'var(--green)'
-              : po.status === 'cancelled'
-                ? 'var(--red)'
-                : 'var(--blue)';
           return (
             <div
               key={po.id}
               className="panel"
-              style={{ display: 'flex', overflow: 'hidden', padding: 0, marginBottom: 10 }}
+              style={{
+                display: 'flex',
+                overflow: 'hidden',
+                padding: 0,
+                marginBottom: 'var(--panel-gap)',
+                // The 4px left accent bar — the same one <Panel accent> draws;
+                // spelled here because this card is a flex row, not a Panel.
+                borderLeft: `var(--sp-1) solid ${accentFor(po)}`,
+              }}
             >
-              {/* Accent bar — green closed, red cancelled, blue otherwise. */}
-              <div style={{ width: 4, flexShrink: 0, background: accent }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 {/* Band 1: identity + type + status + actions */}
                 <div
-                  onClick={() =>
-                    void navigate({ to: '/purchase-orders/$id', params: { id: po.id } })
-                  }
+                  onClick={() => openPo(po.id)}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
+                    gap: 'var(--sp-2)',
                     flexWrap: 'wrap',
-                    padding: '10px 14px',
+                    padding: 'var(--sp-2) var(--sp-4)',
                     cursor: 'pointer',
                   }}
                 >
@@ -404,107 +384,60 @@ function PurchaseOrdersListPage(): React.JSX.Element {
                     to="/purchase-orders/$id"
                     params={{ id: po.id }}
                     className="td-code"
-                    style={{ color: 'var(--blue)', fontWeight: 800, fontSize: 13 }}
+                    style={{ color: 'var(--blue)', fontWeight: 800 }}
                     title="Open the PO detail page"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {po.code}
                   </Link>
-                  <span className={`badge ${isJW ? 'b-amber' : isSvc ? 'b-teal' : 'b-blue'}`}>
-                    {isJW ? 'JW' : isSvc ? 'SVC' : 'MAT'}
-                  </span>
-                  <span className="fw-700" style={{ fontSize: 13 }}>
+                  {po.poType === 'job_work' ? (
+                    <Badge tone="amber">JW</Badge>
+                  ) : po.poType === 'service' ? (
+                    <Badge tone="teal">SVC</Badge>
+                  ) : (
+                    <Badge tone="blue">MAT</Badge>
+                  )}
+                  <span className="fw-700" style={{ fontSize: 'var(--fs-sm)' }}>
                     {po.vendorName ?? po.vendorCodeText ?? '—'}
                   </span>
-                  <PoStatusBadge status={po.status} />
+                  <StatusBadge kind="po" status={po.status} />
                   <span style={{ flex: 1 }} />
-                  <div
-                    style={{ display: 'flex', gap: 4, alignItems: 'center' }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Link
-                      to="/purchase-orders/$id"
-                      params={{ id: po.id }}
-                      className="btn btn-ghost btn-sm"
-                      style={{ fontSize: 11 }}
-                      title="View"
-                    >
-                      👁 View
-                    </Link>
-                    {canEdit && po.status !== 'closed' ? (
-                      <Link
-                        to="/purchase-orders/$id/edit"
-                        params={{ id: po.id }}
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 11 }}
-                      >
-                        ✎ Edit
-                      </Link>
-                    ) : null}
-                    {/* Job Work AND Service both send material out — same DC lane. */}
-                    {canEdit && poSendsMaterialOut(po.poType) && po.status !== 'draft' ? (
-                      <Link
-                        to="/delivery-challans/new"
-                        search={{ poId: po.id }}
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 11 }}
-                      >
-                        📦 Create DC
-                      </Link>
-                    ) : null}
-                    {po.status !== 'closed' && po.status !== 'cancelled' ? (
-                      <AssignTaskButton
-                        linkedRef={{
-                          type: 'purchase_order',
-                          id: po.id,
-                          display: `PO ${po.code}`,
-                          navPage: `/purchase-orders/${po.id}`,
-                        }}
-                        suggestedTitle={`Follow up ${po.code}`}
-                        label=""
-                      />
-                    ) : null}
-                  </div>
+                  {rowActions(po, true)}
                 </div>
                 {/* Band 2: metric strip + meta line */}
                 <div
-                  onClick={() =>
-                    void navigate({ to: '/purchase-orders/$id', params: { id: po.id } })
-                  }
+                  onClick={() => openPo(po.id)}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 12,
+                    gap: 'var(--sp-3)',
                     flexWrap: 'wrap',
-                    padding: '0 14px 10px',
+                    padding: '0 var(--sp-4) var(--sp-2)',
                     cursor: 'pointer',
                   }}
                 >
+                  <QtyStrip
+                    items={[
+                      { label: 'Total Qty', value: po.totalQty },
+                      {
+                        label: 'Received',
+                        value: po.receivedQty,
+                        color: po.receivedQty > 0 ? 'var(--green)' : 'var(--text3)',
+                      },
+                      {
+                        label: 'Pending',
+                        value: pending,
+                        color: pending > 0 ? 'var(--red)' : 'var(--green)',
+                      },
+                      { label: 'Lines', value: po.lineCount },
+                    ]}
+                  />
                   <div
-                    style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6 }}
-                  >
-                    <QtyBox label="Total Qty" value={po.totalQty} />
-                    <QtyBox
-                      label="Received"
-                      value={po.receivedQty}
-                      color={po.receivedQty > 0 ? 'var(--green)' : 'var(--text3)'}
-                      bordered
-                    />
-                    <QtyBox
-                      label="Pending"
-                      value={pending}
-                      color={pending > 0 ? 'var(--red)' : 'var(--green)'}
-                      bordered
-                    />
-                    <QtyBox label="Lines" value={po.lineCount} bordered />
-                  </div>
-                  <div
-                    className="mono"
+                    className="mono text3"
                     style={{
-                      fontSize: 11,
-                      color: 'var(--text3)',
+                      fontSize: 'var(--fs-xs)',
                       display: 'flex',
-                      gap: 6,
+                      gap: 'var(--sp-1)',
                       alignItems: 'center',
                       flexWrap: 'wrap',
                     }}
@@ -513,7 +446,7 @@ function PurchaseOrdersListPage(): React.JSX.Element {
                     <span>·</span>
                     <span>
                       PR{' '}
-                      <span style={{ color: 'var(--purple)', fontWeight: 700 }}>
+                      <span className="fw-700" style={{ color: 'var(--purple)' }}>
                         {po.prCodeText ?? '—'}
                       </span>
                     </span>
@@ -525,24 +458,19 @@ function PurchaseOrdersListPage(): React.JSX.Element {
         })
       )}
 
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'flex-end',
-          alignItems: 'center',
-          marginTop: 8,
-          fontSize: 12,
-          color: 'var(--text3)',
-        }}
-      >
-        <span>
-          {total === 0
-            ? 'No purchase orders'
-            : total > LIST_LIMIT
-              ? `Showing first ${LIST_LIMIT} of ${total} — refine with search`
-              : `Showing all ${total} purchase order${total === 1 ? '' : 's'}`}
-        </span>
-      </div>
+      {/* Scroll-count mode, NOT a pager: this register fetches once at offset 0
+          with a cap of 200, so the line warns when the server truncated the
+          set rather than offering pages that do not exist. */}
+      <ListFooter
+        total={total}
+        noun="purchase order"
+        limit={LIST_LIMIT}
+        hint={
+          view === 'list'
+            ? 'Click a row to open the purchase order.'
+            : 'Click a card to open the purchase order.'
+        }
+      />
     </div>
   );
 }

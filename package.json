@@ -17,6 +17,8 @@
     "lint": "pnpm -r run lint",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\"",
+    "design:check": "node scripts/sync-design-tokens.mjs",
+    "design:sync": "node scripts/sync-design-tokens.mjs --write",
     "migrate:export": "pnpm --filter @innovic/migration run export"
   },
   "devDependencies": {

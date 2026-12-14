@@ -3,22 +3,43 @@
 // from so-costing/service.ts (no LIMIT, so no silent cap) — nothing is summed
 // in the browser.
 //
+// PHASE 4 / GROUP 5 — moved off the legacy plain `.innovic-table` onto the
+// ruled sheet. The canonical LIST composition (design-ref/README.md
+// "Uniformity rule"), and nothing else:
+//
+//   <ListHeader>        💰 SO Costing · N SOs · SearchInput · ⟳ Updating…
+//   <Panel><DataTable>  THE ruled sheet — loading + empty are its own states
+//   <ListFooter>        count line + the 💡 hint that used to sit loose below
+//   <PageState>         load failure
+//
+// What this file still owns is the DATA and the RULES: the single `/so-costing`
+// fetch, the client-side SO/customer filter, and the server-told `priceVisible`
+// column drop. Everything it used to DRAW by hand — the section header, the
+// search box, the <table>/<thead>, the colSpan empty row, the loading and error
+// blocks, the count-less hint line — now comes from apps/web/src/ui/.
+//
 // Legacy deltas kept deliberately:
 //  - SO No is a <Link>; legacy L17286 makes the whole <tr> clickable via
 //    onclick=_soCostDetail. Same destination — see ISSUE-017, which settled
-//    this pattern (the link keeps middle-click / open-in-new-tab).
+//    this pattern (the link keeps middle-click / open-in-new-tab). The row
+//    itself stays NON-clickable, exactly as it was before this migration.
 //  - Money renders 2dp via the shared inrFormat; legacy L17291-96 uses
 //    toFixed(0) here but toFixed(2) on the detail, so legacy's own list and
 //    detail disagree on the same figure. 2dp keeps them consistent.
+//
+// One deliberate visual change: the five money columns align RIGHT. They were
+// centred on the legacy sheet, and the table standard puts money on the right
+// edge so figures of different lengths line up on their last digit.
 
 import type { ListSoCostingResponse } from '@innovic/shared';
 import { Link, createRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { inrFormat } from '@/lib/print/doc-print';
 import { authenticatedRoute } from '@/routes/_authenticated';
+import { DataTable, Panel, type DataTableColumn } from '@/ui/data';
+import { ListFooter, ListHeader, PageState } from '@/ui/layout';
 
 export const soCostingListRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -26,10 +47,12 @@ export const soCostingListRoute = createRoute({
   component: SoCostingListPage,
 });
 
+type SoCostingRow = ListSoCostingResponse['rows'][number];
+
 const money = (v: number | null): string => (v != null && v > 0 ? `₹${inrFormat(v)}` : '—');
 
 function SoCostingListPage(): React.JSX.Element {
-  const { data, isLoading, isError, error } = useQuery<ListSoCostingResponse>({
+  const { data, isLoading, isFetching, isError, error } = useQuery<ListSoCostingResponse>({
     queryKey: ['so-costing'],
     queryFn: () => apiFetch<ListSoCostingResponse>('/so-costing'),
     staleTime: 30_000,
@@ -49,101 +72,168 @@ function SoCostingListPage(): React.JSX.Element {
   // "no value yet", so probing it hid money from users entitled to see it.
   const priceHidden = data ? !data.priceVisible : false;
 
-  if (isLoading) {
-    return (
-      <div className="empty-state" style={{ padding: 40 }}>
-        <Loader2 className="inline h-4 w-4 animate-spin" /> Loading…
-      </div>
-    );
-  }
-  if (isError || !data) {
-    return (
-      <div className="empty-state" style={{ padding: 40, color: 'var(--red)' }}>
-        {error instanceof Error ? error.message : 'Failed to load'}
-      </div>
-    );
-  }
+  const total = data?.rows.length ?? 0;
+
+  // Widths are `%` and sum to 100 under `table-layout: fixed`, so the sheet
+  // never scrolls sideways — in BOTH shapes, because dropping five columns for
+  // an L1 viewer has to re-budget the five that are left rather than leave a
+  // 50%-wide gap. Centred by the standard; the customer and the cost centre are
+  // free text so they sit left and ellipsize, and every money column sits right.
+  const columns = useMemo<DataTableColumn<SoCostingRow>[]>(() => {
+    const moneyColumns: DataTableColumn<SoCostingRow>[] = priceHidden
+      ? []
+      : [
+          {
+            header: 'Material',
+            width: '9%',
+            align: 'right',
+            className: 'mono',
+            nowrap: true,
+            headColor: 'var(--blue)',
+            render: (r) => <span style={{ color: 'var(--blue)' }}>{money(r.materialCost)}</span>,
+          },
+          {
+            header: 'Outsource',
+            width: '8%',
+            align: 'right',
+            className: 'mono',
+            nowrap: true,
+            headColor: 'var(--amber)',
+            render: (r) => <span style={{ color: 'var(--amber)' }}>{money(r.outsourceCost)}</span>,
+          },
+          {
+            header: 'Machine Time',
+            width: '9%',
+            align: 'right',
+            className: 'mono',
+            nowrap: true,
+            headColor: 'var(--cyan)',
+            render: (r) => <span style={{ color: 'var(--cyan)' }}>{money(r.machineTimeCost)}</span>,
+          },
+          {
+            header: 'Total Cost',
+            width: '8%',
+            align: 'right',
+            className: 'mono fw-700',
+            nowrap: true,
+            headColor: 'var(--green)',
+            render: (r) => <span style={{ color: 'var(--green)' }}>{money(r.totalCost)}</span>,
+          },
+        ];
+
+    return [
+      {
+        header: 'SO No.',
+        width: priceHidden ? '16%' : '10%',
+        className: 'td-code',
+        nowrap: true,
+        // A real <Link>, so the SO number can still be ctrl / middle-clicked
+        // into a new tab. The row itself has no click handler, so nothing
+        // needs stopPropagation here.
+        render: (r) => (
+          <Link to="/so-costing/$id" params={{ id: r.soId }} style={{ textDecoration: 'none' }}>
+            {r.soNo}
+          </Link>
+        ),
+      },
+      {
+        header: 'Customer',
+        width: priceHidden ? '34%' : '18%',
+        align: 'left',
+        className: 'fw-700',
+        ellipsis: true,
+        render: (r) => r.customer ?? '—',
+        title: (r) => r.customer ?? '',
+      },
+      {
+        header: 'Lines',
+        width: priceHidden ? '10%' : '6%',
+        nowrap: true,
+        key: 'lineCount',
+      },
+      {
+        header: 'Total Qty',
+        width: priceHidden ? '14%' : '8%',
+        className: 'mono fw-700',
+        nowrap: true,
+        key: 'totalQty',
+      },
+      ...(priceHidden
+        ? []
+        : [
+            {
+              header: 'SO Value',
+              width: '10%',
+              align: 'right' as const,
+              className: 'mono',
+              nowrap: true,
+              headColor: 'var(--green)',
+              render: (r: SoCostingRow) => (
+                <span style={{ color: 'var(--green)' }}>{money(r.soValue)}</span>
+              ),
+            },
+          ]),
+      {
+        header: 'Cost Centre',
+        width: priceHidden ? '26%' : '14%',
+        align: 'left',
+        ellipsis: true,
+        // --teal2, not the solid --teal: the solid accents are FILLS and fail
+        // 4.5:1 as text. The old `var(--teal, #0d9488)` also smuggled a raw hex
+        // in as a fallback for a token that does exist.
+        render: (r) => (
+          <span style={{ color: 'var(--teal2)' }}>
+            {r.costCenter
+              ? `${r.costCenter}${r.costCenterName ? ` — ${r.costCenterName}` : ''}`
+              : '—'}
+          </span>
+        ),
+        title: (r) =>
+          r.costCenter ? `${r.costCenter}${r.costCenterName ? ` — ${r.costCenterName}` : ''}` : '',
+      },
+      ...moneyColumns,
+    ];
+  }, [priceHidden]);
 
   return (
     <div>
-      <div className="section-hdr">💰 SO Costing</div>
-      <input
-        className="innovic-input"
-        placeholder="🔍 Search SO, customer…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ fontSize: 12, padding: '6px 10px', minWidth: 220, margin: '10px 0' }}
+      <ListHeader
+        icon="💰"
+        title="SO Costing"
+        count={total}
+        noun="SO"
+        nounPlural="SOs"
+        search={search}
+        onSearch={setSearch}
+        searchPlaceholder="Search SO, customer…"
+        updating={isFetching && !isLoading}
       />
-      <div className="panel">
-        <div className="tbl-wrap">
-          <table className="innovic-table">
-            <thead>
-              <tr>
-                <th>SO No.</th>
-                <th>Customer</th>
-                <th className="td-ctr">Lines</th>
-                <th className="td-ctr">Total Qty</th>
-                {priceHidden ? null : (
-                  <th className="td-ctr" style={{ color: 'var(--green)' }}>SO Value</th>
-                )}
-                <th>Cost Centre</th>
-                {priceHidden ? null : (
-                  <>
-                    <th className="td-ctr" style={{ color: 'var(--blue)' }}>Material</th>
-                    <th className="td-ctr" style={{ color: 'var(--amber)' }}>Outsource</th>
-                    <th className="td-ctr" style={{ color: 'var(--cyan)' }}>Machine Time</th>
-                    <th className="td-ctr" style={{ color: 'var(--green)' }}>Total Cost</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={priceHidden ? 5 : 10} className="empty-state">
-                    No SOs found
-                  </td>
-                </tr>
-              ) : (
-                rows.map((r) => (
-                  <tr key={r.soId}>
-                    <td className="mono fw-700">
-                      <Link
-                        to="/so-costing/$id"
-                        params={{ id: r.soId }}
-                        style={{ color: 'var(--cyan)', textDecoration: 'none' }}
-                      >
-                        {r.soNo}
-                      </Link>
-                    </td>
-                    <td>{r.customer ?? '—'}</td>
-                    <td className="td-ctr">{r.lineCount}</td>
-                    <td className="td-ctr mono fw-700">{r.totalQty}</td>
-                    {priceHidden ? null : (
-                      <td className="td-ctr mono" style={{ color: 'var(--green)' }}>{money(r.soValue)}</td>
-                    )}
-                    <td style={{ fontSize: 11, color: 'var(--teal, #0d9488)' }}>
-                      {r.costCenter ? `${r.costCenter}${r.costCenterName ? ` — ${r.costCenterName}` : ''}` : '—'}
-                    </td>
-                    {priceHidden ? null : (
-                      <>
-                        <td className="td-ctr mono" style={{ color: 'var(--blue)' }}>{money(r.materialCost)}</td>
-                        <td className="td-ctr mono" style={{ color: 'var(--amber)' }}>{money(r.outsourceCost)}</td>
-                        <td className="td-ctr mono" style={{ color: 'var(--cyan)' }}>{money(r.machineTimeCost)}</td>
-                        <td className="td-ctr mono fw-700" style={{ color: 'var(--green)' }}>{money(r.totalCost)}</td>
-                      </>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div className="text3" style={{ fontSize: 11, marginTop: 8 }}>
-        💡 Click an SO for the line-level breakdown. Material = with-material POs, Outsource =
-        job-work/OSP POs, Machine Time = cycle-time × completed × machine rate.
-      </div>
+
+      {isError || (!isLoading && !data) ? (
+        <PageState
+          state="error"
+          message={error instanceof Error ? error.message : 'Failed to load'}
+        />
+      ) : (
+        <>
+          <Panel bodyPadding="none">
+            <DataTable
+              columns={columns}
+              rows={rows}
+              loading={isLoading}
+              rowKey={(r) => r.soId}
+              emptyText="No SOs found"
+            />
+          </Panel>
+          <ListFooter
+            total={total}
+            shown={rows.length}
+            noun="SO"
+            nounPlural="SOs"
+            hint="Click an SO for the line-level breakdown. Material = with-material POs, Outsource = job-work/OSP POs, Machine Time = cycle-time × completed × machine rate."
+          />
+        </>
+      )}
     </div>
   );
 }

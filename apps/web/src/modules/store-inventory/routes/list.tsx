@@ -1,9 +1,52 @@
 // Store / Inventory (PL-SI-1) — per-item current stock dashboard.
-// Mirrors legacy renderStore (HTML L24803). 4-tile KPI strip + filter +
-// per-item table with In Stock, Min Qty, On PO, Mfg Pending, + actions:
-// ± Adjust (modal), Min Qty (modal).
+// Mirrors legacy renderStore (HTML L24803). KPI strip + filter + per-item table
+// with Physical / Reserved / Available, Min Qty, On PO, At Vendor, Mfg Pending,
+// + actions: ± Adjust (modal), Min Qty (modal).
 //
-// Two legacy features are NOT ported (reported as parity gaps):
+// PHASE 4 GROUP 5 — migrated off the legacy plain `.innovic-table` onto the
+// ruled sheet, with modules/invoices/routes/list.tsx and
+// modules/clients/routes/list.tsx as the reference. The composition is the
+// canonical one and nothing else:
+//
+//   <TabStrip>              🏬 Inventory | 📖 Stock Ledger
+//   <ListHeader>            title · count · SearchInput · primary (+ StatStrip)
+//   <Panel><DataTable>      THE ruled sheet — loading + empty are its own states
+//   <ListFooter>            count line · 💡 hint
+//   <PageState>             load failure
+//   <Modal>                 ± Adjust · Min Qty · + Manual Receipt
+//
+// Everything this file used to draw by hand — the tab strip, the section header,
+// the search box, the <table>/<thead>, the loading / error / colSpan-empty rows,
+// the UOM `.tag` span, the overlay boxes, the raw `.form-grid` + `.innovic-input`
+// markup, the hand-rolled item dropdown, the red error div — now comes from ui/.
+// What is left here is the DATA and the RULES.
+//
+// WHAT DID NOT CHANGE: the route (no search params — tab, filter and search all
+// stay local state, so a reload lands on Inventory / all / empty search exactly
+// as before), the un-debounced `search` straight into the query, the
+// `item_create` → `perms.edit` gate on all three writes (± Adjust, Min Qty and
+// Manual Receipt post through the same adjust-stock endpoint, so a saved balance
+// can only be restated by an L3+ hand), the absence of a view gate (this screen
+// has never had one — adding it would hide the page from accounts that can read
+// it today), the Reserved drill-down, the single un-paged fetch, and every qty
+// colour rule below.
+//
+// QTY COLOURS ARE LOAD-BEARING (ADR-180) and are carried over value for value:
+//   Physical  green when > 0 · red at exactly 0 · muted when negative
+//   Reserved  purple, underlined and clickable when > 0 · quiet — when 0
+//   Available cyan when > 0 · muted at 0 or below
+//   On PO blue · At Vendor orange · Mfg Pending amber, each muted at 0
+// They are NOT a StatusBadge map: these are quantities, not statuses, and the
+// colour says which BUCKET the pieces are in, so each one stays an explicit
+// token on the number it belongs to.
+//
+// The low-stock row keeps its red wash, now as `tr.row-low` — a `<tr>`
+// background cannot survive the sheet's per-cell cream/white alternation, so the
+// rule uses the same inset-shadow technique as `.row-selected`
+// (styles/innovic-theme.css) and the `--red3` token in place of the screen's
+// hand-written rgba().
+//
+// Two legacy features are still NOT ported (reported as parity gaps):
 //   - per-row History button (legacy L24847/24953) — needs a per-item txn
 //     fetch; /store-transactions cannot filter by item from the URL today.
 //   - Recent Store Transactions panel (legacy L24903) — not on this payload.
@@ -15,17 +58,25 @@ import type {
   StoreInventoryRow,
 } from '@innovic/shared';
 import { createRoute } from '@tanstack/react-router';
-import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { StatStrip, type StatStripItem } from '@/components/shared/stat-strip';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
-import { authenticatedRoute } from '@/routes/_authenticated';
-import { useAdjustStock, useSetMinStock, useStoreInventory } from '../api';
-import { ModalShell } from '../components/modal-shell';
-import { ReservationDrilldown } from '../components/reservation-drilldown';
 import { StockLedger } from '@/modules/store-transactions/components/stock-ledger';
+import { authenticatedRoute } from '@/routes/_authenticated';
+import { Button, Tag } from '@/ui/core';
+import { DataTable, Panel, StatStrip, type DataTableColumn, type StatStripItem } from '@/ui/data';
+import { Banner, Modal } from '@/ui/feedback';
+import { FormField, FormGrid, Input, SearchableSelect, Select } from '@/ui/forms';
+import { ListFooter, ListHeader, PageState, RowActions } from '@/ui/layout';
+import { TabStrip } from '@/ui/navigation';
+import { useAdjustStock, useSetMinStock, useStoreInventory } from '../api';
+import { ReservationDrilldown } from '../components/reservation-drilldown';
 
 type FilterKey = 'all' | 'low' | 'zero';
+
+const TABS = [
+  { key: 'inventory', label: '🏬 Inventory' },
+  { key: 'ledger', label: '📖 Stock Ledger' },
+];
 
 export const storeInventoryRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -51,314 +102,326 @@ function StoreInventoryPage(): React.JSX.Element {
   // ADR-180 — which item's Reserved number was clicked (the drill-down).
   const [reservedRow, setReservedRow] = useState<StoreInventoryRow | null>(null);
 
-  const { data, isLoading, isError, error } = useStoreInventory({
+  const { data, isLoading, isFetching, isError, error } = useStoreInventory({
     filter,
     search: search.trim() || undefined,
   });
 
-  return (
-    <div>
-      {/* Inventory | Stock Ledger tabs (Stock Ledger is the former standalone screen). */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 4,
-          borderBottom: '1px solid var(--border)',
-          marginBottom: 14,
-        }}
-      >
-        {(['inventory', 'ledger'] as const).map((t) => (
+  const rows = data?.rows ?? [];
+
+  // Widths are `%` and must sum to 100 WITH the Action column, so the sheet
+  // never scrolls sideways. Two sets, because the Action column only exists for
+  // a hand that may write: 88 + 12 with it, 100 on their own without it.
+  const W = canEdit
+    ? {
+        code: '10%',
+        name: '15%',
+        material: '9%',
+        uom: '5%',
+        physical: '8%',
+        reserved: '8%',
+        available: '8%',
+        min: '6%',
+        onPo: '6%',
+        atVendor: '7%',
+        mfg: '6%',
+      }
+    : {
+        code: '11%',
+        name: '18%',
+        material: '11%',
+        uom: '6%',
+        physical: '9%',
+        reserved: '9%',
+        available: '9%',
+        min: '6%',
+        onPo: '6%',
+        atVendor: '8%',
+        mfg: '7%',
+      };
+
+  const columns: DataTableColumn<StoreInventoryRow>[] = [
+    {
+      header: 'Item Code',
+      width: W.code,
+      className: 'td-code',
+      nowrap: true,
+      // Item codes are the main thing on a store row: mono 700 (from .td-code
+      // inside the sheet) in the item-code purple, never the faint --text3.
+      render: (row) => <span style={{ color: 'var(--purple)' }}>{row.itemCode}</span>,
+    },
+    {
+      header: 'Item Name',
+      width: W.name,
+      align: 'left',
+      className: 'fw-700',
+      ellipsis: true,
+      key: 'itemName',
+    },
+    {
+      header: 'Material',
+      width: W.material,
+      className: 'text2',
+      ellipsis: true,
+      render: (row) => row.material ?? '—',
+      title: (row) => row.material ?? '',
+    },
+    {
+      header: 'UOM',
+      width: W.uom,
+      nowrap: true,
+      render: (row) => <Tag tone="neutral">{row.uom}</Tag>,
+    },
+    // ADR-180 — three numbers, three columns, always in this order:
+    // Physical − Reserved = Available.
+    {
+      header: (
+        <span title="On the shelf, reserved or not. Reserving never changes it.">Physical</span>
+      ),
+      width: W.physical,
+      headColor: 'var(--green)',
+      nowrap: true,
+      render: (row) => (
+        <>
+          <span
+            className="mono fw-700"
+            style={{
+              color:
+                row.inStock > 0
+                  ? 'var(--green)'
+                  : row.inStock === 0
+                    ? 'var(--red)'
+                    : 'var(--text3)',
+            }}
+          >
+            {row.inStock}
+          </span>
+          {row.lowStock ? (
+            <div className="fw-700" style={{ fontSize: 'var(--fs-xs)', color: 'var(--red)' }}>
+              ⚠ LOW
+            </div>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      header: (
+        <span title="Promised to SO lines but still on the shelf — click a number to see where">
+          Reserved
+        </span>
+      ),
+      width: W.reserved,
+      headColor: 'var(--purple)',
+      nowrap: true,
+      // Reserved opens the list of SO lines holding this item's stock. It is a
+      // dialog, not a route, so it stays a <button>.
+      render: (row) =>
+        row.reservedQty > 0 ? (
           <button
-            key={t}
             type="button"
-            onClick={() => setTab(t)}
+            className="mono fw-700"
+            onClick={() => setReservedRow(row)}
+            title="See which SO lines are holding this stock"
             style={{
               background: 'none',
               border: 'none',
-              borderBottom: tab === t ? '2px solid var(--cyan)' : '2px solid transparent',
-              color: tab === t ? 'var(--cyan)' : 'var(--text3)',
-              fontSize: 12,
+              padding: 0,
+              font: 'inherit',
               fontWeight: 700,
-              padding: '6px 12px',
+              color: 'var(--purple)',
+              textDecoration: 'underline',
               cursor: 'pointer',
-              marginBottom: -1,
             }}
           >
-            {t === 'inventory' ? '🏬 Inventory' : '📖 Stock Ledger'}
+            {row.reservedQty}
           </button>
-        ))}
-      </div>
+        ) : (
+          <span className="mono text3">—</span>
+        ),
+    },
+    {
+      header: (
+        <span title="Physical − Reserved: what a new order may still be promised">Available</span>
+      ),
+      width: W.available,
+      headColor: 'var(--cyan)',
+      nowrap: true,
+      render: (row) => (
+        <span
+          className="mono fw-700"
+          style={{ color: row.availableQty > 0 ? 'var(--cyan)' : 'var(--text3)' }}
+          title="Physical − Reserved"
+        >
+          {row.availableQty}
+        </span>
+      ),
+    },
+    {
+      header: 'Min Qty',
+      width: W.min,
+      className: 'mono text3',
+      nowrap: true,
+      render: (row) => row.minQty || '—',
+    },
+    {
+      header: 'On PO',
+      width: W.onPo,
+      headColor: 'var(--blue)',
+      nowrap: true,
+      render: (row) => (
+        <span className="mono" style={{ color: row.onPoQty > 0 ? 'var(--blue)' : 'var(--text3)' }}>
+          {row.onPoQty || '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'At Vendor',
+      width: W.atVendor,
+      headColor: 'var(--orange)',
+      nowrap: true,
+      render: (row) => (
+        <span
+          className="mono"
+          style={{ color: row.atVendorQty > 0 ? 'var(--orange)' : 'var(--text3)' }}
+        >
+          {row.atVendorQty || '—'}
+        </span>
+      ),
+      title: (row) =>
+        row.atVendorQty > 0 ? `${row.atVendorQty} pcs out at an OSP vendor — not on the shelf` : '',
+    },
+    {
+      header: 'Mfg Pending',
+      width: W.mfg,
+      headColor: 'var(--amber)',
+      nowrap: true,
+      render: (row) => (
+        <span
+          className="mono"
+          style={{ color: row.mfgPendingQty > 0 ? 'var(--amber)' : 'var(--text3)' }}
+        >
+          {row.mfgPendingQty || '—'}
+        </span>
+      ),
+    },
+  ];
+
+  // Legacy L24876-24891 rendered these as a grid of KPI cards. Counts above a
+  // list are ONE StatStrip (design-ref README, "Uniformity rule"); the two
+  // ADR-180 totals (Reserved, Available) are plain totals, so they render as
+  // <div>s and are not announced as controls. All / Low / Zero DO filter.
+  const stats: StatStripItem[] = data ? buildStats(data.summary, filter, setFilter) : [];
+
+  return (
+    <div>
+      <TabStrip
+        label="Store view"
+        tabs={TABS}
+        activeKey={tab}
+        onChange={(k) => setTab(k === 'ledger' ? 'ledger' : 'inventory')}
+      />
 
       {tab === 'ledger' ? (
         <StockLedger />
       ) : (
         <>
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <div className="section-hdr m-0">🏬 Store / Inventory</div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input
-                type="text"
-                className="innovic-input"
-                placeholder="🔍 Search item code, name, material, UOM…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                style={{ width: 240, fontSize: 12 }}
-              />
-              {canEdit ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowManualReceipt(true)}
-                >
+          <ListHeader
+            icon="🏬"
+            title="Store / Inventory"
+            count={data ? rows.length : undefined}
+            noun="item"
+            filterNote={filter === 'all' ? undefined : filter}
+            search={search}
+            onSearch={setSearch}
+            searchPlaceholder="Search item code, name, material, UOM…"
+            updating={!isLoading && isFetching}
+            primary={
+              canEdit ? (
+                <Button variant="primary" onClick={() => setShowManualReceipt(true)}>
                   + Manual Receipt
-                </button>
-              ) : null}
-            </div>
-          </div>
+                </Button>
+              ) : null
+            }
+          >
+            {stats.length > 0 ? <StatStrip items={stats} /> : null}
+          </ListHeader>
 
-          {isLoading ? (
-            <div className="panel">
-              <div className="panel-body">
-                <div className="text3" style={{ fontSize: 12 }}>
-                  <Loader2 size={14} className="inline animate-spin" /> Loading…
-                </div>
-              </div>
-            </div>
-          ) : isError ? (
-            <div className="panel">
-              <div className="panel-body">
-                <div className="empty-state" style={{ color: 'var(--red)' }}>
-                  {error instanceof Error ? error.message : 'Failed to load inventory'}
-                </div>
-              </div>
-            </div>
-          ) : data ? (
+          {isError ? (
+            <PageState
+              state="error"
+              message={error instanceof Error ? error.message : 'Failed to load inventory'}
+            />
+          ) : (
             <>
-              <KpiStrip summary={data.summary} filter={filter} setFilter={setFilter} />
-
-              <div className="panel">
-                <div className="panel-hdr">
-                  <span className="panel-title">
-                    Stock Levels{' '}
-                    {filter !== 'all' ? (
-                      <span style={{ color: 'var(--amber)', fontSize: 12 }}>
-                        (Filtered: {filter})
-                      </span>
-                    ) : null}
-                  </span>
-                  {filter !== 'all' ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setFilter('all')}
-                    >
+              <Panel
+                title="Stock Levels"
+                bodyPadding="none"
+                actions={
+                  filter === 'all' ? null : (
+                    <Button size="sm" variant="ghost" onClick={() => setFilter('all')}>
                       Show All
-                    </button>
-                  ) : null}
-                </div>
-                <div className="tbl-wrap">
-                  <table className="innovic-table">
-                    <thead>
-                      <tr>
-                        <th>Item Code</th>
-                        <th>Item Name</th>
-                        <th>Material</th>
-                        <th>UOM</th>
-                        {/* ADR-180 — three numbers, three columns, always in
-                            this order: Physical − Reserved = Available. */}
-                        <th
-                          style={{ color: 'var(--green)' }}
-                          title="On the shelf, reserved or not. Reserving never changes it."
-                        >
-                          Physical
-                        </th>
-                        <th
-                          style={{ color: 'var(--purple)' }}
-                          title="Promised to SO lines but still on the shelf — click a number to see where"
-                        >
-                          Reserved
-                        </th>
-                        <th
-                          style={{ color: 'var(--cyan)' }}
-                          title="Physical − Reserved: what a new order may still be promised"
-                        >
-                          Available
-                        </th>
-                        <th>Min Qty</th>
-                        <th style={{ color: 'var(--blue)' }}>On PO</th>
-                        <th style={{ color: 'var(--orange)' }}>At Vendor</th>
-                        <th style={{ color: 'var(--amber)' }}>Mfg Pending</th>
-                        {canEdit ? <th>Actions</th> : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.rows.length === 0 ? (
-                        <tr>
-                          <td colSpan={canEdit ? 12 : 11} className="empty-state">
-                            No items in master
-                          </td>
-                        </tr>
-                      ) : (
-                        data.rows.map((row) => (
-                          <tr
-                            key={row.itemId}
-                            style={{
-                              background: row.lowStock ? 'rgba(220,38,38,0.04)' : undefined,
-                            }}
-                          >
-                            <td className="td-code" style={{ color: 'var(--purple)' }}>
-                              {row.itemCode}
-                            </td>
-                            <td className="fw-700">{row.itemName}</td>
-                            <td className="text2" style={{ fontSize: 11 }}>
-                              {row.material ?? '—'}
-                            </td>
-                            <td className="td-ctr">
-                              <span
-                                className="tag"
-                                style={{ background: 'var(--bg4)', color: 'var(--text2)' }}
-                              >
-                                {row.uom}
-                              </span>
-                            </td>
-                            <td className="td-ctr">
-                              <span
-                                className="mono fw-700"
-                                style={{
-                                  fontSize: 15,
-                                  color:
-                                    row.inStock > 0
-                                      ? 'var(--green)'
-                                      : row.inStock === 0
-                                        ? 'var(--red)'
-                                        : 'var(--text3)',
-                                }}
-                              >
-                                {row.inStock}
-                              </span>
-                              {row.lowStock ? (
-                                <div style={{ fontSize: 9, color: 'var(--red)', fontWeight: 700 }}>
-                                  ⚠ LOW
-                                </div>
-                              ) : null}
-                            </td>
-                            {/* Reserved is clickable: it opens the list of SO
-                                lines holding this item's stock. */}
-                            <td className="td-ctr">
-                              {row.reservedQty > 0 ? (
-                                <button
-                                  type="button"
-                                  className="mono fw-700"
-                                  onClick={() => setReservedRow(row)}
-                                  title="See which SO lines are holding this stock"
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    padding: 0,
-                                    fontSize: 15,
-                                    color: 'var(--purple)',
-                                    textDecoration: 'underline',
-                                    cursor: 'pointer',
-                                  }}
+                    </Button>
+                  )
+                }
+              >
+                <DataTable
+                  columns={columns}
+                  rows={rows}
+                  loading={isLoading}
+                  rowKey={(row) => row.itemId}
+                  emptyText="No items in master"
+                  // The low-stock red wash. See the note at the top of the file
+                  // for why it is a class and not a <tr> background.
+                  rowClassName={(row) => (row.lowStock ? 'row-low' : undefined)}
+                  rowActionsWidth="12%"
+                  rowActions={
+                    canEdit
+                      ? (row) => (
+                          // Neither action is navigation — both open a dialog —
+                          // so they sit in RowActions' `extra` slot rather than
+                          // becoming fake View / Edit links.
+                          <RowActions
+                            extra={
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setAdjustRow(row)}
+                                  title="Adjust stock"
                                 >
-                                  {row.reservedQty}
-                                </button>
-                              ) : (
-                                <span className="mono text3">—</span>
-                              )}
-                            </td>
-                            <td className="td-ctr">
-                              <span
-                                className="mono fw-700"
-                                style={{
-                                  fontSize: 15,
-                                  color: row.availableQty > 0 ? 'var(--cyan)' : 'var(--text3)',
-                                }}
-                                title="Physical − Reserved"
-                              >
-                                {row.availableQty}
-                              </span>
-                            </td>
-                            <td className="td-ctr mono text3">{row.minQty || '—'}</td>
-                            <td className="td-ctr">
-                              <span
-                                className="mono"
-                                style={{ color: row.onPoQty > 0 ? 'var(--blue)' : 'var(--text3)' }}
-                              >
-                                {row.onPoQty || '—'}
-                              </span>
-                            </td>
-                            <td className="td-ctr">
-                              <span
-                                className="mono"
-                                style={{
-                                  color: row.atVendorQty > 0 ? 'var(--orange)' : 'var(--text3)',
-                                }}
-                                title={
-                                  row.atVendorQty > 0
-                                    ? `${row.atVendorQty} pcs out at an OSP vendor — not on the shelf`
-                                    : undefined
-                                }
-                              >
-                                {row.atVendorQty || '—'}
-                              </span>
-                            </td>
-                            <td className="td-ctr">
-                              <span
-                                className="mono"
-                                style={{
-                                  color: row.mfgPendingQty > 0 ? 'var(--amber)' : 'var(--text3)',
-                                }}
-                              >
-                                {row.mfgPendingQty || '—'}
-                              </span>
-                            </td>
-                            {canEdit ? (
-                              <td>
-                                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => setAdjustRow(row)}
-                                    style={{ fontSize: 11 }}
-                                  >
-                                    ± Adjust
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => setMinRow(row)}
-                                    style={{ fontSize: 11 }}
-                                  >
-                                    Min Qty
-                                  </button>
-                                </div>
-                              </td>
-                            ) : null}
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                                  ± Adjust
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setMinRow(row)}
+                                  title="Set the low-stock alert level"
+                                >
+                                  Min Qty
+                                </Button>
+                              </>
+                            }
+                          />
+                        )
+                      : undefined
+                  }
+                />
+              </Panel>
 
-              <div className="text3" style={{ fontSize: 11, marginTop: 8, padding: '0 4px' }}>
-                💡 Stock is automatically updated via GRN (inward) and Dispatch (outward). Use ±
-                Adjust for manual corrections. Reserving stock for an order does NOT change Physical
-                — it only moves pieces from Available to Reserved. Click a Reserved number to see
-                which orders are holding it.
-              </div>
+              {data ? (
+                <ListFooter
+                  total={rows.length}
+                  noun="item"
+                  hint="Stock is automatically updated via GRN (inward) and Dispatch (outward). Use ± Adjust for manual corrections. Reserving stock for an order does NOT change Physical — it only moves pieces from Available to Reserved. Click a Reserved number to see which orders are holding it."
+                />
+              ) : null}
             </>
-          ) : null}
+          )}
 
           {adjustRow ? <AdjustModal row={adjustRow} onClose={() => setAdjustRow(null)} /> : null}
           {minRow ? <SetMinModal row={minRow} onClose={() => setMinRow(null)} /> : null}
           {showManualReceipt ? (
-            <ManualReceiveModal
-              onClose={() => setShowManualReceipt(false)}
-              rows={data?.rows ?? []}
-            />
+            <ManualReceiveModal onClose={() => setShowManualReceipt(false)} rows={rows} />
           ) : null}
           {reservedRow ? (
             <ReservationDrilldown
@@ -377,16 +440,12 @@ function StoreInventoryPage(): React.JSX.Element {
 // ONE strip, one row — the shared <StatStrip>, not a grid of cards. The two
 // ADR-180 totals (Reserved, Available) join the four that were already here;
 // a 4-column card grid would have pushed them onto a second row.
-function KpiStrip({
-  summary,
-  filter,
-  setFilter,
-}: {
-  summary: ListStoreInventoryResponse['summary'];
-  filter: FilterKey;
-  setFilter: (k: FilterKey) => void;
-}): React.JSX.Element {
-  const items: StatStripItem[] = [
+function buildStats(
+  summary: ListStoreInventoryResponse['summary'],
+  filter: FilterKey,
+  setFilter: (k: FilterKey) => void,
+): StatStripItem[] {
+  return [
     {
       key: 'all',
       label: 'Total Items',
@@ -436,9 +495,38 @@ function KpiStrip({
       onClick: () => setFilter(filter === 'zero' ? 'all' : 'zero'),
     },
   ];
+}
+
+/** The Physical / Reserved / Available line every stock dialog opens with. */
+function StockLine({ row }: { row: StoreInventoryRow }): React.JSX.Element {
   return (
-    <div style={{ marginBottom: 16 }}>
-      <StatStrip items={items} />
+    <div
+      style={{
+        marginBottom: 'var(--sp-3)',
+        padding: 'var(--sp-2) var(--sp-3)',
+        background: 'var(--bg3)',
+        borderRadius: 'var(--radius2)',
+      }}
+    >
+      <span className="text3" style={{ fontSize: 'var(--fs-xs)' }}>
+        Physical Stock:
+      </span>
+      <span
+        className="mono fw-700"
+        style={{ fontSize: 'var(--fs-md)', color: 'var(--green)', marginLeft: 'var(--sp-2)' }}
+      >
+        {row.inStock} {row.uom}
+      </span>
+      <span className="text3" style={{ fontSize: 'var(--fs-xs)', marginLeft: 'var(--sp-3)' }}>
+        Reserved{' '}
+        <b className="mono" style={{ color: 'var(--purple)' }}>
+          {row.reservedQty}
+        </b>{' '}
+        · Available{' '}
+        <b className="mono" style={{ color: 'var(--cyan)' }}>
+          {row.availableQty}
+        </b>
+      </span>
     </div>
   );
 }
@@ -480,99 +568,59 @@ function AdjustModal({
   };
 
   return (
-    <ModalShell onClose={onClose} title={`± Stock Adjustment — ${row.itemCode} (${row.itemName})`}>
-      <div
-        style={{
-          marginBottom: 12,
-          padding: 10,
-          background: 'var(--bg3)',
-          borderRadius: 8,
-        }}
-      >
-        <span className="text3" style={{ fontSize: 11 }}>
-          Physical Stock:
-        </span>
-        <span
-          className="mono fw-700"
-          style={{ fontSize: 18, color: 'var(--green)', marginLeft: 8 }}
-        >
-          {row.inStock} {row.uom}
-        </span>
-        <span className="text3" style={{ fontSize: 11, marginLeft: 10 }}>
-          Reserved{' '}
-          <b className="mono" style={{ color: 'var(--purple)' }}>
-            {row.reservedQty}
-          </b>{' '}
-          · Available{' '}
-          <b className="mono" style={{ color: 'var(--cyan)' }}>
-            {row.availableQty}
-          </b>
-        </span>
-      </div>
-      <div className="form-grid">
-        <div className="form-grp">
-          <label className="form-label">Adjustment Type</label>
-          <select
-            className="innovic-select"
+    <Modal
+      title={`± Stock Adjustment — ${row.itemCode} (${row.itemName})`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={onSave} loading={mut.isPending}>
+            {mut.isPending ? 'Saving…' : 'Adjust'}
+          </Button>
+        </>
+      }
+    >
+      <StockLine row={row} />
+      <FormGrid>
+        <FormField label="Adjustment Type" size="md" htmlFor="adj-direction">
+          <Select
+            id="adj-direction"
             value={direction}
-            onChange={(e) => setDirection(e.target.value as 'add' | 'remove')}
-          >
-            <option value="add">+ Add Stock</option>
-            <option value="remove">- Remove Stock</option>
-          </select>
-        </div>
-        <div className="form-grp">
-          <label className="form-label">Quantity ★</label>
-          <input
+            onChange={(e) => setDirection(e.target.value === 'remove' ? 'remove' : 'add')}
+            options={[
+              { value: 'add', label: '+ Add Stock' },
+              { value: 'remove', label: '- Remove Stock' },
+            ]}
+          />
+        </FormField>
+        <FormField label="Quantity" required size="sm" htmlFor="adj-qty">
+          <Input
+            id="adj-qty"
             type="number"
             min={1}
-            className="innovic-input"
+            mono
             value={qty}
             onChange={(e) => setQty(e.target.value)}
             placeholder="0"
-            style={{ fontSize: 16, fontWeight: 700 }}
           />
-        </div>
-        <div className="form-grp form-full">
-          <label className="form-label">Reason / Remarks ★</label>
-          <input
-            type="text"
-            className="innovic-input"
+        </FormField>
+        <FormField label="Reason / Remarks" required size="full" htmlFor="adj-remarks">
+          <Input
+            id="adj-remarks"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
             placeholder="Physical count correction, damage, etc."
           />
-        </div>
-      </div>
+        </FormField>
+      </FormGrid>
       {err ? (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 8,
-            background: 'rgba(239,68,68,0.08)',
-            color: 'var(--red)',
-            fontSize: 12,
-            borderRadius: 4,
-          }}
-        >
+        <Banner tone="error" role="alert" flush>
           {err}
-        </div>
+        </Banner>
       ) : null}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-primary" onClick={onSave} disabled={mut.isPending}>
-          {mut.isPending ? (
-            <>
-              <Loader2 size={14} className="inline animate-spin" /> Saving…
-            </>
-          ) : (
-            'Adjust'
-          )}
-        </button>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
 
@@ -602,53 +650,42 @@ function SetMinModal({
   };
 
   return (
-    <ModalShell onClose={onClose} title={`Min Stock — ${row.itemCode} (${row.itemName})`}>
-      <div className="text3" style={{ fontSize: 12, marginBottom: 10 }}>
+    <Modal
+      title={`Min Stock — ${row.itemCode} (${row.itemName})`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={onSave} loading={mut.isPending}>
+            {mut.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </>
+      }
+    >
+      <div className="text3" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--sp-3)' }}>
         Sets the low-stock alert threshold for <b>{row.itemName}</b>. Items show a ⚠ LOW tag when
         current stock ≤ this value. Use 0 to disable.
       </div>
-      <div className="form-grid">
-        <div className="form-grp form-full">
-          <label className="form-label">Min Stock Qty</label>
-          <input
+      <FormGrid>
+        <FormField label="Min Stock Qty" size="sm" htmlFor="min-qty">
+          <Input
+            id="min-qty"
             type="number"
             min={0}
-            className="innovic-input"
+            mono
             value={val}
             onChange={(e) => setVal(e.target.value)}
-            style={{ fontSize: 16, fontWeight: 700 }}
           />
-        </div>
-      </div>
+        </FormField>
+      </FormGrid>
       {err ? (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 8,
-            background: 'rgba(239,68,68,0.08)',
-            color: 'var(--red)',
-            fontSize: 12,
-            borderRadius: 4,
-          }}
-        >
+        <Banner tone="error" role="alert" flush>
           {err}
-        </div>
+        </Banner>
       ) : null}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-primary" onClick={onSave} disabled={mut.isPending}>
-          {mut.isPending ? (
-            <>
-              <Loader2 size={14} className="inline animate-spin" /> Saving…
-            </>
-          ) : (
-            'Save'
-          )}
-        </button>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
 
@@ -666,7 +703,6 @@ function ManualReceiveModal({
   rows: StoreInventoryRow[];
 }): React.JSX.Element {
   const [itemId, setItemId] = useState<string | null>(null);
-  const [itemSearch, setItemSearch] = useState('');
   const [qty, setQty] = useState('');
   const [source, setSource] = useState('Production');
   const [refNo, setRefNo] = useState('');
@@ -675,16 +711,20 @@ function ManualReceiveModal({
   const mut = useAdjustStock();
 
   const selected = useMemo(() => rows.find((r) => r.itemId === itemId) ?? null, [rows, itemId]);
-  const filtered = useMemo(() => {
-    const q = itemSearch.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        r.itemCode.toLowerCase().includes(q) ||
-        r.itemName.toLowerCase().includes(q) ||
-        (r.material ?? '').toLowerCase().includes(q),
-    );
-  }, [rows, itemSearch]);
+  // The picker is the shared SearchableSelect over the rows already on screen —
+  // no second fetch, and no `onSearch`, because this list is fully in memory.
+  // `searchText` carries the material so typing a material still finds the row,
+  // exactly as the hand-rolled dropdown's code|name|material filter did.
+  const options = useMemo(
+    () =>
+      rows.map((r) => ({
+        id: r.itemId,
+        code: r.itemCode,
+        name: r.itemName,
+        searchText: r.material,
+      })),
+    [rows],
+  );
 
   const onSave = (): void => {
     setErr(null);
@@ -718,130 +758,83 @@ function ManualReceiveModal({
   };
 
   return (
-    <ModalShell onClose={onClose} title="+ Manual Stock Receipt">
-      <div className="form-grid">
-        <div className="form-grp">
-          <label className="form-label">Item ★</label>
-          <input
-            type="text"
-            className="innovic-input"
-            placeholder="🔍 Search item..."
-            style={{ fontSize: 12 }}
-            value={selected ? `${selected.itemCode} — ${selected.itemName}` : itemSearch}
-            onChange={(e) => {
-              setItemId(null);
-              setItemSearch(e.target.value);
-            }}
+    <Modal
+      title="+ Manual Stock Receipt"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={onSave} loading={mut.isPending}>
+            {mut.isPending ? 'Saving…' : 'Receive'}
+          </Button>
+        </>
+      }
+    >
+      <FormGrid>
+        <FormField
+          label="Item"
+          required
+          size="lg"
+          htmlFor="mr-item"
+          // The per-option "· stock N uom" line the old dropdown printed, moved
+          // under the field so it survives the picked state too.
+          help={
+            selected
+              ? `Physical ${selected.inStock} ${selected.uom} · Reserved ${selected.reservedQty} · Available ${selected.availableQty}`
+              : undefined
+          }
+        >
+          <SearchableSelect
+            id="mr-item"
+            value={itemId}
+            onChange={setItemId}
+            options={options}
+            placeholder="🔍 Type item code, name or material…"
           />
-          {!itemId && itemSearch.trim() ? (
-            <div
-              style={{
-                border: '1px solid var(--border)',
-                borderRadius: 4,
-                background: 'var(--bg2)',
-                marginTop: 4,
-                maxHeight: 180,
-                overflowY: 'auto',
-              }}
-            >
-              {filtered.slice(0, 20).map((r) => (
-                <div
-                  key={r.itemId}
-                  onClick={() => {
-                    setItemId(r.itemId);
-                    setItemSearch('');
-                  }}
-                  style={{
-                    padding: '6px 10px',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    borderBottom: '1px solid var(--border)',
-                  }}
-                >
-                  <span style={{ color: 'var(--purple)', fontWeight: 700 }}>{r.itemCode}</span> —{' '}
-                  {r.itemName}
-                  <span className="text3" style={{ marginLeft: 6 }}>
-                    · stock {r.inStock} {r.uom}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <div className="form-grp">
-          <label className="form-label">Quantity ★</label>
-          <input
+        </FormField>
+        <FormField label="Quantity" required size="sm" htmlFor="mr-qty">
+          <Input
+            id="mr-qty"
             type="number"
             min={1}
-            className="innovic-input"
+            mono
             value={qty}
             onChange={(e) => setQty(e.target.value)}
             placeholder="0"
-            style={{ fontSize: 16, fontWeight: 700 }}
           />
-        </div>
-        <div className="form-grp">
-          <label className="form-label">Source</label>
-          <select
-            className="innovic-select"
+        </FormField>
+        <FormField label="Source" size="md" htmlFor="mr-source">
+          <Select
+            id="mr-source"
             value={source}
             onChange={(e) => setSource(e.target.value)}
-          >
-            <option>Production</option>
-            <option>Purchase</option>
-            <option>Return</option>
-            <option>Other</option>
-          </select>
-        </div>
-        <div className="form-grp">
-          <label className="form-label">Reference No.</label>
-          <input
-            type="text"
-            className="innovic-input"
+            options={['Production', 'Purchase', 'Return', 'Other']}
+          />
+        </FormField>
+        <FormField label="Reference No." size="md" htmlFor="mr-ref">
+          <Input
+            id="mr-ref"
             value={refNo}
             onChange={(e) => setRefNo(e.target.value)}
             placeholder="JC / PO / GRN number"
           />
-        </div>
-        <div className="form-grp form-full">
-          <label className="form-label">Remarks</label>
-          <input
-            type="text"
-            className="innovic-input"
+        </FormField>
+        <FormField label="Remarks" size="full" htmlFor="mr-remarks">
+          <Input
+            id="mr-remarks"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
             placeholder="Optional notes"
           />
-        </div>
-      </div>
+        </FormField>
+      </FormGrid>
       {err ? (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 8,
-            background: 'rgba(239,68,68,0.08)',
-            color: 'var(--red)',
-            fontSize: 12,
-            borderRadius: 4,
-          }}
-        >
+        <Banner tone="error" role="alert" flush>
           {err}
-        </div>
+        </Banner>
       ) : null}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-primary" onClick={onSave} disabled={mut.isPending}>
-          {mut.isPending ? (
-            <>
-              <Loader2 size={14} className="inline animate-spin" /> Saving…
-            </>
-          ) : (
-            'Receive'
-          )}
-        </button>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
