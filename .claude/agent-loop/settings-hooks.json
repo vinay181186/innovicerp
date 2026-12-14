@@ -82,7 +82,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" stop --local",
+            "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" stop",
             "timeout": 10
           }
         ]
@@ -93,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" end --local",
+            "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" end",
             "timeout": 10
           }
         ]

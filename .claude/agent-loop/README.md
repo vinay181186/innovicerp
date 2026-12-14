@@ -17,7 +17,8 @@ This folder is the **git copy** of the agent-loop locks. The PC runs its own cop
 
 Work-folder rules (save-points, 7:15 PM report, 30-day archive) are the section
 "Work folders" of `~/.claude/CLAUDE.md`; plan `Release-Speed/PLAN-work-folder-hygiene.md`.
-The save-point hook runs with `--local` (save on this PC, no push) until switched to push.
+The save-point hook pushes to `wip/<folder>` on GitHub (switched on 14-Dec-2026); add `--local` to
+the Stop / SessionEnd commands to save on this PC only.
 | `docs/*.pdf`                 | reading guides (`make_flow_pdf.py` builds the full-flow PDF) |
 
 The agent rules themselves are in `.claude/agents/` (STEP 0b, `_house-rules.md`).
