@@ -1,0 +1,132 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Detail facts — label / value alignment options (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&family=Source+Code+Pro:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="apps/web/src/styles/innovic-theme.css">
+<link rel="stylesheet" href="apps/web/src/ui/forms/cluster-grid.css">
+<style>
+body { margin: 0; background: var(--bg); font-family: var(--bfont); font-size: var(--fs-sm); color: var(--text); }
+.wrap { padding: 14px 16px 80px; }
+.bar { position: sticky; top: 0; z-index: 10; background: #172b4d; color: #fff; padding: 8px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bar b { font-family: var(--hfont); font-size: 15px; letter-spacing: .04em; margin-right: 8px; }
+.bar a { color: #fff; text-decoration: none; border: 1px solid #5f6d84; border-radius: 4px; padding: 3px 10px; font-weight: 600; }
+.bar a:hover { background: #fff; color: #172b4d; }
+.bar .w { margin-left: auto; font-family: var(--mono); font-size: 12px; opacity: .8; }
+.opt { margin: 22px 0 0; scroll-margin-top: 48px; }
+.opt h2 { font-family: var(--hfont); font-size: 20px; margin: 0; color: var(--text); }
+.opt h2 .tag { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; margin-left: 8px; vertical-align: 3px; }
+.tag.now { background: var(--red3); color: var(--red2); }
+.tag.rec { background: var(--green3); color: var(--green2); }
+.opt p { margin: 3px 0 8px; color: var(--text2); max-width: 1100px; line-height: 1.45; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); padding: 12px 16px; }
+.hdr { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+.hdr .code { font-family: var(--mono); font-weight: 700; font-size: 18px; color: var(--blue); }
+.hdr .t { font-family: var(--hfont); font-size: 20px; font-weight: 800; }
+.hdr .st { font-family: var(--hfont); font-weight: 800; font-size: 12px; letter-spacing: .1em; color: var(--blue); background: var(--blue3); padding: 3px 8px; border-radius: 4px; }
+.lnk { color: var(--text-link); }
+.bar-g { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--green); vertical-align: middle; margin-right: 8px; }
+.chip { font-family: var(--hfont); font-weight: 800; font-size: 11px; letter-spacing: .1em; color: var(--green2); background: var(--green3); padding: 2px 8px; border-radius: 4px; margin-left: 10px; }
+.score { display: flex; gap: 18px; margin-top: 6px; font-size: 12.5px; color: var(--text2); }
+.score span b { color: var(--text); }
+
+/* ── Option A: value sits right after its label ── */
+.oA .cl-fact { justify-content: flex-start; gap: 0 var(--sp-2); }
+.oA .cl-fact-v { margin-left: 0; text-align: left; }
+.oA .cl-fact-k::after { content: ':'; }
+
+/* ── Option B: label above, value below (bigger number) ── */
+.oB .cl-fact { flex-direction: column; align-items: flex-start; gap: 1px; }
+.oB .cl-fact-k { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+.oB .cl-fact-v { margin-left: 0; text-align: left; font-size: 15px; }
+.oB .cl-fact-v.is-num { font-size: 16px; }
+.oB .cl-row { padding: 6px 0; }
+
+/* ── Option C: label column + value column of FIXED width, value right-aligned
+   inside its own short column (numbers still line up), the rest of the cell empty ── */
+.oC .cl-fact { display: grid; grid-template-columns: minmax(max-content, 170px) 130px; justify-content: start; column-gap: var(--sp-3); }
+.oC .cl-fact-v { margin-left: 0; }
+.oC .cl-lead .cl-fact-v, .oC .cl-fact-after { justify-self: end; }
+
+/* ── Option D: keep today's layout + dotted leader from label to value ── */
+.oD .cl-fact { flex-wrap: nowrap; }
+.oD .cl-fact-k { display: flex; flex: 1 1 auto; align-items: baseline; gap: 6px; }
+.oD .cl-fact-k::after { content: ''; flex: 1; border-bottom: 1px dotted var(--border2, #b8c4d6); transform: translateY(-3px); min-width: 16px; }
+.oD .cl-fact-v { flex: none; }
+
+/* ── Option E: hover / zebra — the whole cell lights up under the mouse ── */
+.oE .cl-fact { padding-right: var(--sp-2); border-radius: 3px; }
+.oE .cl-fact:hover { background: var(--blue3); }
+.oE .cl-row:nth-child(even) { background: var(--bg3); }
+
+/* ── Option F: A + the Quantity row as a ladder strip ── */
+.ladder { display: flex; align-items: stretch; gap: 0; margin: 4px 0; }
+.step { flex: 1; border: 1px solid var(--border); border-left-width: 0; padding: 6px 12px; display: flex; flex-direction: column; gap: 2px; }
+.step:first-child { border-left-width: 1px; border-radius: 6px 0 0 6px; }
+.step:last-child { border-radius: 0 6px 6px 0; }
+.step .k { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); }
+.step .v { font-family: var(--mono); font-weight: 700; font-size: 20px; color: var(--text); }
+.step.arrow { flex: none; border: 0; padding: 0 2px; justify-content: center; color: var(--text3); font-size: 16px; }
+.step.res { background: var(--green3); }
+.step.res .v { color: var(--green2); }
+.step.res2 .v { color: var(--blue); }
+</style>
+
+<div class="bar">
+  <b>Detail facts — which is easiest to read?</b>
+  <a href="#now">Today</a><a href="#A">A · Value next to label</a><a href="#B">B · Label above value</a><a href="#C">C · Short fixed columns</a><a href="#D">D · Dotted leader</a><a href="#E">E · Row shading + hover</a><a href="#F">F · A + Qty ladder</a>
+  <span class="w" id="w"></span>
+</div>
+<div class="wrap" id="root"></div>
+
+<script>
+const ROWS = [
+  ['Order', [['Production Order Date', '16-Oct-2026', 'num'], ['Created By', 'mitulbhai solanki'], ['Plan No.', '<span class="lnk mono" style="font-weight:700">PLN-0001</span>'], ['Route Card', '<span class="lnk mono" style="font-weight:700">IN-RC-00014</span> <span style="font-weight:400;font-size:12px">Route Card Rev 0</span>']]],
+  ['Quantity', [['SO Qty', '43', 'num'], ['Plan Qty', '43', 'num'], ['PRO Qty', '43', 'num'], ['JC Finished', '<span class="bar-g"></span>43', 'num', '<span class="chip">CLOSED</span>']]],
+  ['', [['Stock Received', '0', 'num'], ['Lost Qty', '—', 'empty'], ['Available to Close', '43', 'num lead blue'], ['Pending', '43', 'num lead']]],
+  ['Schedule', [['Plan Start Date', '16-Oct-2026', 'num'], ['Plan End Date', '21-Oct-2026', 'num'], ['PRO Target Date', '11-Oct-2026', 'num'], ['Customer Dispatch Date', '11-Oct-2026', 'num']]],
+  ['Material', [['RM Item', '428787', 'num'], ['RM Grade', '42CRM04'], ['RM Size', 'FORGING MATERIAL'], ['RM Qty / piece', '10', 'num']]],
+  ['', [['Actual Size', '—', 'empty'], ['Raw Material Available', '<span style="color:var(--green2)">✓ Yes</span>'], ['Remarks', '—', 'empty wrap']]],
+];
+function fact([k, v, f = '', after = '']) {
+  const lead = f.includes('lead'), num = f.includes('num'), empty = f.includes('empty');
+  const style = f.includes('blue') ? ' style="color:var(--blue)"' : '';
+  const leadStyle = f.includes('blue') ? ' style="border-left-color:var(--blue)"' : '';
+  return `<div class="cl-fact${lead ? ' cl-lead' : ''}${f.includes('wrap') ? ' is-wrap' : ''}"${leadStyle}><span class="cl-fact-k">${k}</span><span class="cl-fact-v${num ? ' is-num' : ''}${empty ? ' is-empty' : ''}"${style}>${v}</span>${after ? `<span class="cl-fact-after">${after}</span>` : ''}</div>`;
+}
+const head = `<div class="hdr"><span class="code">IN-PRO-00001</span><span class="t">Production Order</span><span class="st">OPEN</span></div>
+  <div class="cl-ident"><span class="cl-ident-code">IN-PRO-00001</span><span class="cl-ident-sep">·</span><span class="cl-ident-code">428787/F</span> Support Ring <span class="cl-ident-sep">·</span><span class="cl-ident-code">IN-JW-00005</span> Ln 1 <span class="cl-ident-sep">·</span> Elecon Engineering Co.Ltd.</div>`;
+const grid = (rows) => `<div class="cl-grid">${rows.map(([g, fs]) => `<div class="cl-row"><div class="cl-gut">${g}</div>${fs.map(fact).join('')}</div>`).join('')}</div>`;
+const ladder = `<div class="cl-row"><div class="cl-gut">Quantity</div><div class="cl-span-4" style="border:0;padding:0"><div class="ladder">
+  <div class="step"><span class="k">SO Qty</span><span class="v">43</span></div><div class="step arrow">›</div>
+  <div class="step"><span class="k">Plan Qty</span><span class="v">43</span></div><div class="step arrow">›</div>
+  <div class="step"><span class="k">PRO Qty</span><span class="v">43</span></div><div class="step arrow">›</div>
+  <div class="step"><span class="k">JC Finished</span><span class="v"><span class="bar-g"></span>43 <span class="chip">CLOSED</span></span></div>
+  <div class="step arrow">|</div>
+  <div class="step"><span class="k">Stock Received</span><span class="v">0</span></div>
+  <div class="step"><span class="k">Lost Qty</span><span class="v" style="color:var(--text3)">—</span></div>
+  <div class="step res res2"><span class="k">Available to Close</span><span class="v">43</span></div>
+  <div class="step res"><span class="k">Pending</span><span class="v">43</span></div></div></div></div>`;
+const OPTS = [
+  ['now', '', 'Today', 'now', 'Label far left, value far right of each cell. On a 1900px screen the gap is ~300px, and Plan Qty’s "43" sits closer to the NEXT label ("PRO Qty") than to its own — the eye pairs the wrong ones.', null],
+  ['A', 'oA', 'A · Value right after its label', 'rec', 'Each value sits beside its own label ("SO Qty: 43"). The gap to the next cell is now much bigger than label→value, so pairs read at once. Smallest change (3 CSS lines in the shared ClusterGrid → every detail page). Numbers no longer line up in a right-hand column.', [4, 'Low', '0']],
+  ['B', 'oB', 'B · Label above, value below', '', 'Small grey label on top, larger value under it — like a KPI tile. Easiest to scan numbers, impossible to mis-pair. Costs ~14px height per row (this card grows ~80px), so "detail fits one screen" pages may need a scroll.', [5, 'Medium', '+80px']],
+  ['C', 'oC', 'C · Short fixed label + value columns', '', 'Label column then a 130px value column; numbers stay right-aligned in a short column, so they still line up top-to-bottom AND stay close to the label. Spare width stays empty at the right of each cell.', [4, 'Low', '0']],
+  ['D', 'oD', 'D · Today’s layout + dotted leader', '', 'Keeps label-left / value-right, adds a dotted line from label to value (like a price list) so the eye follows the dots. Numbers stay in a right column. The far gap is still there, just guided.', [3, 'Low', '0']],
+  ['E', 'oE', 'E · Row shading + hover highlight', '', 'Today’s layout, alternate rows shaded, and the cell under the mouse lights up. Helps when pointing with the mouse; does not fix reading at a glance. Can be added on top of A–D.', [2, 'Low', '0']],
+  ['F', 'oA', 'F · A for all rows + Quantity as a ladder', '', 'Option A everywhere, and the two quantity rows become ONE strip of boxes: SO Qty › Plan Qty › PRO Qty › JC Finished | Stock Received · Lost Qty · Available to Close · Pending — big numbers, read left to right as the flow. Only for PRO / Plan / JC detail (pages that have a qty ladder).', [5, 'Medium', '+10px']],
+];
+document.getElementById('root').innerHTML = OPTS.map(([id, cls, title, tag, text, sc]) => {
+  const rows = id === 'F' ? null : ROWS;
+  const body = id === 'F'
+    ? `<div class="cl-grid">${[ROWS[0]].map(([g, fs]) => `<div class="cl-row"><div class="cl-gut">${g}</div>${fs.map(fact).join('')}</div>`).join('')}${ladder}${ROWS.slice(3).map(([g, fs]) => `<div class="cl-row"><div class="cl-gut">${g}</div>${fs.map(fact).join('')}</div>`).join('')}</div>`
+    : grid(rows);
+  return `<section class="opt" id="${id}"><h2>${title}${tag === 'now' ? '<span class="tag now">today</span>' : tag === 'rec' ? '<span class="tag rec">recommended</span>' : ''}</h2><p>${text}</p>
+    <div class="card ${cls}">${head}${body}</div>
+    ${sc ? `<div class="score"><span>Ease of reading: <b>${'●'.repeat(sc[0])}${'○'.repeat(5 - sc[0])}</b></span><span>Change size: <b>${sc[1]}</b></span><span>Extra height: <b>${sc[2]}</b></span></div>` : ''}</section>`;
+}).join('');
+const w = () => (document.getElementById('w').textContent = `window ${innerWidth}px — try your 1906px screen and a 1366px laptop`);
+addEventListener('resize', w); w();
+</script>

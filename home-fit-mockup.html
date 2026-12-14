@@ -1,0 +1,285 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Home dashboard — fit one screen (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&family=Source+Code+Pro:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="apps/web/src/styles/innovic-theme.css">
+<style>
+/* ── mockup chrome (not part of the design) ── */
+body { margin: 0; font-family: var(--bfont); font-size: var(--fs-sm); color: var(--text); background: var(--bg); }
+#mk { position: fixed; right: 12px; bottom: 12px; z-index: 50; background: #172b4d; color: #fff;
+  border-radius: 8px; padding: 10px 12px; font-size: 12.5px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  display: flex; flex-direction: column; gap: 8px; width: 300px; }
+#mk b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
+#mk .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+#mk button { font: inherit; border: 1px solid #5f6d84; background: transparent; color: #fff;
+  border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+#mk button[aria-pressed='true'] { background: #fff; color: #172b4d; border-color: #fff; font-weight: 700; }
+#mk .note { opacity: .85; line-height: 1.4; }
+#mk .meas { font-family: var(--mono); font-size: 11.5px; opacity: .9; }
+
+/* ── fake app header (the real one: topbar + breadcrumb + page tabs) ── */
+#app-header { border-bottom: 1px solid var(--border); }
+.mk-top { height: var(--topbar-height); display: flex; align-items: center; gap: 18px; padding: 0 16px;
+  font-weight: 600; color: var(--text2); font-size: var(--fs-sm); }
+.mk-top .logo { font-family: var(--hfont); font-size: 20px; color: var(--blue2); font-weight: 800; }
+.mk-tabs { display: flex; gap: 2px; padding: 0 16px; font-size: var(--fs-sm); }
+.mk-tabs span { padding: 5px 12px; border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--bg3); }
+.mk-tabs span.on { background: var(--bg2); font-weight: 700; color: var(--blue); }
+#content { padding: 6px 16px 16px; }
+
+/* ════ CURRENT home.css (copied from wt-home-depts, ADR-264) ════ */
+.dh { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; width: 100%; max-width: 960px; margin-inline: auto; }
+.dh.dh--wide { max-width: none; }
+.dh-code { font-family: var(--mono); font-weight: 700; color: var(--text); white-space: nowrap; }
+.dh-mut { color: var(--text3); }
+a.dh-link { color: var(--text-link); text-decoration: none; } a.dh-link:hover { text-decoration: underline; }
+.dh-doc { font-family: var(--mono); font-weight: 700; white-space: nowrap; color: var(--text-link); }
+.dh-textbtn { font: inherit; font-size: var(--fs-sm); font-weight: 600; border: 0; background: none; color: var(--text-link); padding: 2px 4px; cursor: pointer; }
+.dh-board { display: flex; flex-wrap: wrap; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); overflow: hidden; min-height: 560px; }
+.dh-menu { flex: 1 1 200px; max-width: 230px; border-right: 1px solid var(--border); background: var(--bg2); padding: var(--sp-2); display: flex; flex-direction: column; gap: 2px; }
+.dh-mi { font: inherit; display: flex; align-items: center; gap: var(--sp-2); text-align: left; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); padding: var(--sp-1) var(--sp-2); min-height: var(--control-h); cursor: pointer; }
+.dh-mi:hover { background: var(--bg3); }
+.dh-mi[aria-current='page'] { background: var(--blue3); color: var(--blue); font-weight: 600; }
+.dh-mi-icon { width: 18px; text-align: center; flex-shrink: 0; }
+.dh-mi-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-mbadge { font-size: var(--fs-xs); font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--bg3); color: var(--text2); }
+.dh-mi[aria-current='page'] .dh-mbadge { background: var(--bg2); color: var(--blue); }
+.dh-mhead { padding: var(--sp-3) var(--sp-2) var(--sp-1); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text3); }
+.dh-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; }
+@media (max-width: 760px) { .dh-menu { flex-basis: 100%; max-width: none; border-right: 0; border-bottom: 1px solid var(--border); } }
+.dh-vh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); min-height: 34px; }
+.dh-vh h2 { margin: 0; font-size: var(--fs-lg); font-family: var(--hfont); color: var(--text); }
+.dh-vh .dh-hint { color: var(--text3); font-size: var(--fs-sm); }
+.dh-vh .dh-sp { flex: 1; }
+.dh-ctl { display: flex; gap: var(--sp-2); font-size: var(--fs-sm); }
+.dh-body { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.dh-check { border-bottom: 1px solid var(--border); }
+.dh-check-line { display: flex; align-items: center; gap: var(--sp-3); padding: 10px var(--sp-4); }
+.dh-check-n { font-family: var(--mono); font-weight: 700; color: var(--text3); min-width: 22px; }
+.dh-check-label { flex: 1; min-width: 0; font-weight: 600; }
+.dh-cnt { font-family: var(--mono); font-weight: 700; padding: 1px 8px; border-radius: var(--radius-sm); background: var(--bg4); color: var(--text2); }
+.dh-cnt.t-late { background: var(--red3); color: var(--red2); }
+.dh-cnt.t-due { background: var(--amber3); color: var(--amber2); }
+.dh-cnt.t-ok { background: var(--blue3); color: var(--blue); }
+.dh-check-body { padding: 0 var(--sp-4) var(--sp-3); min-width: 0; }
+.dh-morerow { display: flex; justify-content: space-between; padding-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text3); }
+.dh-tabs { display: flex; gap: 2px; padding: var(--sp-2) var(--sp-3) 0; border-bottom: 1px solid var(--border); }
+.dh-tabs button { font: inherit; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text3); padding: 6px 10px; font-weight: 600; cursor: pointer; }
+.dh-tabs button[aria-selected='true'] { color: var(--blue); border-bottom-color: var(--blue); }
+.dh-todo { display: flex; align-items: center; gap: var(--sp-3); padding: 8px var(--sp-4); border-bottom: 1px solid var(--bg3); }
+.dh-todo-code { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text3); white-space: nowrap; }
+.dh-todo-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-due { font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; color: var(--text2); }
+.dh-due.t-late { color: var(--red2); } .dh-due.t-due { color: var(--amber2); }
+.dh-pill { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: var(--fs-sm); white-space: nowrap; background: var(--bg4); color: var(--text2); }
+.dh-pill.t-late { background: var(--red3); color: var(--red2); }
+.dh-pill.t-due { background: var(--amber3); color: var(--amber2); }
+.dh-pill.t-ok { background: var(--green3); color: var(--green2); }
+.dh-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Approvals list (its own ListHeader + Panel — the "page" it was built as) */
+.ap-page { display: flex; flex-direction: column; min-height: 100%; }
+.ap-hdr { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.ap-hdr h1 { margin: 0; font-family: var(--hfont); font-size: var(--fs-lg); color: var(--text); }
+.ap-hdr .cnt { color: var(--text3); font-size: var(--fs-sm); }
+.ap-hdr input { margin-left: auto; width: 320px; height: var(--control-h); border: 1px solid var(--border); border-radius: var(--radius); padding: 0 8px; font: inherit; font-size: var(--fs-sm); }
+.ap-panel { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); margin: 0 14px 14px; }
+
+/* ════ PROPOSED FIX (body.fix) — only these rules are new ════ */
+/* F1 fit one screen: the PRO-detail rule (po-detail.css) — Home takes exactly
+   the content area; floor so a phone / 200% zoom still scrolls the page. */
+body.fix .dh { height: 100%; min-height: 420px; max-width: var(--dh-w); }
+/* F2 one width for every view — Approvals no longer jumps. */
+body.fix .dh.dh--wide { max-width: var(--dh-w); }
+body.fix .dh-board { flex: 1; min-height: 0; flex-wrap: nowrap; }
+/* F5 one fixed menu width; it scrolls on its own if ever too tall. */
+body.fix .dh-menu { flex: 0 0 220px; max-width: none; overflow-y: auto; }
+/* Only the content area scrolls. */
+body.fix .dh-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* F4 the view header (title · Expand all / Collapse all) stays at the top. */
+body.fix .dh-vh { position: sticky; top: 0; z-index: 3; background: var(--bg2); }
+/* F4 no second guessed scroller inside the content area. */
+body.fix .dh-main .tbl-wrap { max-height: none; overflow-y: visible; }
+/* F3 Approvals: its table is the ONE scroller; one box, not two. */
+body.fix .dh-main.is-fill { overflow: hidden; }
+body.fix .dh-main.is-fill .ap-page { flex: 1; min-height: 0; }
+body.fix .dh-main.is-fill .ap-panel { flex: 1; min-height: calc(var(--tbl-row-h) * 6); display: flex; flex-direction: column;
+  border: 0; border-top: 1px solid var(--border); border-radius: 0; margin: 0; }
+body.fix .dh-main.is-fill .ap-panel .tbl-wrap { flex: 1; max-height: none; overflow-y: auto; }
+/* Full width = edge to edge: bleed through #content's side gutter with the
+   SAME token (the theme's own pattern: margin 0 calc(-1 * var(--content-pad))). */
+body.fix.edge .dh { max-width: none; width: auto; margin-inline: calc(-1 * var(--content-pad, 16px)); }
+body.fix.edge .dh-board { border-left: 0; border-right: 0; border-radius: 0; }
+@media (max-width: 760px) {
+  body.fix .dh-board { flex-direction: column; }
+  body.fix .dh-menu { flex: none; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+
+<div id="app-shell">
+  <div id="main">
+    <div id="app-header">
+      <div class="mk-top"><span class="logo">INNOVIC</span><span>Dashboard</span><span>Planning ▾</span><span>Sales ▾</span><span>Store ▾</span><span>Production ▾</span><span>Purchase ▾</span><span>QC ▾</span><span style="margin-left:auto">🔔</span></div>
+      <div class="mk-tabs"><span class="on">Dashboard</span><span>SO Master</span><span>Production Order Master</span></div>
+    </div>
+    <div id="content">
+      <div class="dh" id="dh">
+        <div class="dh-board">
+          <nav class="dh-menu" id="menu" aria-label="Dashboard menu"></nav>
+          <section class="dh-main" id="main-area" aria-label="Dashboard content"></section>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="mk">
+  <b>Show</b>
+  <div class="seg" id="seg-mode">
+    <button data-mode="before">Before (today)</button>
+    <button data-mode="fix" aria-pressed="true">After (fixed)</button>
+  </div>
+  <b>Width — your choice</b>
+  <div class="seg" id="seg-w">
+    <button data-w="1280px">(a) 1280px</button>
+    <button data-w="none" aria-pressed="true">(b) full, edge to edge</button>
+    <button data-w="960px">(c) 960px</button>
+  </div>
+  <div class="note" id="mk-note"></div>
+  <div class="meas" id="meas"></div>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const DEPTS = [
+  { key: 'planning', icon: '📋', label: 'Planning', checks: [
+    ['SO lines not planned', 'due', ['SO No.', 'Customer', 'Due Date'], 14],
+    ['Route Card waiting approval', 'due', ['RC No.', 'Raised By', 'Raised On'], 3],
+    ['Plan available, RC pending', 'late', ['Plan No.', 'SO No.', 'Due Date'], 6],
+  ]},
+  { key: 'production', icon: '🏭', label: 'Production', checks: [
+    ['Plans available for production', 'ok', ['Plan No.', 'SO No.', 'Due Date'], 22],
+    ['Overdue plans pending for production', 'late', ['Plan No.', 'SO No.', 'Due Date'], 9],
+    ['Production due this week', 'due', ['PRO No.', 'SO No.', 'Target Date'], 12],
+    ['Job cards running late', 'late', ['JC No.', 'SO No.', 'Target Date'], 17],
+    ['Operations ready to start', 'ok', ['JC No.', 'Operation', 'Ready Since'], 31],
+    ['Operations running over time', 'late', ['JC No.', 'Operation', 'Started'], 4],
+    ['Outsource ready to send to vendor', 'due', ['JC No.', 'Vendor', 'Ready Since'], 8],
+    ['At vendor past PO due date', 'late', ['DC No.', 'Vendor', 'PO Due'], 5],
+  ]},
+  { key: 'purchase', icon: '🛒', label: 'Purchase', checks: [
+    ['PR pending for PO', 'due', ['PR No.', 'Raised By', 'Required By'], 11],
+    ['Overdue POs (material not received)', 'late', ['PO No.', 'Vendor', 'Due Date'], 7],
+    ['PO waiting for approval', 'due', ['PO No.', 'Vendor', 'Raised On'], 2],
+    ['RTV — return challan to raise', 'late', ['NC No.', 'Vendor', 'Disposed On'], 3],
+  ]},
+  { key: 'qc', icon: '✅', label: 'QC', checks: [
+    ['Incoming QC pending (Direct Purchase + Party GRN)', 'due', ['GRN No.', 'Vendor', 'GRN Date'], 6],
+    ['In-process QC calls pending', 'late', ['JC No.', 'Operation', 'Called On'], 13],
+  ]},
+];
+const ITEMS = [['IN-SHAFT-104', 'Drive Shaft Ø45 x 380'], ['IN-FLG-220', 'Flange Weld Neck 4" 150#'], ['ABC/1', 'Bearing Housing Cast'], ['IN-BSH-031', 'Bush Bronze 30x40x25'], ['IN-PLT-702', 'Base Plate MS 20mm'], ['IN-GR-118', 'Spur Gear m3 z42']];
+const PARTIES = ['Shree Engineering', 'Precision Plating Works', 'Om Heat Treat', 'Larsen Pumps Ltd', 'Kirloskar Valves'];
+const pad = (n, w = 5) => String(n).padStart(w, '0');
+const day = (k) => { const d = new Date(2026, 10, 3 - k); return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-'); };
+function rowsFor(check, ci) {
+  const pre = { 'SO No.': 'IN-SO-', 'RC No.': 'IN-RC-', 'Plan No.': 'IN-PLN-', 'PRO No.': 'IN-PRO-', 'JC No.': 'IN-JC-26-', 'DC No.': 'IN-DC-', 'PR No.': 'IN-PR-', 'PO No.': 'IN-PO-', 'NC No.': 'NC-', 'GRN No.': 'IN-GRN-' }[check[2][0]];
+  return Array.from({ length: Math.min(8, check[3]) }, (_, i) => {
+    const it = ITEMS[(i + ci) % ITEMS.length];
+    return { doc: pre + pad(40 + ci * 9 + i), ref: check[2][1].endsWith('No.') ? 'IN-SO-' + pad(12 + i) : PARTIES[(i + ci) % PARTIES.length],
+      item: it, qty: (i * 7 + ci * 3) % 60 + 4, date: day(i * 2 + ci), tone: check[1], status: check[1] === 'late' ? 'Late' : check[1] === 'due' ? 'Due' : 'Open' };
+  });
+}
+const state = { view: 'production', open: JSON.parse(localStorage.getItem('mk-open') || '{}'), mode: 'fix', w: 'none', todoTab: 'today' };
+const isOpen = (k) => state.open[k] ?? false;
+
+function menu() {
+  const top = [['todo', '🔔', 'My to-do', 5], ['daylog', '📒', 'Day Log', 0], ['approvals', '✅', 'Approvals', 64]];
+  const item = ([v, ic, l, b]) => `<button type="button" class="dh-mi" data-view="${v}" ${state.view === v ? 'aria-current="page"' : ''}>
+    <span class="dh-mi-icon">${ic}</span><span class="dh-mi-label">${l}</span>${b ? `<span class="dh-mbadge">${b}</span>` : ''}</button>`;
+  $('#menu').innerHTML = top.map(item).join('') + '<div class="dh-mhead">Departments</div>' +
+    DEPTS.map((d) => item([d.key, d.icon, d.label, d.checks.reduce((s, c) => s + c[3], 0)])).join('');
+}
+const vh = (title, hint, ctl) => `<div class="dh-vh"><h2>${title}</h2>${hint ? `<span class="dh-hint">${hint}</span>` : ''}<span class="dh-sp"></span>${ctl || ''}</div>`;
+const table = (heads, body) => `<div class="tbl-wrap"><table class="innovic-table tbl-grid" style="table-layout:fixed;width:100%"><thead><tr>${heads.map(([h, w]) => `<th style="width:${w}">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+
+function deptView(d) {
+  const ctl = `<div class="dh-ctl"><button class="btn btn-ghost btn-sm" data-all="1">Expand all</button><button class="btn btn-ghost btn-sm" data-all="0">Collapse all</button></div>`;
+  return vh(d.label, '', ctl) + d.checks.map((c, i) => {
+    const k = d.key + i; const o = isOpen(k);
+    const rows = rowsFor(c, i);
+    const body = o ? `<div class="dh-check-body">${table([['Sr', '5%'], [c[2][0], '16%'], [c[2][1], '19%'], ['Item', '28%'], ['Qty', '8%'], [c[2][2], '12%'], ['Status', '12%']],
+      rows.map((r, j) => `<tr><td class="td-num" style="text-align:right">${j + 1}</td><td><span class="dh-doc">${r.doc}</span></td><td><span class="dh-ell">${r.ref.startsWith('IN-') ? `<span class="dh-doc">${r.ref}</span>` : `<span class="dh-mut">${r.ref}</span>`}</span></td>
+        <td><span class="dh-ell"><span class="dh-code">${r.item[0]}</span> <span class="dh-mut">${r.item[1]}</span></span></td><td style="text-align:right" class="mono">${r.qty} Nos</td><td style="text-align:center">${r.date}</td><td style="text-align:center"><span class="dh-pill t-${r.tone}">${r.status}</span></td></tr>`).join(''))}
+      ${c[3] > rows.length ? `<div class="dh-morerow"><span>Showing ${rows.length} of ${c[3]}</span><a class="dh-link" href="#">View all ${c[3]}</a></div>` : ''}</div>` : '';
+    return `<div class="dh-check"><div class="dh-check-line"><span class="dh-check-n">${i + 1}.</span><span class="dh-check-label">${c[0]}</span><span class="dh-cnt t-${c[1]}">(${c[3]})</span>
+      <button class="dh-textbtn" data-toggle="${k}">${o ? 'Hide' : 'Show'}</button></div>${body}</div>`;
+  }).join('');
+}
+function approvalsView() {
+  const types = ['PO approval', 'Route Card approval', 'Cancel request', 'Line edit', 'Day Log entry', 'JC ops change'];
+  const docs = ['IN-PO-', 'IN-RC-', 'IN-DC-', 'IN-SO-', 'DL-', 'IN-JC-26-'];
+  const body = Array.from({ length: 64 }, (_, i) => { const t = i % 6; const it = ITEMS[i % ITEMS.length];
+    return `<tr><td><input type="checkbox"></td><td style="text-align:right">${i + 1}</td><td>${types[t]}</td><td><span class="dh-doc">${docs[t]}${pad(100 + i)}</span></td>
+      <td><span class="dh-ell"><span class="dh-code">${it[0]}</span> <span class="dh-mut">${it[1]}</span></span></td><td><span class="dh-ell">${PARTIES[i % 5]}</span></td><td style="text-align:center">${day(i % 9)}</td>
+      <td style="text-align:center"><button class="btn btn-primary btn-sm">✓ Approve</button> <button class="btn btn-ghost btn-sm">✗</button></td></tr>`; }).join('');
+  return `<div class="ap-page"><div class="ap-hdr"><h1>✅ Approvals</h1><span class="cnt">64 waiting for me</span><input placeholder="Search document, request, item code, raised by…"></div>
+    <div class="ap-panel">${table([['', '3%'], ['Sr', '4%'], ['Request', '14%'], ['Document', '13%'], ['Item', '25%'], ['Raised By', '15%'], ['Raised On', '10%'], ['Decide', '16%']], body)}</div></div>`;
+}
+function daylogView() {
+  const work = ['Turning IN-SHAFT-104 op 20', 'Setup VMC-2 for IN-FLG-220', 'Inspection call IN-JC-26-00041', 'Drawing check ABC/1 Rev B', 'Material issue to JC', 'Tool change + offset', 'Meeting — planning review'];
+  const body = Array.from({ length: 30 }, (_, i) => { const h = 8 + Math.floor(i / 3), m = (i % 3) * 20; const t = (x) => `${((x[0] + 11) % 12) + 1}:${String(x[1]).padStart(2, '0')} ${x[0] < 12 ? 'AM' : 'PM'}`;
+    return `<tr><td style="text-align:center">${t([h, m])}</td><td style="text-align:center">${i === 29 ? '—' : t([h, m + 20])}</td><td><span class="dh-ell">${work[i % work.length]}</span></td><td style="text-align:center"><span class="dh-doc">IN-SO-${pad(12 + (i % 4))}</span></td>
+      <td style="text-align:center">${i === 29 ? '<span class="dh-pill t-due">Open</span>' : '<span class="dh-pill">Closed</span>'}</td></tr>`; }).join('');
+  return vh('Day Log', 'My entries today', '<a class="btn btn-ghost btn-sm" href="#">Open Day Log</a>') +
+    `<div class="dh-body"><div class="mono" style="display:flex;gap:24px;font-size:var(--fs-sm)"><span>Entries today <b>30</b></span><span>Working hours <b>9h 40m</b></span><span>Open now <b style="color:var(--amber2)">1</b></span><span>Waiting approval <b>0</b></span></div>
+    ${table([['From', '13%'], ['To', '13%'], ['Working On', '44%'], ['SO / JWSO', '16%'], ['Status', '14%']], body)}</div>`;
+}
+function todoView() {
+  const tabs = [['late', 'Late (2)'], ['today', 'Today (3)'], ['upcoming', 'Upcoming (4)'], ['done', 'Done']];
+  const list = { late: [['TSK-00041', 'Call Precision Plating — IN-DC-00007 overdue', '30-Oct-26', 't-late'], ['TSK-00039', 'Send revised drawing ABC/1 Rev B to customer', '01-Nov-26', 't-late']],
+    today: [['TSK-00044', 'Approve PO IN-PO-00112', '03-Nov-26', 't-due'], ['TSK-00045', 'Review NC-00009 disposition', '03-Nov-26', 't-due'], ['TSK-00046', 'Plan IN-SO-00013 line 2', '03-Nov-26', 't-due']],
+    upcoming: [['TSK-00047', 'Monthly stock check — Store', '05-Nov-26', ''], ['TSK-00048', 'Vendor audit Om Heat Treat', '07-Nov-26', ''], ['TSK-00049', 'Calibrate CMM', '10-Nov-26', ''], ['TSK-00050', 'Training: Day Log', '12-Nov-26', '']], done: [] }[state.todoTab];
+  return vh('My to-do', '', '<button class="btn btn-primary btn-sm">+ New to-do</button>') +
+    `<div class="dh-tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" aria-selected="${state.todoTab === k}">${l}</button>`).join('')}</div>` +
+    (list.length ? list.map((t) => `<div class="dh-todo"><input type="checkbox"><span class="dh-todo-code">${t[0]}</span><span class="dh-todo-title">${t[1]}</span><span class="dh-due ${t[3]}">${t[2]}</span></div>`).join('')
+      : '<div style="padding:16px;text-align:center;color:var(--text3)">Nothing done today yet.</div>');
+}
+function render() {
+  document.body.classList.toggle('fix', state.mode === 'fix');
+  document.body.classList.toggle('edge', state.w === 'none');
+  document.documentElement.style.setProperty('--dh-w', state.w);
+  $('#dh').className = state.view === 'approvals' ? 'dh dh--wide' : 'dh';
+  menu();
+  const d = DEPTS.find((x) => x.key === state.view);
+  const m = $('#main-area');
+  m.classList.toggle('is-fill', state.view === 'approvals');
+  m.innerHTML = d ? deptView(d) : state.view === 'approvals' ? approvalsView() : state.view === 'daylog' ? daylogView() : todoView();
+  m.scrollTop = 0; $('#content').scrollTop = 0;
+  document.querySelectorAll('#seg-mode button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === state.mode));
+  document.querySelectorAll('#seg-w button').forEach((b) => { b.setAttribute('aria-pressed', b.dataset.w === state.w); b.disabled = state.mode !== 'fix'; b.style.opacity = state.mode === 'fix' ? 1 : .4; });
+  $('#mk-note').textContent = state.mode === 'fix'
+    ? 'After: board = exactly the screen; menu stays put; only the content area scrolls; same width on every item; Approvals has one scrollbar and one box.'
+    : 'Before: 960px board, 560px min height; long content scrolls the whole page (menu goes too); Approvals jumps to full width.';
+  requestAnimationFrame(measure);
+}
+function measure() {
+  const b = $('.dh-board').getBoundingClientRect(), c = $('#content');
+  const bars = [c.scrollHeight > c.clientHeight + 1 ? 'page' : null, $('#main-area').scrollHeight > $('#main-area').clientHeight + 1 && getComputedStyle($('#main-area')).overflowY !== 'visible' ? 'content' : null,
+    ...[...document.querySelectorAll('#main-area .tbl-wrap')].filter((t) => t.scrollHeight > t.clientHeight + 1 && getComputedStyle(t).overflowY !== 'visible').map(() => 'table')].filter(Boolean);
+  $('#meas').textContent = `window ${innerWidth}×${innerHeight} · board ${Math.round(b.width)}×${Math.round(b.height)} · scrollbars: ${bars.length ? [...new Set(bars)].join(' + ') + (bars.length > 1 ? `  (${bars.length})` : '') : 'none'}`;
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.view) { state.view = t.dataset.view; render(); }
+  else if (t.dataset.toggle) { state.open[t.dataset.toggle] = !isOpen(t.dataset.toggle); localStorage.setItem('mk-open', JSON.stringify(state.open)); render(); }
+  else if (t.dataset.all) { const d = DEPTS.find((x) => x.key === state.view); d.checks.forEach((_, i) => { state.open[d.key + i] = t.dataset.all === '1'; }); localStorage.setItem('mk-open', JSON.stringify(state.open)); render(); }
+  else if (t.dataset.tab) { state.todoTab = t.dataset.tab; render(); }
+  else if (t.dataset.mode) { state.mode = t.dataset.mode; render(); }
+  else if (t.dataset.w) { state.w = t.dataset.w; render(); }
+});
+addEventListener('resize', measure);
+render();
+</script>
