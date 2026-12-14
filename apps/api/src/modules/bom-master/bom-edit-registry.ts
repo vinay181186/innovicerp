@@ -4,15 +4,27 @@
 //
 // Line identity. A BOM lists each child part exactly once (assertNoDuplicateChild-
 // Items) and the shared line input carries no row id, so a line's stable identity
-// here is its child item id. Diff keys are `line:<childItemId>:<attr>`. Because the
-// child item IS the identity, changing a line's component reads as remove + add and
-// is refused by the divert in service.ts; only qty / type / raw-material edits on an
-// existing line are staged. Adding or removing a line is refused too.
+// here is its child item id. Boxes (document-edits/line-boxes.ts, Phase 3 2026-10):
+//   line:<childItemId>:<attr>   qty / type / raw material of an existing line
+//                               ("Line 2 · Qty per Set") — key format unchanged,
+//                               so a request staged before Phase 3 still decides
+//   line:add:<n>                a whole new line ("Add line · C-12 × 2 · Bought
+//                               Out"); n = its ordinal among the payload lines
+//                               whose child was NOT on the BOM when the request
+//                               was raised (boxRowIds, frozen at request time);
+//                               its "before" is that line set, so a line added /
+//                               removed by anyone else supersedes it
+//   line:remove:<childItemId>   a line removed ("Remove line 3 · C-12")
+// Because the child item IS the identity, swapping a line's component reads as
+// one remove box + one add box.
 //
 // applyEdit reconstructs the FULL BOM input from the CURRENT header + lines,
-// overwrites ONLY the approved fields, then replays updateBomMasterTx — so every BOM
-// guard (optimistic lock, status-move check, line reconcile, revision bump, audit)
-// runs exactly as a direct edit, with no second writer.
+// overwrites ONLY the approved boxes, then replays updateBomMasterTx — so every BOM
+// guard (optimistic lock, status-move check, items exist, parent not its own
+// child, no duplicate child, qty fits the unit, line reconcile, revision bump,
+// audit) runs exactly as a direct edit, with no second writer. The same writer is
+// rehearsed at request time for a line-set change (service.ts
+// updateBomMasterOrStage), so a doomed add / remove is refused before it is staged.
 //
 // The requester's Revision Note is not a field change (it has no current value to
 // compare), so it is not a box; it rides WITH the approved change and becomes the
@@ -32,6 +44,18 @@ import type { DbTransaction } from '../../db/with-user-context';
 import type { DiffField } from '../../lib/audit-trail';
 import { NotFoundError } from '../../lib/errors';
 import { BOM_TYPE_WORD } from './audit';
+import {
+  type ChildBoxSpec,
+  type CurrentChild,
+  type ProposedChild,
+  approvedChildBoxes,
+  childAfter,
+  childBefore,
+  childDiffFields,
+  isChildKey,
+  rebuildChildRows,
+  rowSetContext,
+} from '../document-edits/line-boxes';
 import type { DocEditRegistryEntry, DocEditTarget } from '../document-edits/registry';
 import { updateBomMasterTx } from './service';
 
@@ -58,10 +82,139 @@ const LINE_ATTR_LABEL: Record<LineAttr, string> = {
   rmGrade: 'RM Grade',
   rmSize: 'RM Size',
 };
-const lineFieldKey = (childItemId: string, attr: LineAttr): string => `line:${childItemId}:${attr}`;
+const LINE_PREFIX = 'line';
 
 const fmtBomType = (v: unknown): string | null =>
   v ? (BOM_TYPE_WORD[String(v)] ?? String(v)) : null;
+
+// The ONE spec behind every line box; labels as before Phase 3.
+const LINE_SPEC: ChildBoxSpec = {
+  prefix: LINE_PREFIX,
+  rowWord: 'Line',
+  attrs: [
+    { attr: 'qty', label: LINE_ATTR_LABEL.qty },
+    { attr: 'bomType', label: LINE_ATTR_LABEL.bomType, format: fmtBomType },
+    { attr: 'rmGrade', label: LINE_ATTR_LABEL.rmGrade },
+    { attr: 'rmSize', label: LINE_ATTR_LABEL.rmSize },
+  ],
+};
+
+/** The frozen payload: the edit input plus what the request-time precheck
+ *  resolved — the child item codes (so an add box names its part without a
+ *  lookup) and the child ids on the BOM when the request was raised (which
+ *  payload lines are NEW, and the add box's row-set ref). A request staged
+ *  before Phase 3 carries neither; it has no add box. */
+type BomStagedPayload = UpdateBomMasterInput & {
+  boxItemCodes?: Record<string, string>;
+  boxRowIds?: { line?: string[] };
+};
+
+/** A BOM line input with its box identity: `id` = its child item id when that
+ *  child was on the BOM the request was raised against, absent for a NEW line
+ *  (an add box). The line input itself carries no row id. */
+type KeyedLine = CreateBomMasterLineInput & { id?: string | undefined };
+
+function keyedLines(
+  lines: readonly CreateBomMasterLineInput[],
+  requestRowIds: readonly string[],
+): KeyedLine[] {
+  const asked = new Set(requestRowIds);
+  return lines.map((l) => (asked.has(l.childItemId) ? { ...l, id: l.childItemId } : { ...l }));
+}
+
+/** The child ids a payload's lines are classified against: the ones frozen at
+ *  request time, else (a request staged before Phase 3 — every line kept) the
+ *  current ones. */
+const requestRowIdsOf = (
+  payload: BomStagedPayload | undefined,
+  currentIds: readonly string[],
+): readonly string[] => payload?.boxRowIds?.line ?? currentIds;
+
+const linesOf = (target: DocEditTarget): BomEditLine[] =>
+  (target.doc['lines'] as BomEditLine[] | undefined) ?? [];
+
+/** "C-12 × 2" — a line's child CODE and Qty per Set. */
+const lineSummary = (code: string | null | undefined, qty: string | number): string =>
+  `${code ?? '—'} × ${Number(qty)}`;
+
+/** The current lines as flat maps — the SAME values the attr boxes compared
+ *  before Phase 3. */
+function currentChildren(target: DocEditTarget): CurrentChild[] {
+  return linesOf(target).map((l) => ({
+    id: l.childItemId,
+    no: l.lineNo,
+    values: {
+      qty: l.qtyPerSet,
+      bomType: l.bomType,
+      rmGrade: l.rawMaterialGradeText,
+      rmSize: l.rawMaterialSizeText,
+    },
+    summary: lineSummary(l.childItemCode, l.qtyPerSet),
+    removeName: l.childItemCode,
+  }));
+}
+
+/** The proposed lines as flat maps (every attr is always on the BOM input). */
+function proposedChildren(
+  lines: readonly KeyedLine[],
+  codeById: ReadonlyMap<string, string>,
+  grades: Map<string, string>,
+  sizes: Map<string, string>,
+): ProposedChild[] {
+  return lines.map((l) => ({
+    id: l.id,
+    values: {
+      qty: l.qtyPerSet,
+      bomType: l.bomType,
+      rmGrade: gradeDisplay(l, grades),
+      rmSize: sizeDisplay(l, sizes),
+    },
+    summary: `${lineSummary(codeById.get(l.childItemId), l.qtyPerSet)} · ${
+      fmtBomType(l.bomType) ?? '—'
+    }`,
+  }));
+}
+
+/** A current line as a writer input carrying its CURRENT values (+ its box id). */
+function lineInputFromRow(c: typeof bomMasterLines.$inferSelect): KeyedLine {
+  return {
+    id: c.childItemId,
+    childItemId: c.childItemId,
+    qtyPerSet: Number(c.qtyPerSet),
+    bomType: c.bomType as CreateBomMasterLineInput['bomType'],
+    rawMaterialGradeId: c.rawMaterialGradeId,
+    rawMaterialGradeText: c.rawMaterialGradeText,
+    rawMaterialSizeId: c.rawMaterialSizeId,
+    rawMaterialSizeText: c.rawMaterialSizeText,
+  };
+}
+
+/** One approved attr box copied onto the rebuilt line (same rules as before). */
+function applyLineAttr(line: KeyedLine, proposed: KeyedLine, attr: string): void {
+  switch (attr as LineAttr) {
+    case 'qty':
+      line.qtyPerSet = proposed.qtyPerSet;
+      return;
+    case 'bomType':
+      line.bomType = proposed.bomType;
+      return;
+    case 'rmGrade':
+      line.rawMaterialGradeId = proposed.rawMaterialGradeId ?? null;
+      line.rawMaterialGradeText = proposed.rawMaterialGradeText ?? null;
+      return;
+    case 'rmSize':
+      line.rawMaterialSizeId = proposed.rawMaterialSizeId ?? null;
+      line.rawMaterialSizeText = proposed.rawMaterialSizeText ?? null;
+      return;
+  }
+}
+
+/** The writer input of a keyed line — the box id is not a BOM field. */
+function writerLine(l: KeyedLine): CreateBomMasterLineInput {
+  const out: KeyedLine = { ...l };
+  delete out.id;
+  return out;
+}
 
 /** A BOM line projected into target.doc — just what diffFields / snapshots need.
  *  Raw material is carried as both id and text; the snapshots display the name. */
@@ -137,29 +290,26 @@ const sizeDisplay = (l: CreateBomMasterLineInput, names: Map<string, string>): s
 export const bomEditRegistryEntry: DocEditRegistryEntry = {
   formKey: BOM_FORM_KEY,
 
-  diffFields(target) {
-    const lines = (target.doc['lines'] as BomEditLine[] | undefined) ?? [];
-    const lineFields: DiffField[] = [];
-    for (const l of lines) {
-      lineFields.push({
-        key: lineFieldKey(l.childItemId, 'qty'),
-        label: `Line ${l.lineNo} · ${LINE_ATTR_LABEL.qty}`,
-      });
-      lineFields.push({
-        key: lineFieldKey(l.childItemId, 'bomType'),
-        label: `Line ${l.lineNo} · ${LINE_ATTR_LABEL.bomType}`,
-        format: fmtBomType,
-      });
-      lineFields.push({
-        key: lineFieldKey(l.childItemId, 'rmGrade'),
-        label: `Line ${l.lineNo} · ${LINE_ATTR_LABEL.rmGrade}`,
-      });
-      lineFields.push({
-        key: lineFieldKey(l.childItemId, 'rmSize'),
-        label: `Line ${l.lineNo} · ${LINE_ATTR_LABEL.rmSize}`,
-      });
-    }
-    return [...BOM_HEADER_DIFF_FIELDS, ...lineFields];
+  diffFields(target, proposedInput) {
+    const payload = proposedInput as BomStagedPayload | undefined;
+    // Only the add boxes read the proposed lines here (for their label), so
+    // the frozen codes are enough — no lookup.
+    const current = currentChildren(target);
+    const proposed = payload?.lines
+      ? proposedChildren(
+          keyedLines(
+            payload.lines,
+            requestRowIdsOf(
+              payload,
+              current.map((c) => c.id),
+            ),
+          ),
+          new Map(Object.entries(payload.boxItemCodes ?? {})),
+          new Map(),
+          new Map(),
+        )
+      : null;
+    return [...BOM_HEADER_DIFF_FIELDS, ...childDiffFields(LINE_SPEC, current, proposed)];
   },
 
   async loadForDiff(tx, companyId, id): Promise<DocEditTarget | null> {
@@ -226,26 +376,33 @@ export const bomEditRegistryEntry: DocEditRegistryEntry = {
     };
   },
 
-  beforeSnapshot(target) {
+  beforeSnapshot(target, proposedPayload, priorApproved) {
     const d = target.doc;
-    const out: Record<string, unknown> = {
+    const p = proposedPayload as BomStagedPayload | undefined;
+    const current = currentChildren(target);
+    const requestRowIds = requestRowIdsOf(
+      p,
+      current.map((c) => c.id),
+    );
+    return {
       bomNo: d['bomNo'],
       bomName: d['bomName'],
       parentItemId: d['parentCode'] ?? null,
       status: d['status'],
+      ...childBefore(
+        LINE_SPEC,
+        current,
+        rowSetContext(
+          p?.lines ? keyedLines(p.lines, requestRowIds) : undefined,
+          p?.boxRowIds?.line,
+          priorApproved,
+        ),
+      ),
     };
-    const lines = (d['lines'] as BomEditLine[] | undefined) ?? [];
-    for (const l of lines) {
-      out[lineFieldKey(l.childItemId, 'qty')] = l.qtyPerSet;
-      out[lineFieldKey(l.childItemId, 'bomType')] = l.bomType;
-      out[lineFieldKey(l.childItemId, 'rmGrade')] = l.rawMaterialGradeText;
-      out[lineFieldKey(l.childItemId, 'rmSize')] = l.rawMaterialSizeText;
-    }
-    return out;
   },
 
-  async afterSnapshot(tx, companyId, input, _user) {
-    const i = input as UpdateBomMasterInput;
+  async afterSnapshot(tx, companyId, input, _user, target) {
+    const i = input as BomStagedPayload;
     const out: Record<string, unknown> = {
       bomNo: i.bomNo,
       bomName: i.bomName,
@@ -255,26 +412,46 @@ export const bomEditRegistryEntry: DocEditRegistryEntry = {
     out['parentItemId'] =
       (await itemCodesByIds(tx, companyId, [i.parentItemId])).get(i.parentItemId) ?? null;
 
-    // Line changes keyed by child item id. A proposed child that is not a current
-    // line (add / swap) has no diffField and is harmlessly dropped — the divert
-    // refuses add/remove before anything is staged.
-    const { grades, sizes } = await rawMaterialNames(tx, companyId, i.lines);
-    for (const l of i.lines) {
-      out[lineFieldKey(l.childItemId, 'qty')] = l.qtyPerSet;
-      out[lineFieldKey(l.childItemId, 'bomType')] = l.bomType;
-      out[lineFieldKey(l.childItemId, 'rmGrade')] = gradeDisplay(l, grades);
-      out[lineFieldKey(l.childItemId, 'rmSize')] = sizeDisplay(l, sizes);
+    // Line boxes (line-boxes.ts), keyed by child item id: touched attrs of kept
+    // lines, an add box per NEW child, a remove box per current child the
+    // payload leaves out.
+    if (target) {
+      const current = currentChildren(target);
+      const keyed = keyedLines(
+        i.lines,
+        requestRowIdsOf(
+          i,
+          current.map((c) => c.id),
+        ),
+      );
+      // Codes: the ones the precheck froze, then the current lines'; only an
+      // id neither knows is read here.
+      const codeById = new Map<string, string>(Object.entries(i.boxItemCodes ?? {}));
+      for (const l of linesOf(target)) {
+        if (l.childItemCode && !codeById.has(l.childItemId)) {
+          codeById.set(l.childItemId, l.childItemCode);
+        }
+      }
+      const missing = i.lines.map((l) => l.childItemId).filter((x) => !codeById.has(x));
+      for (const [itemId, code] of await itemCodesByIds(tx, companyId, missing)) {
+        codeById.set(itemId, code);
+      }
+      const { grades, sizes } = await rawMaterialNames(tx, companyId, i.lines);
+      Object.assign(
+        out,
+        childAfter(LINE_SPEC, current, proposedChildren(keyed, codeById, grades, sizes)),
+      );
     }
     return out;
   },
 
   buildFilteredInput(proposedPayload, approvedFields, ctx) {
-    const input = proposedPayload as UpdateBomMasterInput;
+    const input = proposedPayload as BomStagedPayload;
     const header: Record<string, unknown> = {};
     const approvedLineFields: string[] = [];
     const record = input as unknown as Record<string, unknown>;
     for (const field of approvedFields) {
-      if (field.startsWith('line:')) {
+      if (isChildKey(LINE_PREFIX, field)) {
         approvedLineFields.push(field);
       } else if (
         field === 'bomNo' ||
@@ -286,12 +463,14 @@ export const bomEditRegistryEntry: DocEditRegistryEntry = {
       }
     }
     if (Object.keys(header).length === 0 && approvedLineFields.length === 0) return null;
-    // Carry the proposed lines so applyEdit can rebuild each line from the CURRENT
-    // values, overwriting only the approved attrs.
+    // Carry the proposed lines (and the child ids the request was raised
+    // against, which tell its NEW lines apart) so applyEdit can rebuild each
+    // line from the CURRENT values, overwriting only the approved boxes.
     return {
       header,
       approvedLineFields,
       proposedLines: input.lines,
+      requestRowIds: input.boxRowIds?.line ?? null,
       // Only on the first call of this request that applies a change.
       revisionNote: ctx?.firstApply === false ? null : (input.revisionNote ?? null),
       expectedUpdatedAt: input.expectedUpdatedAt,
@@ -303,10 +482,11 @@ export const bomEditRegistryEntry: DocEditRegistryEntry = {
       header: Record<string, unknown>;
       approvedLineFields: string[];
       proposedLines: CreateBomMasterLineInput[];
+      requestRowIds?: string[] | null;
       revisionNote: string | null;
       expectedUpdatedAt?: string | null;
     };
-    const approvedLineFields = new Set(filtered.approvedLineFields);
+    const approved = approvedChildBoxes(LINE_PREFIX, filtered.approvedLineFields);
 
     // Reload CURRENT header + lines (the engine already holds the BOM row lock).
     const headerRows = await tx
@@ -335,41 +515,28 @@ export const bomEditRegistryEntry: DocEditRegistryEntry = {
       )
       .orderBy(asc(bomMasterLines.lineNo));
 
-    const proposedByItem = new Map(filtered.proposedLines.map((l) => [l.childItemId, l]));
-
-    // Rebuild the FULL line set from CURRENT values, overwriting ONLY the approved
-    // attr(s). Every current child is resubmitted, so none is dropped, and an
-    // unapproved / superseded attr keeps its current value (add/remove is refused
-    // upstream, so the child set is unchanged here).
-    const lines: CreateBomMasterLineInput[] = currentLines.map((c) => {
-      const line: CreateBomMasterLineInput = {
-        childItemId: c.childItemId,
-        qtyPerSet: Number(c.qtyPerSet),
-        bomType: c.bomType,
-        rawMaterialGradeId: c.rawMaterialGradeId,
-        rawMaterialGradeText: c.rawMaterialGradeText,
-        rawMaterialSizeId: c.rawMaterialSizeId,
-        rawMaterialSizeText: c.rawMaterialSizeText,
-      };
-      const proposed = proposedByItem.get(c.childItemId);
-      if (proposed) {
-        if (approvedLineFields.has(lineFieldKey(c.childItemId, 'qty'))) {
-          line.qtyPerSet = proposed.qtyPerSet;
-        }
-        if (approvedLineFields.has(lineFieldKey(c.childItemId, 'bomType'))) {
-          line.bomType = proposed.bomType;
-        }
-        if (approvedLineFields.has(lineFieldKey(c.childItemId, 'rmGrade'))) {
-          line.rawMaterialGradeId = proposed.rawMaterialGradeId ?? null;
-          line.rawMaterialGradeText = proposed.rawMaterialGradeText ?? null;
-        }
-        if (approvedLineFields.has(lineFieldKey(c.childItemId, 'rmSize'))) {
-          line.rawMaterialSizeId = proposed.rawMaterialSizeId ?? null;
-          line.rawMaterialSizeText = proposed.rawMaterialSizeText ?? null;
-        }
-      }
-      return line;
-    });
+    // Rebuild the FULL line set (line-boxes.ts rebuildChildRows): every CURRENT
+    // child at its current values, overwritten ONLY by its approved attr boxes;
+    // an approved removal left out; an approved new line appended. An
+    // unapproved / rejected / superseded box is never applied — a rejected
+    // remove keeps the line, a rejected add never lands.
+    const currentInputs = currentLines.map((c) => ({
+      id: c.childItemId,
+      input: lineInputFromRow(c),
+    }));
+    const lines: CreateBomMasterLineInput[] = (
+      approved.any
+        ? rebuildChildRows(
+            approved,
+            currentInputs,
+            keyedLines(
+              filtered.proposedLines,
+              filtered.requestRowIds ?? currentLines.map((c) => c.childItemId),
+            ),
+            applyLineAttr,
+          )
+        : currentInputs.map((c) => c.input)
+    ).map(writerLine);
 
     const h = filtered.header;
     const payload: UpdateBomMasterInput = {

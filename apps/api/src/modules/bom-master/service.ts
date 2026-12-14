@@ -56,6 +56,7 @@ import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { softDeleteStamp } from '../../lib/audit-trail';
 import { buildTimeline, section, toIsoDate } from '../../lib/traceability';
 import { emitActivityLog } from '../activity-log/service';
+import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import {
   ActivityAction,
   BOM_CREATE_STATUS,
@@ -796,8 +797,10 @@ export async function createBomMaster(
  * child item id: a submitted child not currently on the BOM is an add (or a
  * component swap), and a stored child the submission omits is a remove. A
  * qty / type / raw-material change on an EXISTING child is NOT add/remove and
- * returns false — the edit-approval engine stages those for per-change approval.
- * Mirrors poLinesAddedOrRemoved; used by the divert in updateBomMasterOrStage.
+ * returns false. Used by updateBomMasterOrStage to decide whether the
+ * request-time rehearsal runs: a line-set change goes for approval as
+ * `line:add:<n>` / `line:remove:<childItemId>` boxes (bom-edit-registry.ts), and
+ * is rehearsed through the real writer first. Mirrors poLinesAddedOrRemoved.
  */
 function bomLinesAddedOrRemoved(
   current: { childItemId: string }[],
@@ -833,9 +836,11 @@ export async function updateBomMaster(
  * the company's gate is on, an edit to a live (not-Trash) BOM is STAGED for
  * per-change approval and a {staged:true, request} result is returned; otherwise
  * it falls through to updateBomMaster (today's behaviour). BOM has child lines,
- * so this mirrors updatePurchaseOrderOrStage: HEADER changes and qty / type /
- * raw-material changes on EXISTING lines are staged, but adding or removing a
- * line (a change to the SET of components) still cannot be staged and is refused.
+ * so this mirrors updatePurchaseOrderOrStage: HEADER changes, qty / type /
+ * raw-material changes on EXISTING lines, and (Phase 3, 2026-10) a line added or
+ * removed are staged, one box each. A line-set change is first rehearsed through
+ * the real writer in a rolled-back savepoint, so a change the approval could
+ * never apply is refused now with the writer's own reason.
  */
 export async function updateBomMasterOrStage(
   id: string,
@@ -843,6 +848,7 @@ export async function updateBomMasterOrStage(
   user: AuthContext,
 ): Promise<BomMasterDetail | DocumentEditStagedResult> {
   await requireFormAccess(user, 'bom_create', 'edit');
+  const companyId = requireCompany(user);
 
   // Engine imported dynamically to avoid a static import cycle with
   // bom-edit-registry (which imports updateBomMasterTx from this file).
@@ -855,21 +861,37 @@ export async function updateBomMasterOrStage(
     input,
     input.expectedUpdatedAt,
     user,
-    async (tx) => {
-      // Adding or removing a line cannot be staged this pass — refuse it clearly
-      // rather than let it ride along unapproved. A field change on an existing
-      // line falls through and is staged for per-change approval.
-      const current = await tx
-        .select({ childItemId: bomMasterLines.childItemId })
-        .from(bomMasterLines)
-        .where(and(eq(bomMasterLines.bomMasterId, id), isNull(bomMasterLines.deletedAt)));
+    async (tx, target) => {
+      // The BOM's lines as the engine locked them (company-scoped, live).
+      const current = ((target.doc['lines'] ?? []) as Array<{ childItemId: string }>).map((l) => ({
+        childItemId: l.childItemId,
+      }));
+      // A line added or removed (or a component swapped): rehearse the REAL
+      // writer in a rolled-back savepoint, so a change the approval could never
+      // apply — an unknown / deleted item, the parent as its own child, a
+      // duplicate child, a fraction on a NOS part — is refused NOW with the
+      // writer's own reason, never staged.
       if (bomLinesAddedOrRemoved(current, input.lines)) {
-        throw new ConflictError(
-          "Adding or removing BOM lines isn't available while Document Edit Approval is on — " +
-            "change an existing line's component/qty (it will go for approval), or turn the gate " +
-            'off to restructure the BOM.',
-        );
+        await rehearseInSavepoint(tx, (sp) => updateBomMasterTx(sp, id, input, user));
       }
+      // Freeze each child's CODE with the payload, so a `line:add:<n>` box can
+      // name its part without resolving it again; and the child ids the
+      // request was raised against, which tell its NEW lines apart and let an
+      // add box see a line added / removed by someone else (line-boxes.ts).
+      const childIds = [...new Set(input.lines.map((l) => l.childItemId))];
+      const boxItemCodes: Record<string, string> = {};
+      if (childIds.length > 0) {
+        const rows = await tx
+          .select({ id: items.id, code: items.code })
+          .from(items)
+          .where(and(eq(items.companyId, companyId), inArray(items.id, childIds)));
+        for (const r of rows) boxItemCodes[r.id] = r.code;
+      }
+      return {
+        ...input,
+        boxItemCodes,
+        boxRowIds: { line: current.map((c) => c.childItemId) },
+      };
     },
   );
   if (request) return { staged: true, request };

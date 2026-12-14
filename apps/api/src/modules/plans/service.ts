@@ -113,6 +113,7 @@ import { assertNoQcDirectlyAfterOutsource } from '../../lib/jc-osp-qc-rule';
 import { labelOf, PLAN_STATUS_LABEL, PLAN_TYPE_LABEL } from '../../lib/status-labels';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import { assertMlNodeCapOnEdit } from '../ml-plan/edit-cap';
 import { assertLineFreeForPlan } from '../ml-plan/guards';
 import { diffFields, softDeleteStamp, type DiffField } from '../../lib/audit-trail';
@@ -1235,45 +1236,6 @@ export async function createPlanInTx(
 }
 
 /**
- * True when the submitted plan operations ADD, REMOVE, re-sequence or change any
- * op versus what is stored. Mirrors poLinesAddedOrRemoved but also catches field
- * changes, because this pass stages only the plan's RECORD fields — an ops change
- * cannot ride along unapproved. Route-card–derived fields (program / toolNo /
- * toolDetails / machineId / outsourceVendorId) are restored from the stored op
- * when the payload sends them null (updatePlanTx: `op.x ?? prior.x`), so only a
- * NON-NULL payload value that differs from the stored one counts as a change.
- */
-function planOpsChanged(
-  current: ReadonlyArray<{
-    opSeq: number;
-    operation: string;
-    machineId: string | null;
-    program: string | null;
-    toolNo: string | null;
-    toolDetails: string | null;
-    outsourceVendorId: string | null;
-    outsourceVendorText: string | null;
-  }>,
-  proposed: readonly PlanOpInput[],
-): boolean {
-  if (proposed.length !== current.length) return true;
-  const norm = (v: string | null | undefined): string | null => (v == null || v === '' ? null : v);
-  const bySeq = new Map(current.map((o) => [o.opSeq, o]));
-  for (const pOp of proposed) {
-    const c = bySeq.get(pOp.opSeq);
-    if (!c) return true; // op added or re-sequenced
-    if (norm(pOp.operation) !== norm(c.operation)) return true;
-    if (norm(pOp.outsourceVendorText) !== norm(c.outsourceVendorText)) return true;
-    if (pOp.machineId != null && pOp.machineId !== c.machineId) return true;
-    if (pOp.outsourceVendorId != null && pOp.outsourceVendorId !== c.outsourceVendorId) return true;
-    if (pOp.program != null && norm(pOp.program) !== norm(c.program)) return true;
-    if (pOp.toolNo != null && norm(pOp.toolNo) !== norm(c.toolNo)) return true;
-    if (pOp.toolDetails != null && norm(pOp.toolDetails) !== norm(c.toolDetails)) return true;
-  }
-  return false;
-}
-
-/**
  * E5 / ADR-234 — which plan edits the caller may save, decided BEFORE the
  * transaction opens (the access read runs its own tx). 'edit' = any editable
  * plan. 'own-draft' = an Entry-only planner finishing the plan they just made
@@ -1299,13 +1261,48 @@ export async function updatePlan(
   input: UpdatePlanInput,
   user: AuthContext,
   mode?: PlanEditMode,
+  opts?: Pick<PlanEditTxOpts, 'requireNotLive'>,
 ): Promise<PlanDetail> {
   // Checked HERE, not in the tx body, so the edit-approval engine's applyEdit can
   // replay an approved edit for an approver who holds `approve` but not `edit`.
   const m = mode ?? (await planEditMode(user));
   return withUserContext(user, (tx) =>
-    updatePlanTx(tx, id, input, user, m === 'own-draft' ? { ownDraftOnly: true } : undefined),
+    updatePlanTx(tx, id, input, user, {
+      ...(m === 'own-draft' ? { ownDraftOnly: true } : {}),
+      ...(opts?.requireNotLive ? { requireNotLive: true } : {}),
+    }),
   );
+}
+
+/** How a caller runs the plan edit body (updatePlanTx). */
+export interface PlanEditTxOpts {
+  /** E5: an Entry-only planner finishing their own In Planning draft. */
+  ownDraftOnly?: boolean;
+  /** The direct-edit path of updatePlanOrStage: the engine said "not live" in
+   *  ITS transaction; re-ask under THIS one's plan lock and refuse (409) if the
+   *  plan is now in use or an edit is now waiting, so the decision and the
+   *  write are never in different transactions (§20). The approval path
+   *  (applyEdit) and the own-draft path never set it. */
+  requireNotLive?: boolean;
+}
+
+/** §20 — the in-transaction half of the "not in use → direct write" decision:
+ *  the engine's own rule (plan-edit-registry planEditGoesForApproval), read
+ *  under the plan lock the writer already holds. */
+async function refusePlanIfNowForApproval(
+  tx: DbTransaction,
+  companyId: string,
+  row: { id: string; planStatus: PlanStatus },
+): Promise<void> {
+  // Imported dynamically — the engine and the registry both import this file.
+  const { isDocEditApprovalOn } = await import('../document-edits/service');
+  if (!(await isDocEditApprovalOn(tx, companyId))) return;
+  const { planEditGoesForApproval } = await import('./plan-edit-registry');
+  if (await planEditGoesForApproval(tx, companyId, row)) {
+    throw new ConflictError(
+      'This plan is now in use — save again and the change will go for approval.',
+    );
+  }
 }
 
 /**
@@ -1321,7 +1318,7 @@ export async function updatePlanTx(
   id: string,
   input: UpdatePlanInput,
   user: AuthContext,
-  opts?: { ownDraftOnly?: boolean },
+  opts?: PlanEditTxOpts,
 ): Promise<PlanDetail> {
   const companyId = requireCompany(user);
   // FOR UPDATE: since ADR-182 a plan stays 'planned' while it is only PART
@@ -1344,6 +1341,7 @@ export async function updatePlanTx(
   }
   // R5: refuse the save if someone else edited the plan after this form opened it.
   assertUnchangedSinceOpened(row.updatedAt, input.expectedUpdatedAt);
+  if (opts?.requireNotLive) await refusePlanIfNowForApproval(tx, companyId, row);
 
   if (!EDITABLE_STATUSES.includes(row.planStatus)) {
     throw new ValidationError(
@@ -1704,13 +1702,18 @@ export async function updatePlanTx(
 
 /**
  * The plan edit entry point the HTTP route calls. Edit-approval (ADR-202): when
- * the company gate is on and the plan is still editable (In Planning / Planned),
- * the edit is STAGED for approval and a {staged:true, request} result is
- * returned; otherwise it falls through to updatePlan (today's behaviour).
+ * the company gate is on and the plan is IN USE (plan-edit-registry
+ * planEditGoesForApproval: editable, and a Production Order / Job Card / PR was
+ * made from it, or an edit already waits), the edit is STAGED for approval —
+ * the plan's own fields AND its operations, one box each (`op:<opSeq>:<attr>`,
+ * `op:add:<n>`, `op:remove:<opSeq>`) — and a {staged:true, request} result is
+ * returned; otherwise it applies directly through updatePlan.
  *
- * Child-row guard: this pass stages the plan's RECORD fields only. A submitted
- * ops change cannot be staged yet, so it is refused clearly rather than silently
- * dropped — turn the gate off to edit operations.
+ * Request-time precheck: the REAL writer is rehearsed in a rolled-back
+ * savepoint (rehearseInSavepoint), so a change the approval could never apply
+ * — ops on a route-card plan, a duplicate Op number, a QC op right after an
+ * OSP op, qty below what is covered, raw material retyped under a live order —
+ * is refused NOW with the writer's own reason, never staged.
  */
 export async function updatePlanOrStage(
   id: string,
@@ -1726,7 +1729,7 @@ export async function updatePlanOrStage(
   // Imported dynamically to avoid a static import cycle with plan-edit-registry
   // (which imports updatePlanTx from this file).
   const { requestDocumentEdit } = await import('../document-edits/service');
-  // "Live" is planEditRegistryEntry's own rule (In Planning or Planned), read
+  // "Live" is planEditRegistryEntry's own rule (editable AND in use), read
   // through the registry so the two can never drift.
   const request = await requestDocumentEdit(
     'Plan',
@@ -1734,33 +1737,22 @@ export async function updatePlanOrStage(
     input,
     input.expectedUpdatedAt,
     user,
-    async (tx) => {
+    async (tx, target) => {
       await assertNoPendingCancel(tx, 'plan', id);
-      if (input.ops !== undefined) {
-        const currentOps = await tx
-          .select({
-            opSeq: planOps.opSeq,
-            operation: planOps.operation,
-            machineId: planOps.machineId,
-            program: planOps.program,
-            toolNo: planOps.toolNo,
-            toolDetails: planOps.toolDetails,
-            outsourceVendorId: planOps.outsourceVendorId,
-            outsourceVendorText: planOps.outsourceVendorText,
-          })
-          .from(planOps)
-          .where(and(eq(planOps.planId, id), isNull(planOps.deletedAt)));
-        if (planOpsChanged(currentOps, input.ops)) {
-          throw new ConflictError(
-            "Editing plan operations isn't available while Document Edit Approval is on yet — only the plan's own fields go for approval. Turn the gate off to edit operations.",
-          );
-        }
-      }
+      await rehearseInSavepoint(tx, (sp) => updatePlanTx(sp, id, input, user));
+      if (input.ops === undefined) return undefined;
+      // Freeze the Op numbers the request was raised against, so an add box
+      // can tell an op added / removed by someone else (line-boxes rowSetRef).
+      const ops = (target.doc['ops'] as Array<{ opSeq: number }> | undefined) ?? [];
+      return { ...input, boxRowIds: { op: ops.map((o) => String(o.opSeq)) } };
     },
   );
   if (request) return { staged: true, request };
 
-  return updatePlan(id, input, user, mode);
+  // Not staged: the gate is off, or the plan was not in use when the engine
+  // looked. The writer re-asks under its plan lock (requireNotLive), so a plan
+  // that came into use in between is refused, not written directly.
+  return updatePlan(id, input, user, mode, { requireNotLive: true });
 }
 
 /** Transition: in_planning → planned. Single forward state move shipped in

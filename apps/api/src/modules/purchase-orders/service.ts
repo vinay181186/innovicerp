@@ -99,6 +99,7 @@ import type {
   UpdatePurchaseOrderInput,
 } from './schema';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import { assertPrsHaveNoPendingCancel } from '../purchase-requests/cancel';
 import { markPoCancelledTx, releaseJcOpsForCancelledPo } from './po-cancel-writer';
 import { PO_SF_COLUMNS } from './sf-columns';
@@ -1982,28 +1983,23 @@ async function renamePoCodeEverywhere(
 
 /**
  * True when the submitted PO lines ADD or REMOVE a line versus what is stored —
- * a line with no id (new), a line whose id is not on this PO, or a stored line
- * the submission omits. Item / qty / rate changes on an EXISTING line are NOT
- * add/remove and return false: the edit-approval engine stages those for
- * per-change approval (Phase 1b). Used by the divert, which can stage field
- * changes but not yet a change to the set of lines.
+ * a line with no id (new) or a stored line the submission omits. Item / qty /
+ * rate changes on an EXISTING line are NOT add/remove and return false. Used by
+ * updatePurchaseOrderOrStage to decide whether the request-time rehearsal runs
+ * (a line-set change goes for approval as `line:add:<n>` / `line:remove:<id>`
+ * boxes, and is rehearsed through the real writer first).
  */
 function poLinesAddedOrRemoved(
   current: { id: string }[],
   proposed: UpdatePurchaseOrderInput['lines'],
 ): boolean {
   if (!proposed) return false;
-  const currentIds = new Set(current.map((c) => c.id));
   const proposedIds = new Set<string>();
   for (const p of proposed) {
     if (!p.id) return true; // a line with no id is a new line
-    if (!currentIds.has(p.id)) return true; // references a line not on this PO
     proposedIds.add(p.id);
   }
-  for (const id of currentIds) {
-    if (!proposedIds.has(id)) return true; // a stored line was dropped
-  }
-  return false;
+  return current.some((c) => !proposedIds.has(c.id)); // a stored line was dropped
 }
 
 export async function updatePurchaseOrder(
@@ -2033,6 +2029,7 @@ export async function updatePurchaseOrderOrStage(
   user: AuthContext,
 ): Promise<PurchaseOrderDetail | DocumentEditStagedResult> {
   await requireFormAccess(user, 'po_create', 'edit');
+  const companyId = requireCompany(user);
 
   // Engine imported dynamically to avoid a static import cycle with
   // po-edit-registry (which imports updatePurchaseOrderTx from this file).
@@ -2050,46 +2047,71 @@ export async function updatePurchaseOrderOrStage(
       // ADR-235 — no edit staged while a cancel request waits on this PO (runs
       // under the engine's PO row lock).
       await assertNoPendingCancel(tx, 'purchase_order', id);
-      // Phase 1b stages HEADER changes and field changes on EXISTING lines.
-      // Adding or removing a line still cannot be staged, so refuse it clearly
-      // rather than let it ride along unapproved — a field change on an existing
-      // line falls through and is staged for per-change approval.
-      if (input.lines !== undefined) {
-        const current = (target.doc['lines'] ?? []) as Array<{
-          id: string;
-          lineNo: number;
-          sourceSoLineId: string | null;
-          sourceJcOpId: string | null;
-          sourceNcId: string | null;
-        }>;
-        if (poLinesAddedOrRemoved(current, input.lines)) {
+      // Lines go for approval box by box (po-edit-registry.ts): a field of an
+      // existing line (`line:<id>:<attr>`), a whole new line (`line:add:<n>`)
+      // and a removed line (`line:remove:<id>`).
+      if (input.lines === undefined) return undefined;
+      const current = (target.doc['lines'] ?? []) as Array<{
+        id: string;
+        lineNo: number;
+        sourceSoLineId: string | null;
+        sourceJcOpId: string | null;
+        sourceNcId: string | null;
+      }>;
+      const storedById = new Map(current.map((c) => [c.id, c]));
+      // A line id that is not one of this PO's live lines (removed by someone
+      // else since the form opened) has no box — refuse rather than let the
+      // writer quietly insert it as a new line.
+      for (const l of input.lines) {
+        if (l.id && !storedById.has(l.id)) {
           throw new ConflictError(
-            "Adding or removing PO lines isn't available while Document Edit Approval is on — you can change an existing line's item, item name, quantity, rate, due date, PR, Ram Remark or remarks (it will go for approval). To add or remove lines, turn the gate off.",
+            'One of the lines on this form is no longer on the PO — someone changed it. Reload the page and make your change again.',
           );
         }
-        // No approval box carries a line's number or its SO line / Job Card op /
-        // NC link (the edit form never changes them), so a change to one is
-        // refused here rather than staged and dropped.
-        const storedById = new Map(current.map((c) => [c.id, c]));
-        const moved = (
-          sent: string | number | undefined,
-          stored: string | number | null,
-        ): boolean => sent !== undefined && sent !== stored;
-        for (const l of input.lines) {
-          const s = l.id ? storedById.get(l.id) : undefined;
-          if (!s) continue;
-          if (
-            moved(l.lineNo, s.lineNo) ||
-            moved(l.sourceSoLineId, s.sourceSoLineId) ||
-            moved(l.sourceJcOpId, s.sourceJcOpId) ||
-            moved(l.sourceNcId, s.sourceNcId)
-          ) {
-            throw new ConflictError(
-              `Line ${s.lineNo}: its line number or its Sales Order / Job Card / NC link can't be changed while Document Edit Approval is on. Turn the gate off to change it.`,
-            );
-          }
+      }
+      // No approval box carries an EXISTING line's number or its SO line / Job
+      // Card op / NC link (the edit form never changes them), so a change to one
+      // is refused here rather than staged and dropped. A NEW line carries its
+      // links whole inside its add box.
+      const moved = (sent: string | number | undefined, stored: string | number | null): boolean =>
+        sent !== undefined && sent !== stored;
+      for (const l of input.lines) {
+        const s = l.id ? storedById.get(l.id) : undefined;
+        if (!s) continue;
+        if (
+          moved(l.lineNo, s.lineNo) ||
+          moved(l.sourceSoLineId, s.sourceSoLineId) ||
+          moved(l.sourceJcOpId, s.sourceJcOpId) ||
+          moved(l.sourceNcId, s.sourceNcId)
+        ) {
+          throw new ConflictError(
+            `Line ${s.lineNo}: its line number or its Sales Order / Job Card / NC link can't be changed while Document Edit Approval is on. Turn the gate off to change it.`,
+          );
         }
       }
+      // A line added or removed: rehearse the REAL writer in a rolled-back
+      // savepoint, so a change the approval could never apply — removing a
+      // line once goods have moved on the PO (names the GRN / DC), a line that
+      // covers an outsourced Job Card op, a new line over its PR's balance,
+      // party material, a fraction on a NOS item — is refused NOW with the
+      // writer's own reason, never staged.
+      if (poLinesAddedOrRemoved(current, input.lines)) {
+        await rehearseInSavepoint(tx, (sp) => updatePurchaseOrderTx(sp, id, input, user));
+      }
+      // Freeze each item's CODE with the payload, so a `line:add:<n>` box can
+      // name its item ("Add line · BRK-01 × 10") without resolving it again;
+      // and the line ids the request was raised against, so an add box can
+      // tell a line added / removed by someone else (line-boxes.ts rowSetRef).
+      const itemIds = [...new Set(input.lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
+      const boxItemCodes: Record<string, string> = {};
+      if (itemIds.length > 0) {
+        const rows = await tx
+          .select({ id: items.id, code: items.code })
+          .from(items)
+          .where(and(eq(items.companyId, companyId), inArray(items.id, itemIds)));
+        for (const r of rows) boxItemCodes[r.id] = r.code;
+      }
+      return { ...input, boxItemCodes, boxRowIds: { line: current.map((c) => c.id) } };
     },
   );
   if (request) return { staged: true, request };

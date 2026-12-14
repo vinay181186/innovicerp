@@ -1,39 +1,88 @@
-// GoodsReceiptNote entry for the edit-approval engine (ADR-202).
+// GoodsReceiptNote entry for the edit-approval engine (ADR-202; lines staged
+// box by box since 2026-10, line approval phase 2).
 //
-// LIVE (goes for approval) = any GRN not deleted — ADR-249 Step B1; a fully
-// QC-inspected GRN's header edit stages too (grnIsLive).
+// LIVE (goes for approval) = not deleted AND (IN USE — Incoming QC has recorded
+// something on a line (which is also when stock posts, creditGrnQcStock) or an
+// NC was raised on a line (the RTV / replacement chain hangs off that NC); the
+// SAME lines the GRN Cancel refuses on, cancel.ts grnCancelBlockers — OR an edit
+// is already waiting on it). A GRN nothing has used yet edits directly even with
+// the gate on; one with a pending request keeps going through the engine, which
+// refuses a second ("already has an edit waiting"). This narrows ADR-249 Step
+// B1 ("every GRN not deleted") to the phase-1 rule the JWSO / SO follow.
 //
-// RECORD/HEADER level only: this pass stages the GRN's own header fields (the set
-// the module's EDIT diff emits — GRN_HEADER_FIELDS). A GRN's received lines are
-// NOT staged — a line change is refused by the divert guard in service.ts
-// (grnChildRowsChanged), and a QC-inspected line is already frozen by the ADR-189
-// per-line checks in mergeLines. applyEdit replays the approved subset through
+// Boxes: the GRN's own header fields (GRN_HEADER_FIELDS) and, per received
+// line (./grn-line-boxes.ts): `line:<id>:<attr>`, `line:add:<n>`,
+// `line:remove:<id>`. applyEdit rebuilds the line array from the CURRENT lines,
+// overwrites only the approved boxes, and replays it through
 // updateGoodsReceiptNoteTx, so every GRN guard (vendor / PO existence, the
-// QC-frozen line checks, the before → after History diff) runs exactly as a
-// direct edit. This entry is registered CENTRALLY in document-edits/registry.ts;
-// this file only exports it.
+// ADR-189 QC-frozen line checks — an inspected line's qty / item / PO line
+// cannot change and it cannot be removed —, the PO receipt gates and the
+// received-over-PO-qty cap under the PO line locks, the before → after History
+// diff) runs exactly as a direct edit. The same writer is rehearsed at request
+// time (service.ts updateGoodsReceiptNoteOrStage), so a doomed change is
+// refused before it is staged. This entry is registered CENTRALLY in
+// document-edits/registry.ts; this file only exports it.
 
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import type { AccessFormKey, UpdateGoodsReceiptNoteInput } from '@innovic/shared';
+import type {
+  AccessFormKey,
+  GoodsReceiptNoteLineInput,
+  UpdateGoodsReceiptNoteInput,
+} from '@innovic/shared';
 import { goodsReceiptNotes, purchaseOrders, vendors } from '../../db/schema';
 import type { DbTransaction } from '../../db/with-user-context';
 import type { DiffField } from '../../lib/audit-trail';
+import { isChildKey } from '../document-edits/line-boxes';
+import { hasPendingDocumentEdit } from '../document-edits/pending';
 import type { DocEditRegistryEntry, DocEditTarget } from '../document-edits/registry';
+import {
+  GRN_LINE_PREFIX,
+  type GrnLineBoxFreeze,
+  type GrnLineRow,
+  grnLineDiffFields,
+  grnLinesAfter,
+  grnLinesBefore,
+  loadGrnLinesForDiff,
+  rebuildGrnLines,
+} from './grn-line-boxes';
 import { GRN_HEADER_FIELDS, readGrnAuditSnapshot, updateGoodsReceiptNoteTx } from './service';
 
 const GRN_FORM_KEY: AccessFormKey = 'grn_create';
+const ENTITY = 'GoodsReceiptNote';
 
-/** THE "does an edit of this GRN go for approval?" rule (ADR-249 Step B1):
- *  every GRN that is not deleted. Before B1 only a GRN with a line still
- *  waiting for Incoming QC was live, so a fully QC-inspected GRN's header edit
- *  saved straight through, unapproved, with the gate on; the owner ruled that a
- *  finished document's edit must go for approval too. A GRN has no cancelled
- *  status value — removal is the soft delete, and a Cancelled GRN (ADR-235)
- *  carries deleted_at too, so neither is ever loaded (loadForDiff filters it)
- *  and its writer refuses as before. */
+/** The frozen payload: the edit input plus what the request-time precheck
+ *  resolved (grn-line-boxes GrnLineBoxFreeze). */
+type GrnStagedPayload = UpdateGoodsReceiptNoteInput & GrnLineBoxFreeze;
+
+/** A GRN that is not deleted. A GRN has no cancelled status value — removal is
+ *  the soft delete, and a Cancelled GRN (ADR-235) carries deleted_at too, so
+ *  neither is ever loaded (loadForDiff filters it) and its writer refuses. */
 export function grnIsLive(grn: { deletedAt: unknown }): boolean {
   return grn.deletedAt == null;
 }
+
+/**
+ * THE GRN edit-approval "live" rule: an edit already waiting OR in use. In use
+ * = the GRN Cancel's own line refusals (cancel.ts grnCancelBlockers, minus the
+ * "made by a DC / JW DC / NC receipt" rule, which is about where the GRN came
+ * from, not what uses it): a line Incoming QC has touched, or an NC raised on a
+ * line. One rule, not a copy. Read by loadForDiff (the engine) and, under the
+ * writer's header + line locks, by updateGoodsReceiptNoteTx's requireNotLive
+ * re-check — so the two can never drift.
+ */
+export async function grnEditGoesForApproval(
+  tx: DbTransaction,
+  companyId: string,
+  id: string,
+): Promise<boolean> {
+  if (await hasPendingDocumentEdit(tx, companyId, ENTITY, id)) return true;
+  // Imported on use: cancel.ts pulls in the activity log.
+  const { grnCancelBlockers } = await import('./cancel');
+  return (await grnCancelBlockers(tx, companyId, id, { viaReceipt: true })).length > 0;
+}
+
+const linesOf = (target: DocEditTarget): GrnLineRow[] =>
+  (target.doc['lines'] as GrnLineRow[] | undefined) ?? [];
 
 /** The PO code a master purchaseOrderId resolves to, company-scoped — the GRN
  *  diff reads COALESCE(po.code, poCodeText) under the `poNo` key, so the proposed
@@ -71,12 +120,16 @@ async function vendorCodeOf(
 export const grnEditRegistryEntry: DocEditRegistryEntry = {
   formKey: GRN_FORM_KEY,
 
-  diffFields(): readonly DiffField[] {
-    // The same header fields the History tab shows.
-    return [...GRN_HEADER_FIELDS];
+  diffFields(target, proposedInput): readonly DiffField[] {
+    // The same header fields the History tab shows, then the line boxes.
+    return [
+      ...GRN_HEADER_FIELDS,
+      ...grnLineDiffFields(linesOf(target), proposedInput as GrnStagedPayload | undefined),
+    ];
   },
 
-  async loadForDiff(tx, companyId, id): Promise<DocEditTarget | null> {
+  async loadForDiff(tx, companyId, id, ctx): Promise<DocEditTarget | null> {
+    // Header first, then its lines — the writer's lock order.
     const rows = await tx
       .select()
       .from(goodsReceiptNotes)
@@ -91,22 +144,25 @@ export const grnEditRegistryEntry: DocEditRegistryEntry = {
       .for('update');
     const grn = rows[0];
     if (!grn) return null;
+    const lines = await loadGrnLinesForDiff(tx, companyId, id);
     // The display header (poNo / vendor resolved via COALESCE) the diff compares.
     const snap = await readGrnAuditSnapshot(tx, id);
     return {
-      // storedVendorId: the vendor as stored (the row locked above), read by
-      // the staging pre-check (assertGrnHeaderEditAllowed keeps it even if
-      // inactive). Not a diff key — beforeSnapshot never emits it.
-      doc: { ...snap.header, storedVendorId: grn.vendorId ?? null },
+      // storedVendorId: the vendor as stored (the row locked above). Not a diff
+      // key — beforeSnapshot never emits it.
+      doc: { ...snap.header, storedVendorId: grn.vendorId ?? null, lines },
       updatedAt: grn.updatedAt,
       docCode: grn.code,
-      // ADR-249 Step B1 — every GRN that is not deleted is live, fully
-      // QC-inspected ones included (see grnIsLive).
-      isLive: grnIsLive(grn),
+      // THE live rule (grnEditGoesForApproval). The decide path never reads
+      // isLive, so it skips the in-use reads.
+      isLive:
+        ctx?.purpose === 'decide'
+          ? false
+          : grnIsLive(grn) && (await grnEditGoesForApproval(tx, companyId, id)),
     };
   },
 
-  beforeSnapshot(target) {
+  beforeSnapshot(target, proposedPayload, priorApproved) {
     const d = target.doc;
     return {
       grnDate: d['grnDate'] ?? null,
@@ -115,11 +171,16 @@ export const grnEditRegistryEntry: DocEditRegistryEntry = {
       dcNo: d['dcNo'] ?? null,
       invoiceNo: d['invoiceNo'] ?? null,
       remarks: d['remarks'] ?? null,
+      ...grnLinesBefore(
+        linesOf(target),
+        proposedPayload as GrnStagedPayload | undefined,
+        priorApproved,
+      ),
     };
   },
 
-  async afterSnapshot(tx, companyId, input, _user) {
-    const i = input as UpdateGoodsReceiptNoteInput;
+  async afterSnapshot(tx, companyId, input, _user, target) {
+    const i = input as GrnStagedPayload;
     const h = i.header ?? {};
     const out: Record<string, unknown> = {};
     if (h.grnDate !== undefined) out['grnDate'] = h.grnDate;
@@ -138,18 +199,27 @@ export const grnEditRegistryEntry: DocEditRegistryEntry = {
       const vId = h.vendorId ?? null;
       out['vendor'] = vId ? await vendorCodeOf(tx, companyId, vId) : (h.vendorCodeText ?? null);
     }
+    if (i.lines !== undefined && target) {
+      Object.assign(
+        out,
+        await grnLinesAfter(tx, companyId, linesOf(target), { ...i, lines: i.lines }),
+      );
+    }
     return out;
   },
 
   buildFilteredInput(proposedPayload, approvedFields) {
-    const input = proposedPayload as UpdateGoodsReceiptNoteInput;
+    const input = proposedPayload as GrnStagedPayload;
     const h = (input.header ?? {}) as Record<string, unknown>;
     const fh: Record<string, unknown> = {};
     const copy = (k: string): void => {
       if (h[k] !== undefined) fh[k] = h[k];
     };
+    const lineFields: string[] = [];
     for (const field of approvedFields) {
-      if (field === 'poNo') {
+      if (isChildKey(GRN_LINE_PREFIX, field)) {
+        lineFields.push(field);
+      } else if (field === 'poNo') {
         // The PO fact travels as the id (+ its code-text snapshot).
         copy('purchaseOrderId');
         copy('poCodeText');
@@ -161,23 +231,38 @@ export const grnEditRegistryEntry: DocEditRegistryEntry = {
         copy(field); // grnDate, dcNo, invoiceNo, remarks
       }
     }
-    if (Object.keys(fh).length === 0) return null;
-    return { header: fh };
+    if (Object.keys(fh).length === 0 && lineFields.length === 0) return null;
+    if (lineFields.length === 0) return { header: fh };
+    return { header: fh, approvedLineFields: lineFields, proposedLines: input.lines ?? [] };
   },
 
-  async applyEdit(tx, _companyId, id, filteredInput, _expectedUpdatedAt, user) {
-    const filtered = filteredInput as { header: Record<string, unknown> };
+  async applyEdit(tx, companyId, id, filteredInput, _expectedUpdatedAt, user, target) {
+    const filtered = filteredInput as {
+      header: Record<string, unknown>;
+      approvedLineFields?: string[];
+      proposedLines?: GoodsReceiptNoteLineInput[];
+    };
+    const payload: UpdateGoodsReceiptNoteInput = {
+      header: filtered.header as UpdateGoodsReceiptNoteInput['header'],
+    };
+    if (filtered.approvedLineFields && filtered.approvedLineFields.length > 0) {
+      // The CURRENT lines — the rows loadForDiff locked in this same tx (read
+      // again only when called without them) — each kept as it is unless a box
+      // on it was approved.
+      const current = target ? linesOf(target) : await loadGrnLinesForDiff(tx, companyId, id);
+      payload.lines = rebuildGrnLines(
+        filtered.approvedLineFields,
+        current,
+        filtered.proposedLines ?? [],
+      );
+    }
     // The replay deliberately sends NO expectedUpdatedAt. The writer accepts one
     // (§20.4) and refuses a stale save, but the engine already holds this GRN row
     // FOR UPDATE (loadForDiff, same tx), which serialises concurrent approvals,
-    // so the token is not needed here and would only refuse an approval whose
-    // staged change is still perfectly valid.
-    await updateGoodsReceiptNoteTx(
-      tx,
-      id,
-      { header: filtered.header as UpdateGoodsReceiptNoteInput['header'] },
-      user,
-    );
+    // and per-box drift was resolved by the engine under those locks — so the
+    // token is not needed here and would only refuse an approval whose staged
+    // change is still perfectly valid.
+    await updateGoodsReceiptNoteTx(tx, id, payload, user);
   },
 
   async loadUpdatedAts(tx, companyId, ids) {

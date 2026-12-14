@@ -47,10 +47,11 @@ import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
 import { assertProductionOrderNotShortClosed } from '../../lib/production-order-stop';
 import { assertLineQtysFitUom } from '../../lib/qty-uom';
-import { type DiffField, diffFields, softDeleteStamp, valuesEqual } from '../../lib/audit-trail';
+import { type DiffField, diffFields, softDeleteStamp } from '../../lib/audit-trail';
 import { buildTimeline, section, toIsoDate } from '../../lib/traceability';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import { grnSourceReceiptBlockers } from './cancel';
 import { recalcPoHeaderStatus, recalcPoLineReceivedQty, resolveGrnLineJobCardId } from './cascades';
 import {
@@ -97,7 +98,7 @@ export const GRN_HEADER_FIELDS: readonly DiffField[] = [
   { key: 'remarks', label: 'Remarks' },
 ];
 
-const GRN_LINE_FIELDS: readonly DiffField[] = [
+export const GRN_LINE_FIELDS: readonly DiffField[] = [
   { key: 'itemCode', label: 'Item Code' },
   { key: 'itemName', label: 'Item Name' },
   { key: 'receivedQty', label: 'Received Qty' },
@@ -1446,22 +1447,64 @@ export async function updateGoodsReceiptNote(
   id: string,
   input: UpdateGoodsReceiptNoteInput,
   user: AuthContext,
+  opts?: GrnEditTxOpts,
 ): Promise<GoodsReceiptNoteDetail> {
   // Changing a saved GRN is `edit`, so L2 (create-only) is correctly refused —
   // that is the whole point of the Data Entry tier. Checked HERE, not in the tx
   // body, so the edit-approval engine's applyEdit (ADR-202) can replay an
   // approved edit for an approver who holds `approve` but not the edit tier.
   await requireFormAccess(user, 'grn_create', 'edit');
-  return withUserContext(user, (tx) => updateGoodsReceiptNoteTx(tx, id, input, user));
+  return withUserContext(user, (tx) => updateGoodsReceiptNoteTx(tx, id, input, user, opts));
+}
+
+/** How a caller runs the GRN edit body (updateGoodsReceiptNoteTx). */
+export interface GrnEditTxOpts {
+  /** The direct-edit path of updateGoodsReceiptNoteOrStage: the engine said
+   *  "not live" in ITS transaction; re-ask under THIS one's header + line locks
+   *  and refuse (409) if the GRN is now in use or an edit is now waiting, so
+   *  the decision and the write are never in different transactions (§20). The
+   *  approval path (applyEdit) never sets it. */
+  requireNotLive?: boolean;
+}
+
+/** §20 — the in-transaction half of the "not in use → direct write" decision:
+ *  the engine's own rule (grn-edit-registry grnEditGoesForApproval), read with
+ *  the GRN header and its lines locked (header → lines by id — mergeLines' and
+ *  Incoming QC's order), so an inspection cannot land between the check and
+ *  the write. */
+async function refuseGrnIfNowForApproval(
+  tx: DbTransaction,
+  companyId: string,
+  id: string,
+): Promise<void> {
+  // Imported dynamically — the engine and the registry both import this file.
+  const { isDocEditApprovalOn } = await import('../document-edits/service');
+  if (!(await isDocEditApprovalOn(tx, companyId))) return;
+  await tx
+    .select({ id: goodsReceiptNoteLines.id })
+    .from(goodsReceiptNoteLines)
+    .where(
+      and(
+        eq(goodsReceiptNoteLines.goodsReceiptNoteId, id),
+        isNull(goodsReceiptNoteLines.deletedAt),
+      ),
+    )
+    .orderBy(asc(goodsReceiptNoteLines.id))
+    .for('update');
+  const { grnEditGoesForApproval } = await import('./grn-edit-registry');
+  if (await grnEditGoesForApproval(tx, companyId, id)) {
+    throw new ConflictError(
+      'This GRN is now in use — save again and the change will go for approval.',
+    );
+  }
 }
 
 /**
  * ADR-249 Step B1 — the GRN HEADER refusals, in ONE place: a vendor / PO picked
  * on the form must still exist (the vendor check keeps the GRN's current vendor
  * even if it has since gone inactive). Called by updateGoodsReceiptNoteTx (every
- * save, the approval replay included) and by the staging pre-check in
- * updateGoodsReceiptNoteOrStage, so an edit the writer would refuse never stages
- * — a fully QC-inspected GRN's header edit goes for approval since B1.
+ * save, the approval replay included, and the request-time rehearsal in
+ * updateGoodsReceiptNoteOrStage), so an edit the writer would refuse never stages.
  */
 export async function assertGrnHeaderEditAllowed(
   tx: DbTransaction,
@@ -1491,6 +1534,7 @@ export async function updateGoodsReceiptNoteTx(
   id: string,
   input: UpdateGoodsReceiptNoteInput,
   user: AuthContext,
+  opts?: GrnEditTxOpts,
 ): Promise<GoodsReceiptNoteDetail> {
   const companyId = requireCompany(user);
   {
@@ -1517,6 +1561,7 @@ export async function updateGoodsReceiptNoteTx(
     // ADR-235 — no edit (direct, or an approved staged edit replaying here)
     // while a Cancel Request waits on this GRN.
     await assertNoPendingCancel(tx, 'grn', id);
+    if (opts?.requireNotLive) await refuseGrnIfNowForApproval(tx, companyId, id);
 
     // §20.4 / ADR-226 — refuse the save if someone else changed this GRN after
     // the form loaded it, and say who. The name lookup runs only on the refusal
@@ -1579,71 +1624,19 @@ export async function updateGoodsReceiptNoteTx(
 }
 
 /**
- * GRN children — the received lines — are NOT staged in this edit-approval pass
- * (ADR-202 record/header level only). This detects any add / remove / field
- * change so updateGoodsReceiptNoteOrStage can REFUSE it clearly instead of
- * silently dropping it. Mirrors soChildRowsChanged: compares by id with
- * valuesEqual (the exact null / empty / numeric / date rules the History diff
- * uses), so a form that resends unchanged lines — which the GRN edit form always
- * does (option-C merge) — reads as "no child change" and a header-only edit
- * still stages. GRN lines carry no price, so there is no money-gated field.
- */
-function grnChildRowsChanged(
-  currentLines: Array<{
-    id: string;
-    purchaseOrderLineId: string | null;
-    itemId: string | null;
-    itemCodeText: string | null;
-    itemName: string;
-    receivedQty: number;
-    dcRefNo: string | null;
-    qcStatus: string;
-    qcAcceptedQty: number;
-    qcRejectedQty: number;
-    qcDate: string | null;
-    qcRemarks: string | null;
-    remarks: string | null;
-  }>,
-  inputLines: GoodsReceiptNoteLineInput[],
-): boolean {
-  if (inputLines.length !== currentLines.length) return true;
-  const byId = new Map(currentLines.map((l) => [l.id, l]));
-  const seen = new Set<string>();
-  for (const p of inputLines) {
-    if (!p.id) return true; // a new line
-    const c = byId.get(p.id);
-    if (!c) return true;
-    seen.add(p.id);
-    if (
-      p.purchaseOrderLineId !== undefined &&
-      !valuesEqual(p.purchaseOrderLineId, c.purchaseOrderLineId)
-    )
-      return true;
-    if (p.itemId !== undefined && !valuesEqual(p.itemId, c.itemId)) return true;
-    if (p.itemCodeText !== undefined && !valuesEqual(p.itemCodeText, c.itemCodeText)) return true;
-    if (!valuesEqual(p.itemName, c.itemName)) return true;
-    if (!valuesEqual(p.receivedQty, c.receivedQty)) return true;
-    if (p.dcRefNo !== undefined && !valuesEqual(p.dcRefNo, c.dcRefNo)) return true;
-    if (p.qcStatus !== undefined && !valuesEqual(p.qcStatus, c.qcStatus)) return true;
-    if (p.qcAcceptedQty !== undefined && !valuesEqual(p.qcAcceptedQty, c.qcAcceptedQty))
-      return true;
-    if (p.qcRejectedQty !== undefined && !valuesEqual(p.qcRejectedQty, c.qcRejectedQty))
-      return true;
-    if (p.qcDate !== undefined && !valuesEqual(p.qcDate, c.qcDate)) return true;
-    if (p.qcRemarks !== undefined && !valuesEqual(p.qcRemarks, c.qcRemarks)) return true;
-    if (p.remarks !== undefined && !valuesEqual(p.remarks, c.remarks)) return true;
-  }
-  for (const c of currentLines) if (!seen.has(c.id)) return true; // a removed line
-  return false;
-}
-
-/**
  * The GRN edit entry point the PATCH route calls (ADR-202). When the Document
- * Edit Approval gate is ON and the GRN is LIVE — since ADR-249 Step B1 every GRN
- * that is not deleted, fully QC-inspected ones included — the header edit is
- * staged for approval and the request row is returned; otherwise (gate off) the
- * edit applies directly through updateGoodsReceiptNote. Line changes are out of
- * scope this pass and refused clearly so nothing is dropped unapproved.
+ * Edit Approval gate is ON and the GRN is IN USE (grn-edit-registry
+ * grnEditGoesForApproval: Incoming QC has recorded something on a line, an NC
+ * was raised on a line, or an edit already waits), the edit is staged for
+ * approval — header fields AND line changes, one box each (`line:<id>:<attr>`,
+ * `line:add:<n>`, `line:remove:<id>`) — and the request row is returned;
+ * otherwise the edit applies directly through updateGoodsReceiptNote.
+ *
+ * Request-time precheck: the REAL writer is rehearsed in a rolled-back
+ * savepoint (rehearseInSavepoint), so a change the approval could never apply
+ * — removing or re-quantifying a line Incoming QC has inspected, receiving more
+ * than the PO line's Qty, a line on a closed / job-work PO, a vendor / PO that
+ * no longer exists — is refused NOW with the writer's own reason, never staged.
  */
 export async function updateGoodsReceiptNoteOrStage(
   id: string,
@@ -1651,18 +1644,15 @@ export async function updateGoodsReceiptNoteOrStage(
   user: AuthContext,
 ): Promise<GoodsReceiptNoteDetail | DocumentEditStagedResult> {
   await requireFormAccess(user, 'grn_create', 'edit');
+  const companyId = requireCompany(user);
 
   // Engine imported dynamically to avoid a static import cycle with
   // grn-edit-registry (which imports updateGoodsReceiptNoteTx from this file).
   const { requestDocumentEdit } = await import('../document-edits/service');
-  // "Live" is grnEditRegistryEntry's own rule (grnIsLive — ADR-249 Step B1:
-  // every GRN not deleted, so a fully QC-inspected GRN's header edit goes for
-  // approval too), read through the registry so the two can never drift. The
-  // pre-check below refuses whatever updateGoodsReceiptNoteTx would refuse when
-  // the approval replays the header, so nothing stages that cannot be applied.
-  // ADR-226 — the staged route gets the same version check as the direct one
-  // (the engine refuses to stage an edit raised against a stale version), which
-  // is what Delivery Challan and Dispatch already pass here.
+  // "Live" is grnEditRegistryEntry's own rule (in use, or an edit waiting),
+  // read through the registry so the two can never drift. ADR-226 — the staged
+  // route gets the same version check as the direct one (the engine refuses to
+  // stage an edit raised against a stale version).
   const request = await requestDocumentEdit(
     'GoodsReceiptNote',
     id,
@@ -1672,52 +1662,34 @@ export async function updateGoodsReceiptNoteOrStage(
     async (tx, target) => {
       // ADR-235 — nothing stages while a Cancel Request waits on this GRN.
       await assertNoPendingCancel(tx, 'grn', id);
-      // ADR-249 Step B1 — the writer's header refusals, through the SAME helper
-      // updateGoodsReceiptNoteTx calls. applyEdit replays the header only, so
-      // these — plus the version check the engine already ran — are every
-      // refusal it can meet; line changes never stage (below). The stored
-      // vendor comes from the row loadForDiff already locked (target.doc).
-      await assertGrnHeaderEditAllowed(
+      // The writer itself, rolled back: its header refusals
+      // (assertGrnHeaderEditAllowed) and every line guard in mergeLines.
+      await rehearseInSavepoint(tx, (sp) => updateGoodsReceiptNoteTx(sp, id, input, user));
+      if (input.lines === undefined) return undefined;
+      // Freeze each named item's CODE with the payload, so the `line:add:<n>`
+      // box can name its item and the snapshots never resolve them again; and
+      // the line ids the request was raised against, so an add box can tell a
+      // line added / removed by someone else (line-boxes.ts rowSetRef).
+      const { itemCodesById } = await import('./grn-line-boxes');
+      const codes = await itemCodesById(
         tx,
-        requireCompany(user),
-        input.header,
-        (target.doc['storedVendorId'] as string | null | undefined) ?? null,
+        companyId,
+        input.lines.flatMap((l) => (l.itemId ? [l.itemId] : [])),
       );
-      if (input.lines !== undefined) {
-        const currentLines = await tx
-          .select({
-            id: goodsReceiptNoteLines.id,
-            purchaseOrderLineId: goodsReceiptNoteLines.purchaseOrderLineId,
-            itemId: goodsReceiptNoteLines.itemId,
-            itemCodeText: goodsReceiptNoteLines.itemCodeText,
-            itemName: goodsReceiptNoteLines.itemName,
-            receivedQty: goodsReceiptNoteLines.receivedQty,
-            dcRefNo: goodsReceiptNoteLines.dcRefNo,
-            qcStatus: goodsReceiptNoteLines.qcStatus,
-            qcAcceptedQty: goodsReceiptNoteLines.qcAcceptedQty,
-            qcRejectedQty: goodsReceiptNoteLines.qcRejectedQty,
-            qcDate: goodsReceiptNoteLines.qcDate,
-            qcRemarks: goodsReceiptNoteLines.qcRemarks,
-            remarks: goodsReceiptNoteLines.remarks,
-          })
-          .from(goodsReceiptNoteLines)
-          .where(
-            and(
-              eq(goodsReceiptNoteLines.goodsReceiptNoteId, id),
-              isNull(goodsReceiptNoteLines.deletedAt),
-            ),
-          );
-        if (grnChildRowsChanged(currentLines, input.lines)) {
-          throw new ConflictError(
-            "Editing GRN lines isn't available while Document Edit Approval is on yet — only the GRN's own fields go for approval. Turn the gate off to edit lines.",
-          );
-        }
-      }
+      const lines = (target.doc['lines'] as Array<{ id: string }> | undefined) ?? [];
+      return {
+        ...input,
+        boxItemCodes: Object.fromEntries(codes),
+        boxRowIds: { line: lines.map((l) => l.id) },
+      };
     },
   );
   if (request) return { staged: true, request };
 
-  return updateGoodsReceiptNote(id, input, user);
+  // Not staged: the gate is off, or the GRN was not in use when the engine
+  // looked. The writer re-asks under its own locks (requireNotLive) so a GRN
+  // that came into use in between is refused, not written directly.
+  return updateGoodsReceiptNote(id, input, user, { requireNotLive: true });
 }
 
 async function mergeLines(

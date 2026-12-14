@@ -2,7 +2,9 @@
 // DB via the house harness, so CI runs it — not a local run against production).
 // It proves the LINE-level path: with the gate on, a line qty edit + a header edit
 // STAGE, approving writes both through the BOM's own writer (updateBomMasterTx), and
-// a line add/remove is refused while the gate is on.
+// (Phase 3, 2026-10) a line add / remove stages as `line:add:<n>` /
+// `line:remove:<childItemId>` boxes — approve one, reject the other, only the
+// approved one is written; a doomed line-set change is refused at request.
 
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +20,7 @@ import {
   users,
 } from '../../db/schema';
 import type { AuthContext } from '../../db/with-user-context';
-import { ConflictError } from '../../lib/errors';
+import { ValidationError } from '../../lib/errors';
 import { decideDocumentEdit } from '../document-edits/service';
 import { createBomMaster, updateBomMasterOrStage } from './service';
 
@@ -185,21 +187,68 @@ describe('BOM Master — edit-approval (ADR-202)', () => {
     expect(Number(line[0]!.qtyPerSet)).toBe(5);
   }, 180_000);
 
-  it('refuses adding or removing a line while the gate is on', async () => {
+  it('stages a line add + remove as one box each; approve the add, reject the remove', async () => {
     const bom = await createBomMaster(
       {
         bomNo: `${TEST_PREFIX}RM-${Date.now()}`,
         bomName: 'EA set-change',
         parentItemId: parentId,
-        lines: [
-          { childItemId: child1, qtyPerSet: 1, bomType: 'manufacture' },
-          { childItemId: child2, qtyPerSet: 1, bomType: 'purchase' },
-        ],
+        lines: [{ childItemId: child1, qtyPerSet: 1, bomType: 'manufacture' }],
       },
       admin,
     );
     const expectedUpdatedAt = new Date(bom.updatedAt as unknown as string).toISOString();
 
+    // Drop child1, add child2 — a component swap is one remove + one add.
+    const staged = (await updateBomMasterOrStage(
+      bom.id,
+      {
+        bomNo: bom.bomNo,
+        bomName: bom.bomName,
+        parentItemId: parentId,
+        status: bom.status,
+        lines: [{ childItemId: child2, qtyPerSet: 2, bomType: 'purchase' }],
+        expectedUpdatedAt,
+      },
+      admin,
+    )) as DocumentEditStagedResult;
+    expect(staged.staged).toBe(true);
+    const add = staged.request.changes.find((c) => c.id === 'line:add:1');
+    const remove = staged.request.changes.find((c) => c.id === `line:remove:${child1}`);
+    expect(add?.label).toBe(`Add line · ${TEST_PREFIX}C2 × 2 · Buy`);
+    expect(remove?.label).toBe(`Remove line 1 · ${TEST_PREFIX}C1`);
+
+    const decided = await decideDocumentEdit(
+      {
+        id: staged.request.id,
+        decisions: [
+          { changeId: add!.id, decision: 'approve' },
+          { changeId: remove!.id, decision: 'reject', reason: 'keep it' },
+        ],
+      },
+      admin,
+    );
+    expect(decided.status).toBe('approved');
+    const lines = await db
+      .select({ childItemId: bomMasterLines.childItemId })
+      .from(bomMasterLines)
+      .where(eq(bomMasterLines.bomMasterId, bom.id));
+    expect(lines.map((l) => l.childItemId).sort()).toEqual([child1, child2].sort());
+  }, 180_000);
+
+  it('a line-set change the writer would refuse is refused at request, nothing staged', async () => {
+    const bom = await createBomMaster(
+      {
+        bomNo: `${TEST_PREFIX}RF-${Date.now()}`,
+        bomName: 'EA doomed',
+        parentItemId: parentId,
+        lines: [{ childItemId: child1, qtyPerSet: 1, bomType: 'manufacture' }],
+      },
+      admin,
+    );
+    const expectedUpdatedAt = new Date(bom.updatedAt as unknown as string).toISOString();
+
+    // NOS part with a fraction — the writer's assertQtyPerSetFitsUom refuses it.
     await expect(
       updateBomMasterOrStage(
         bom.id,
@@ -208,11 +257,19 @@ describe('BOM Master — edit-approval (ADR-202)', () => {
           bomName: bom.bomName,
           parentItemId: parentId,
           status: bom.status,
-          lines: [{ childItemId: child1, qtyPerSet: 1, bomType: 'manufacture' }], // child2 dropped
+          lines: [
+            { childItemId: child1, qtyPerSet: 1, bomType: 'manufacture' },
+            { childItemId: child2, qtyPerSet: 1.5, bomType: 'purchase' },
+          ],
           expectedUpdatedAt,
         },
         admin,
       ),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toBeInstanceOf(ValidationError);
+    const pending = await db
+      .select({ id: documentEditRequests.id })
+      .from(documentEditRequests)
+      .where(eq(documentEditRequests.entityId, bom.id));
+    expect(pending).toHaveLength(0);
   }, 180_000);
 });

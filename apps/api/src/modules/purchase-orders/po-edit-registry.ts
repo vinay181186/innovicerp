@@ -6,12 +6,25 @@
 // attr is written. Every field the PO edit form can change on a line is a box
 // (Item, Item Name, Order Qty, Rate, Due Date, PR No., Ram Remark, Remarks) — a
 // field with no box would be dropped on approval without anyone being told.
-// Adding or removing a line, and changing a line's number or its SO line / Job
-// Card op / NC link, stay refused (the divert guard in service.ts).
+// Phase 3 (2026-10) adds the line SET, through document-edits/line-boxes.ts:
+//   line:<lineId>:<attr>   one field of an existing line ("Line 2 · Order Qty") —
+//                          key format unchanged, so a request staged before
+//                          Phase 3 still decides correctly
+//   line:add:<n>           a whole new line ("Add line · BRK-01 × 10"); its
+//                          "before" is the line set it was asked against, so a
+//                          line added / removed by anyone else supersedes it
+//   line:remove:<lineId>   a line removed ("Remove line 3 · BRK-01")
+// Changing an EXISTING line's number or its SO line / Job Card op / NC link
+// stays refused (the divert guard in service.ts) — the form never changes them.
 //
-// applyEdit replays the approved edit through updatePurchaseOrderTx, so every PO
-// §20 guard (money-lock, revision bump, line merge, optimistic lock) runs exactly
-// as a direct edit.
+// applyEdit rebuilds the line array from the CURRENT lines, overwrites only the
+// approved boxes, and replays it through updatePurchaseOrderTx, so every PO §20
+// guard (money-lock naming the GRN / DC, revision bump, back to Draft for
+// re-approval on a commercial change, OSP-op line not removable, PR balance cap,
+// line merge, optimistic lock) runs exactly as a direct edit. The same writer is
+// rehearsed at request time for a line-set change (service.ts
+// updatePurchaseOrderOrStage), so a doomed add / remove is refused before it is
+// staged.
 
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type {
@@ -29,6 +42,20 @@ import {
 import type { DbTransaction } from '../../db/with-user-context';
 import { canSeeFormPrice } from '../../lib/access';
 import type { DiffField } from '../../lib/audit-trail';
+import {
+  type ChildBoxSpec,
+  type CurrentChild,
+  type ProposedChild,
+  addOrdinals,
+  approvedChildBoxes,
+  childAfter,
+  childBefore,
+  childDiffFields,
+  isChildKey,
+  parseChildKey,
+  rebuildChildRows,
+  rowSetContext,
+} from '../document-edits/line-boxes';
 import type { DocEditRegistryEntry, DocEditTarget } from '../document-edits/registry';
 import { updatePurchaseOrderTx } from './service';
 
@@ -96,7 +123,24 @@ const LINE_ATTR_LABEL: Record<LineAttr, string> = {
   ramRemark: 'Ram Remark',
   lineRemarks: 'Remarks',
 };
-const lineFieldKey = (lineId: string, attr: LineAttr): string => `line:${lineId}:${attr}`;
+const LINE_PREFIX = 'line';
+// The ONE spec behind every line box. Labels come out as before Phase 3
+// ("Line 2 · Order Qty"), plus "Add line · …" / "Remove line 3 · …".
+const LINE_SPEC: ChildBoxSpec = {
+  prefix: LINE_PREFIX,
+  rowWord: 'Line',
+  attrs: LINE_ATTRS.map((attr) => ({ attr, label: LINE_ATTR_LABEL[attr] })),
+};
+
+/** The frozen payload: the edit input plus what the request-time precheck
+ *  resolved — the item codes (so the add box can name its item without a
+ *  lookup) and the line ids the request was raised against (the add box's
+ *  row-set ref). A request staged before Phase 3 carries neither; it has no add
+ *  box, and its attr boxes never read them. */
+type PoStagedPayload = UpdatePurchaseOrderInput & {
+  boxItemCodes?: Record<string, string>;
+  boxRowIds?: { line?: string[] };
+};
 
 /** Text boxes compare trimmed on both sides, so stray spaces in a stored value
  *  never make a box nobody asked for. Blank = empty. */
@@ -120,7 +164,7 @@ interface PoEditLine {
   sourcePrId: string | null;
   /** The PR's code (fallback: the id), so the PR No. box reads a code. */
   sourcePrCode: string | null;
-  // Read by the divert guard in service.ts (refused there, never staged).
+  // Read by the divert guard in service.ts (a change to one is refused there).
   sourceSoLineId: string | null;
   sourceJcOpId: string | null;
   sourceNcId: string | null;
@@ -186,21 +230,153 @@ function proposedItemCode(
   return line.itemCodeText?.trim() ?? null;
 }
 
+const linesOf = (target: DocEditTarget): PoEditLine[] =>
+  (target.doc['lines'] as PoEditLine[] | undefined) ?? [];
+
+/** "BRK-01 × 10" — a line's item CODE (else its name) and Order Qty, the text
+ *  of its add / remove box. No money: the box is never masked. */
+function lineSummary(code: string | null, itemName: string, qty: string | number): string {
+  return `${code ?? trimmed(itemName) ?? '—'} × ${Number(qty)}`;
+}
+
+/** The current lines as flat maps — the SAME values the attr boxes compared
+ *  before Phase 3 (item by CODE, PR by code, text trimmed). */
+function currentChildren(target: DocEditTarget): CurrentChild[] {
+  return linesOf(target).map((l) => ({
+    id: l.id,
+    no: l.lineNo,
+    values: {
+      item: l.itemCode ?? null,
+      itemName: trimmed(l.itemName),
+      qty: l.qty,
+      rate: l.rate,
+      dueDate: l.dueDate,
+      pr: l.sourcePrCode,
+      ramRemark: trimmed(l.ramRemark),
+      lineRemarks: trimmed(l.lineRemarks),
+    },
+    summary: lineSummary(l.itemCode, l.itemName, l.qty),
+    removeName: l.itemCode ?? trimmed(l.itemName),
+  }));
+}
+
+/** The proposed lines as flat maps. Only fields the payload carries are set
+ *  (absent = not touched): Item, Item Name and Order Qty always; Rate only when
+ *  `showMoney` (a price-blind payload's rate is ignored by the writer, so it
+ *  must not read as a change); the paperwork fields only when sent (mergeLines
+ *  leaves an omitted one alone). */
+function proposedChildren(
+  lines: readonly PurchaseOrderLineInput[],
+  codeById: ReadonlyMap<string, string>,
+  prCodeById: ReadonlyMap<string, string>,
+  showMoney: boolean,
+): ProposedChild[] {
+  return lines.map((l) => {
+    const code = proposedItemCode(l, codeById);
+    const v: Record<string, unknown> = {
+      item: code,
+      itemName: trimmed(l.itemName),
+      qty: l.qty,
+    };
+    if (showMoney) v['rate'] = l.rate;
+    if (l.dueDate !== undefined) v['dueDate'] = l.dueDate;
+    if (l.sourcePrId !== undefined) v['pr'] = prCodeById.get(l.sourcePrId) ?? l.sourcePrId;
+    if (l.ramRemark !== undefined) v['ramRemark'] = trimmed(l.ramRemark);
+    if (l.lineRemarks !== undefined) v['lineRemarks'] = trimmed(l.lineRemarks);
+    return { id: l.id, values: v, summary: lineSummary(code, l.itemName, l.qty) };
+  });
+}
+
+/** A current line as a writer input carrying its CURRENT values — the base an
+ *  approved box overwrites (unchanged from Phase 1b). */
+function lineInputFromRow(c: typeof purchaseOrderLines.$inferSelect): PurchaseOrderLineInput {
+  return {
+    id: c.id,
+    lineNo: c.lineNo,
+    itemName: c.itemName,
+    qty: Number(c.qty),
+    rate: Number(c.rate),
+    ...(c.itemId ? { itemId: c.itemId } : {}),
+    ...(c.itemId ? {} : c.itemCodeText ? { itemCodeText: c.itemCodeText } : {}),
+    ...(c.dueDate ? { dueDate: c.dueDate } : {}),
+    ...(c.sourcePrId ? { sourcePrId: c.sourcePrId } : {}),
+    ...(c.sourceJcOpId ? { sourceJcOpId: c.sourceJcOpId } : {}),
+    ...(c.sourceSoLineId ? { sourceSoLineId: c.sourceSoLineId } : {}),
+    ...(c.ramRemark != null ? { ramRemark: c.ramRemark } : {}),
+    ...(c.lineRemarks != null ? { lineRemarks: c.lineRemarks } : {}),
+  };
+}
+
+/** One approved attr box copied onto the rebuilt line (same rules as Phase 1b). */
+function applyLineAttr(
+  line: PurchaseOrderLineInput,
+  proposed: PurchaseOrderLineInput,
+  attr: string,
+): void {
+  switch (attr as LineAttr) {
+    case 'item':
+      if (proposed.itemId) {
+        line.itemId = proposed.itemId;
+        delete line.itemCodeText;
+      } else if (proposed.itemCodeText) {
+        delete line.itemId;
+        line.itemCodeText = proposed.itemCodeText;
+      }
+      return;
+    case 'itemName':
+      line.itemName = proposed.itemName;
+      return;
+    case 'qty':
+      line.qty = proposed.qty;
+      return;
+    case 'rate':
+      line.rate = proposed.rate;
+      return;
+    // These four have a box only when the proposal sent the field.
+    case 'dueDate':
+      if (proposed.dueDate !== undefined) line.dueDate = proposed.dueDate;
+      return;
+    case 'pr':
+      if (proposed.sourcePrId !== undefined) line.sourcePrId = proposed.sourcePrId;
+      return;
+    case 'ramRemark':
+      if (proposed.ramRemark !== undefined) line.ramRemark = proposed.ramRemark;
+      return;
+    case 'lineRemarks':
+      if (proposed.lineRemarks !== undefined) line.lineRemarks = proposed.lineRemarks;
+      return;
+  }
+}
+
 export const poEditRegistryEntry: DocEditRegistryEntry = {
   formKey: PO_FORM_KEY,
 
-  diffFields(target) {
-    const lines = (target.doc['lines'] as PoEditLine[] | undefined) ?? [];
-    const lineFields: DiffField[] = [];
-    for (const l of lines) {
-      for (const attr of LINE_ATTRS) {
-        lineFields.push({
-          key: lineFieldKey(l.id, attr),
-          label: `Line ${l.lineNo} · ${LINE_ATTR_LABEL[attr]}`,
-        });
-      }
-    }
-    return [...PO_HEADER_DIFF_FIELDS, ...lineFields];
+  // A line ADDED with a rate: approving it writes that rate, so a price-blind
+  // approver may reject it but not approve it. The box itself shows no money.
+  carriesPrice(field, proposedPayload) {
+    const k = parseChildKey(LINE_PREFIX, field);
+    if (k?.kind !== 'add') return false;
+    const lines = (proposedPayload as PoStagedPayload).lines ?? [];
+    const added = addOrdinals(lines).find((a) => a.n === k.n)?.row;
+    return Number(added?.rate ?? 0) !== 0;
+  },
+
+  diffFields(target, proposedInput) {
+    const payload = proposedInput as PoStagedPayload | undefined;
+    // Only the add boxes read the proposed lines here (for their label), so
+    // the frozen codes are enough — no lookup.
+    const proposed = payload?.lines
+      ? proposedChildren(
+          payload.lines,
+          new Map(Object.entries(payload.boxItemCodes ?? {})),
+          new Map(),
+          false,
+        )
+      : null;
+    return [
+      ...PO_HEADER_DIFF_FIELDS,
+      ...childDiffFields(LINE_SPEC, currentChildren(target), proposed),
+    ];
   },
 
   async loadForDiff(tx, companyId, id): Promise<DocEditTarget | null> {
@@ -290,8 +466,9 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
     };
   },
 
-  beforeSnapshot(target) {
+  beforeSnapshot(target, proposedPayload, priorApproved) {
     const d = target.doc;
+    const p = proposedPayload as PoStagedPayload | undefined;
     const out: Record<string, unknown> = {
       poDate: d['poDate'],
       vendorId: d['vendorCode'] ?? null,
@@ -304,22 +481,19 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
         Number(d['sgstPct'] ?? 0) + Number(d['cgstPct'] ?? 0) + Number(d['igstPct'] ?? 0),
       ),
     };
-    const lines = (d['lines'] as PoEditLine[] | undefined) ?? [];
-    for (const l of lines) {
-      out[lineFieldKey(l.id, 'item')] = l.itemCode ?? null;
-      out[lineFieldKey(l.id, 'itemName')] = trimmed(l.itemName);
-      out[lineFieldKey(l.id, 'qty')] = l.qty;
-      out[lineFieldKey(l.id, 'rate')] = l.rate;
-      out[lineFieldKey(l.id, 'dueDate')] = l.dueDate;
-      out[lineFieldKey(l.id, 'pr')] = l.sourcePrCode;
-      out[lineFieldKey(l.id, 'ramRemark')] = trimmed(l.ramRemark);
-      out[lineFieldKey(l.id, 'lineRemarks')] = trimmed(l.lineRemarks);
-    }
+    Object.assign(
+      out,
+      childBefore(
+        LINE_SPEC,
+        currentChildren(target),
+        rowSetContext(p?.lines, p?.boxRowIds?.line, priorApproved),
+      ),
+    );
     return out;
   },
 
   async afterSnapshot(tx, companyId, input, user, target, opts) {
-    const i = input as UpdatePurchaseOrderInput;
+    const i = input as PoStagedPayload;
     const h = i.header ?? {};
     const showMoney = opts?.allPrices || (await canSeeFormPrice(user, PO_FORM_KEY));
     const out: Record<string, unknown> = {};
@@ -351,51 +525,39 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
       if (gst !== undefined) out['gstPercent'] = gst;
     }
 
-    // Line changes on EXISTING lines, keyed by the proposed line's id. A proposed
-    // line with no id is a NEW line (add/remove is refused by the divert, never
-    // staged), so it is skipped. A key for an id that is no longer a current line
-    // is harmless — diffFields(target) is built from the current lines, so a stale
-    // key has no field to compare against and is dropped.
+    // Line boxes (line-boxes.ts): touched attrs of kept lines, an add box per
+    // id-less line, a remove box per current line the payload leaves out. A key
+    // for an id that is no longer a current line has no field and is dropped.
     const lines = i.lines;
-    if (lines && lines.length > 0) {
-      const codeById = await resolveItemCodesByIds(
-        tx,
-        companyId,
-        lines.flatMap((l) => (l.id && l.itemId ? [l.itemId] : [])),
-      );
+    if (lines !== undefined && target) {
+      // Codes: the ones the precheck froze, then the current lines' (already
+      // resolved by loadForDiff); only an id neither knows is read here.
+      const codeById = new Map<string, string>(Object.entries(i.boxItemCodes ?? {}));
+      for (const l of linesOf(target)) {
+        if (l.itemId && l.itemCode && !codeById.has(l.itemId)) codeById.set(l.itemId, l.itemCode);
+      }
+      const missing = lines.flatMap((l) => (l.itemId && !codeById.has(l.itemId) ? [l.itemId] : []));
+      for (const [itemId, code] of await resolveItemCodesByIds(tx, companyId, missing)) {
+        codeById.set(itemId, code);
+      }
       const prCodeById = await resolvePrCodesByIds(
         tx,
         companyId,
         lines.flatMap((l) => (l.id && l.sourcePrId ? [l.sourcePrId] : [])),
       );
-      for (const l of lines) {
-        if (!l.id) continue;
-        out[lineFieldKey(l.id, 'item')] = proposedItemCode(l, codeById);
-        out[lineFieldKey(l.id, 'itemName')] = trimmed(l.itemName);
-        out[lineFieldKey(l.id, 'qty')] = l.qty;
-        if (showMoney) out[lineFieldKey(l.id, 'rate')] = l.rate;
-        // Paperwork fields only when sent — mergeLines leaves an omitted one
-        // alone, so an omission is not a change.
-        if (l.dueDate !== undefined) out[lineFieldKey(l.id, 'dueDate')] = l.dueDate;
-        if (l.sourcePrId !== undefined) {
-          out[lineFieldKey(l.id, 'pr')] = prCodeById.get(l.sourcePrId) ?? l.sourcePrId;
-        }
-        if (l.ramRemark !== undefined) out[lineFieldKey(l.id, 'ramRemark')] = trimmed(l.ramRemark);
-        if (l.lineRemarks !== undefined) {
-          out[lineFieldKey(l.id, 'lineRemarks')] = trimmed(l.lineRemarks);
-        }
-      }
+      const proposed = proposedChildren(lines, codeById, prCodeById, showMoney);
+      Object.assign(out, childAfter(LINE_SPEC, currentChildren(target), proposed));
     }
     return out;
   },
 
   buildFilteredInput(proposedPayload, approvedFields) {
-    const input = proposedPayload as UpdatePurchaseOrderInput;
+    const input = proposedPayload as PoStagedPayload;
     const h = (input.header ?? {}) as Record<string, unknown>;
     const fh: Record<string, unknown> = {};
     const approvedLineFields: string[] = [];
     for (const field of approvedFields) {
-      if (field.startsWith('line:')) {
+      if (isChildKey(LINE_PREFIX, field)) {
         approvedLineFields.push(field);
       } else if (field === 'vendorId') {
         if (h['vendorId'] !== undefined) fh['vendorId'] = h['vendorId'];
@@ -411,7 +573,8 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
     }
     if (Object.keys(fh).length === 0 && approvedLineFields.length === 0) return null;
     // Carry the proposed lines so applyEdit can reconstruct each line from the
-    // CURRENT values overwritten only by the approved attrs.
+    // CURRENT values overwritten only by the approved boxes. The frozen box
+    // extras (boxItemCodes / boxRowIds) are not writer input and stay behind.
     return {
       header: fh,
       approvedLineFields,
@@ -427,7 +590,7 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
       proposedLines: PurchaseOrderLineInput[];
       expectedUpdatedAt?: string;
     };
-    const approvedLineFields = new Set(filtered.approvedLineFields);
+    const approved = approvedChildBoxes(LINE_PREFIX, filtered.approvedLineFields);
     // Per-change drift was already resolved by the engine under this tx's PO row
     // lock, so the whole-row updated_at check inside updatePurchaseOrderTx must
     // see the CURRENT token (a no-op match), not the request's original —
@@ -437,12 +600,13 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
       expectedUpdatedAt: expectedUpdatedAt ?? undefined,
     };
 
-    if (approvedLineFields.size > 0) {
-      // Reload the CURRENT lines and rebuild the full line array: start from each
-      // current line's values, then overwrite ONLY the approved attr(s) with the
-      // proposed value. Every current line is resubmitted WITH its id, so none is
-      // dropped, and an unapproved/superseded attr keeps its current value — a
-      // rejected line change is therefore NEVER applied.
+    if (approved.any) {
+      // Reload the CURRENT lines and rebuild the full line array
+      // (line-boxes.ts rebuildChildRows): every current line WITH its id at its
+      // current values, overwritten ONLY by its approved attr boxes; an
+      // approved removal left out (mergeLines soft-deletes it — and refuses an
+      // OSP-op line); an approved new line appended without an id (mergeLines
+      // inserts it). An unapproved / rejected / superseded box is NEVER applied.
       const current = await tx
         .select()
         .from(purchaseOrderLines)
@@ -454,58 +618,12 @@ export const poEditRegistryEntry: DocEditRegistryEntry = {
           ),
         )
         .orderBy(asc(purchaseOrderLines.lineNo));
-      const proposedById = new Map(
-        filtered.proposedLines.filter((l) => l.id).map((l) => [l.id!, l]),
+      payload.lines = rebuildChildRows(
+        approved,
+        current.map((c) => ({ id: c.id, input: lineInputFromRow(c) })),
+        filtered.proposedLines,
+        applyLineAttr,
       );
-
-      payload.lines = current.map((c) => {
-        const line: PurchaseOrderLineInput = {
-          id: c.id,
-          lineNo: c.lineNo,
-          itemName: c.itemName,
-          qty: Number(c.qty),
-          rate: Number(c.rate),
-          ...(c.itemId ? { itemId: c.itemId } : {}),
-          ...(c.itemId ? {} : c.itemCodeText ? { itemCodeText: c.itemCodeText } : {}),
-          ...(c.dueDate ? { dueDate: c.dueDate } : {}),
-          ...(c.sourcePrId ? { sourcePrId: c.sourcePrId } : {}),
-          ...(c.sourceJcOpId ? { sourceJcOpId: c.sourceJcOpId } : {}),
-          ...(c.sourceSoLineId ? { sourceSoLineId: c.sourceSoLineId } : {}),
-          ...(c.ramRemark != null ? { ramRemark: c.ramRemark } : {}),
-          ...(c.lineRemarks != null ? { lineRemarks: c.lineRemarks } : {}),
-        };
-        const proposed = proposedById.get(c.id);
-        if (proposed) {
-          if (approvedLineFields.has(lineFieldKey(c.id, 'item'))) {
-            if (proposed.itemId) {
-              line.itemId = proposed.itemId;
-              delete line.itemCodeText;
-            } else if (proposed.itemCodeText) {
-              delete line.itemId;
-              line.itemCodeText = proposed.itemCodeText;
-            }
-          }
-          const approved = (attr: LineAttr): boolean =>
-            approvedLineFields.has(lineFieldKey(c.id, attr));
-          if (approved('itemName')) line.itemName = proposed.itemName;
-          if (approved('qty')) line.qty = proposed.qty;
-          if (approved('rate')) line.rate = proposed.rate;
-          // These four have a box only when the proposal sent the field.
-          if (approved('dueDate') && proposed.dueDate !== undefined) {
-            line.dueDate = proposed.dueDate;
-          }
-          if (approved('pr') && proposed.sourcePrId !== undefined) {
-            line.sourcePrId = proposed.sourcePrId;
-          }
-          if (approved('ramRemark') && proposed.ramRemark !== undefined) {
-            line.ramRemark = proposed.ramRemark;
-          }
-          if (approved('lineRemarks') && proposed.lineRemarks !== undefined) {
-            line.lineRemarks = proposed.lineRemarks;
-          }
-        }
-        return line;
-      });
     }
 
     await updatePurchaseOrderTx(tx, id, payload, user);
