@@ -9,8 +9,8 @@
 // So: fresh still owed = 5, waiting to go back = 5.
 //
 // Every free-text value carries the prefix ZZ-A219A- so these records can never
-// be confused with the Case 1 agent's chain (which owns IN-JWPO-00005/R1 and
-// NC-00005 — never touched from here).
+// be confused with the Case 1 agent's chain (which owns ZZ-A219B-, and the
+// pre-existing IN-JWPO-00005/R1 + NC-00005 — never touched from here).
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,36 +21,49 @@ export const SEND_QTY = 5;
 
 /** The standing E2E vendor on the test stack (e2e/FIXTURES.md). */
 export const VENDOR_CODE = 'VND-959';
-/** An item that exists on the test stack (used by the other chain specs). */
-export const ITEM_CODE = '554117144000';
+/** The customer the chain's sales order is placed for (a master, read only). */
+export const CLIENT_SEARCH = 'Adani';
 
 const WEB = 'C:/Innovic_projects/innovic-erp/wt-dcscreens/apps/web';
-export const STATE_FILE = WEB + '/.playwright/adr219a-state.json';
+// v2: the first attempt built its sales order on an EXISTING item, before we
+// knew the Route Card is now the only author of an outsource operation
+// (ADR-170/204/218). That chain cannot be continued — its item's route card
+// belongs to somebody else and must not be touched — so the state starts again
+// under a new name rather than relying on anyone remembering to delete a file.
+// The abandoned sales order is named in the report for cleanup.
+export const STATE_FILE = WEB + '/.playwright/adr219a-state-v2.json';
 export const SHOT_DIR = WEB + '/.playwright/adr219a-shots';
 mkdirSync(WEB + '/.playwright', { recursive: true });
 mkdirSync(SHOT_DIR, { recursive: true });
 
 export interface ChainState {
   apiBase?: string;
+  /** One stamp for the whole chain, so a resumed run keeps the same names. */
+  stamp?: string;
+  itemCode?: string;
+  itemUrl?: string;
+  rcCode?: string;
+  rcUrl?: string;
   soCode?: string;
   soUrl?: string;
   internalSoNo?: string;
+  planCode?: string;
+  proCode?: string;
+  proUrl?: string;
   jcCode?: string;
   jcUrl?: string;
   opName?: string;
-  prCode?: string;
   poId?: string;
   poCode?: string;
   dcId?: string;
   dcCode?: string;
   grnId?: string;
   grnCode?: string;
+  qcDone?: boolean;
   ncCode?: string;
   ncUrl?: string;
   ncId?: string;
   disposed?: boolean;
-  /** A JW/Service PO known to have NOTHING waiting to go back (proof 2). */
-  cleanPoCode?: string;
 }
 
 export function readState(): ChainState {
@@ -71,6 +84,9 @@ export async function shot(page: Page, name: string): Promise<void> {
 }
 
 export const today = (): string => new Date().toISOString().slice(0, 10);
+/** The whole page as one line — for logging and loose matching. */
+export const norm = async (page: Page): Promise<string> =>
+  (await page.locator('body').innerText()).replace(/\s+/g, ' ');
 
 /** Refuse to write anywhere but the TEST api. */
 export async function assertTestStack(page: Page): Promise<string> {
@@ -80,10 +96,8 @@ export async function assertTestStack(page: Page): Promise<string> {
   await page.waitForTimeout(6000);
   const api = [...hosts].find((h) => h.includes('railway.app'));
   const where = `url=${page.url()} · hosts=${[...hosts].join(', ')} · body="${(
-    await page.locator('body').innerText()
-  )
-    .replace(/\s+/g, ' ')
-    .slice(0, 300)}"`;
+    await norm(page)
+  ).slice(0, 300)}"`;
   log(where);
   expect(api, 'no API host seen at all — ' + where).toBeTruthy();
   expect(api, 'REFUSING TO WRITE: api host is ' + api).toContain('api-test-');
@@ -109,8 +123,8 @@ export async function pickFromCombo(
   await page.waitForTimeout(400);
 }
 
-/** Pick the first real option out of a SearchableSelect found by locator. */
-export async function pickFirst(page: Page, input: Locator, term: string): Promise<void> {
+/** Pick the first real option a searchable box offers; returns its label. */
+export async function pickFirst(page: Page, input: Locator, term: string): Promise<string> {
   await input.click();
   await input.fill(term);
   const opt = page
@@ -118,8 +132,10 @@ export async function pickFirst(page: Page, input: Locator, term: string): Promi
     .filter({ hasNotText: /Loading/i })
     .first();
   await opt.waitFor({ state: 'visible', timeout: 45_000 });
+  const label = (await opt.innerText()).replace(/\s+/g, ' ').trim();
   await opt.click();
   await page.waitForTimeout(400);
+  return label;
 }
 
 /** Column index of a header inside a table (0-based). */
@@ -133,4 +149,85 @@ export async function colIndex(table: Locator, header: RegExp): Promise<number> 
     if (header.test(t)) return i;
   }
   throw new Error(`no column matching ${header} — headers were: ${seen.join(' | ')}`);
+}
+
+/** Regex-safe form of a document code (they carry - . /). */
+export function reCode(code: string): RegExp {
+  return new RegExp(code.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'));
+}
+
+// ── the API, read with the browser's own bearer. READS ONLY ──────────────────
+// Used to assert the chain's end state in numbers rather than from pixels; the
+// documents themselves are all created through the app's own screens.
+
+let cachedBearer: string | null = null;
+async function bearer(page: Page): Promise<string> {
+  if (cachedBearer) return cachedBearer;
+  const state = await page.context().storageState();
+  for (const origin of state.origins) {
+    for (const item of origin.localStorage) {
+      if (item.name.startsWith('sb-') && item.name.endsWith('-auth-token')) {
+        const parsed = JSON.parse(item.value) as { access_token?: string };
+        if (parsed.access_token) {
+          cachedBearer = parsed.access_token;
+          return cachedBearer;
+        }
+      }
+    }
+  }
+  throw new Error('no Supabase session token in the storage state');
+}
+
+export async function apiGet<T>(page: Page, path: string): Promise<T> {
+  const base = readState().apiBase;
+  expect(base, 'the guard (A0) must have recorded the api base').toBeTruthy();
+  const res = await page.request.get(base + path, {
+    headers: { authorization: 'Bearer ' + (await bearer(page)) },
+  });
+  if (res.status() !== 200) {
+    throw new Error(
+      `GET ${path} -> HTTP ${res.status()} ${(await res.text()).slice(0, 300)}`,
+    );
+  }
+  return (await res.json()) as T;
+}
+
+export interface PoListItem {
+  id: string;
+  code: string;
+  poType: string;
+  status: string;
+  totalQty: number;
+  dcSentQty: number;
+  rtvAwaitingChallanQty?: number;
+  vendorName?: string | null;
+}
+export interface JcOpApi {
+  id: string;
+  opSeq: number;
+  operation: string;
+  opType: string;
+  readyToSendQty: number;
+  atVendorQty: number;
+}
+export interface NcApi {
+  id: string;
+  code: string;
+  status: string;
+  disposition: string | null;
+  rejectedQty: number | string;
+  clearedQty: number | string;
+  failedQty: number | string;
+  rtvSentQty: number | string;
+  poCode?: string | null;
+  sourceDeliveryChallanCode?: string | null;
+  deliveryChallanId?: string | null;
+}
+
+/** Our job-work order as the +New DC picker's own list sees it. */
+export async function poFromList(page: Page, poCode: string): Promise<PoListItem> {
+  const list = await apiGet<{ items: PoListItem[] }>(page, '/purchase-orders?limit=200&offset=0');
+  const po = list.items.find((p) => p.code === poCode);
+  expect(po, `${poCode} is in the list the +New DC picker reads`).toBeTruthy();
+  return po!;
 }

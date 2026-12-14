@@ -1,7 +1,7 @@
 // ADR-219 CASE 2 — THE SIX PROOFS. TEST STACK ONLY. Read-only: nothing is saved.
 //
 // Needs the chain built by adr219-case2-flow-build.spec.ts (state file
-// apps/web/.playwright/adr219a-state.json).
+// apps/web/.playwright/adr219a-state-v2.json).
 //
 // Run from apps/web/:
 //   npx playwright test --config=playwright.pages.config.ts \
@@ -155,16 +155,23 @@ test('PROOF 4 - the warning states the total and names Against NC', async ({ pag
   await page.locator('#dc-code').waitFor({ timeout: 120_000 });
   const qtyBoxes = page.locator('table.innovic-table input[type="number"]');
   await expect(qtyBoxes).toHaveCount(1, { timeout: 120_000 });
-  // The panel is scoped to the lines THIS challan would send (ADR-211), so a
-  // quantity has to be on the line before it renders.
-  await qtyBoxes.first().fill(String(SEND_QTY));
   await page.waitForTimeout(2500);
+  // NOTHING IS TYPED. The panel used to be scoped to the lines this challan was
+  // shipping, so on a fully-sent order — the very case ADR-219 exists for — it
+  // never rendered at all. It now describes the whole order, so it must be on
+  // screen the moment the order is opened.
+  const typed = await qtyBoxes.first().inputValue();
+  log(`PROOF 4 — Send Now box is "${typed}" (nothing typed) before the panel is read`);
+  expect(typed, 'nothing has been typed into Send Now').toBe('');
 
   const panel = page
     .locator('[role="alert"]')
     .filter({ hasText: /must go back to the vendor/ })
     .first();
-  await expect(panel, 'the orange warning panel').toBeVisible({ timeout: 90_000 });
+  await expect(
+    panel,
+    'the orange warning panel must be on screen with no quantity typed',
+  ).toBeVisible({ timeout: 90_000 });
   const text = (await panel.innerText()).replace(/\s+/g, ' ').trim();
   log(`PROOF 4 panel: ${text}`);
   await shot(page, 'p4-warning');
@@ -205,17 +212,20 @@ test('PROOF 5 - the button lands on Against NC with the NC No. already searched'
   await page.locator('#dc-code').waitFor({ timeout: 120_000 });
   const qtyBoxes = page.locator('table.innovic-table input[type="number"]');
   await expect(qtyBoxes).toHaveCount(1, { timeout: 120_000 });
-  await qtyBoxes.first().fill(String(SEND_QTY));
   await page.waitForTimeout(2500);
 
-  await page
-    .getByRole('button', { name: `Send the ${SEND_QTY} back → Against NC` })
-    .click();
-  // A typed quantity makes the form dirty, so the screen asks before dropping it.
-  const confirm = page.getByRole('alertdialog').filter({ hasText: /Are you sure you want to exit/ });
+  await page.getByRole('button', { name: `Send the ${SEND_QTY} back → Against NC` }).click();
+  // Nothing was typed, so the form is not dirty and the switch should be
+  // immediate. Kept as a branch rather than an assumption: if the screen does
+  // ask, pressing Exit is the right answer and the log says it happened.
+  const confirm = page
+    .getByRole('alertdialog')
+    .filter({ hasText: /Are you sure you want to exit/ });
   if (await confirm.count()) {
-    log('PROOF 5 — the screen asked before dropping the typed quantity; pressed Exit');
+    log('PROOF 5 — the screen asked before leaving the form; pressed Exit');
     await confirm.getByRole('button', { name: 'Exit' }).click();
+  } else {
+    log('PROOF 5 — nothing was typed, so the switch was immediate (no "Are you sure?")');
   }
   await page.waitForTimeout(2500);
   await shot(page, 'p5-landed');
