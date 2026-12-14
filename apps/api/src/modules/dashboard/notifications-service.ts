@@ -30,6 +30,7 @@ import { listPoApprovalInbox } from '../purchase-orders/approval-inbox';
 import { hasTick, loadAccess } from './access';
 import {
   bellCandidates,
+  forRecipient,
   isStillOpen,
   markSeenSql,
   noteText,
@@ -95,20 +96,24 @@ export async function getNotifications(
   // POs). The access check opens its own transaction, so it runs first.
   const canApprovePo =
     hasTick(a, 'po_create', 'approve') && (await hasFormAccess(user, 'po_create', 'approve'));
+  // Read once per request: the recipient filter and the wording both ask it.
+  let poInboxOnce: Promise<Set<string>> | null = null;
   const poInbox = canApprovePo
-    ? async (tx: DbTransaction) =>
-        new Set(
-          (await listPoApprovalInbox(tx, cid, user, { canApprove: true, showMoney: false })).map(
-            (r) => r.id,
-          ),
-        )
+    ? (tx: DbTransaction) =>
+        (poInboxOnce ??= listPoApprovalInbox(tx, cid, user, {
+          canApprove: true,
+          showMoney: false,
+        }).then((rows) => new Set(rows.map((r) => r.id))))
     : async () => new Set<string>();
   return withUserContext(user, async (tx) => {
     const { replyNotes, cands, seenAt } = await readNoteCandidates(tx, a, c, user.id, {
       days: NOTIFICATION_DAYS,
       scan: BELL_SCAN_EVENTS,
     });
-    const kept = bellCandidates(cands, BELL_MAX_NOTES - replyNotes.length);
+    // Owner 01-Nov — only the notes addressed to me ("your …" = my document,
+    // "waiting for your approval" = in my approvals), before counting.
+    const mine = await forRecipient(tx, cands, c, user.id, poInbox);
+    const kept = bellCandidates(mine, BELL_MAX_NOTES - replyNotes.length);
     // Read state needs every note (unread / total are over the window); the
     // words are built below for the returned notes only.
     const notes: NoteWithActor[] = [

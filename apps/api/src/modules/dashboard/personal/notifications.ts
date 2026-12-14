@@ -542,6 +542,76 @@ export async function buildNotifications(
   return { items: [...replyNotes, ...items], unseen, seenAt };
 }
 
+/** Who a note is FOR, apart from "is it still open" (owner 01-Nov: all users
+ *  saw all "your …" and "waiting for your approval" notes once the bell became
+ *  a history). Per kind of next step:
+ *  - "your PR / PO / Route Card" → only its creator, while the document lives
+ *    (any status — the bell keeps it as history);
+ *  - "waiting for your approval" → only while it is in MY approvals (owner
+ *    choice (a): it goes once anyone decides);
+ *  - every other next step → every holder of the right (null = no filter). */
+async function recipientIds(
+  tx: DbTransaction,
+  open: Open,
+  ids: string[],
+  c: ListCtx,
+  me: string,
+  poInbox?: PoInboxIds,
+): Promise<Set<string> | null> {
+  if (open === 'approval_po') return poInbox ? poInbox(tx) : new Set<string>();
+  if (open === 'approval_rc') return openIds(tx, open, ids, c, me, null);
+  if (
+    open === 'raiser_pr' ||
+    open === 'raiser_po' ||
+    open === 'raiser_rc' ||
+    open === 'raiser_rc_approved'
+  ) {
+    const table =
+      open === 'raiser_pr'
+        ? sql.raw('public.purchase_requests')
+        : open === 'raiser_po'
+          ? sql.raw('public.purchase_orders')
+          : sql.raw('public.route_cards');
+    const rows = (await tx.execute(sql`
+      SELECT d.id::text AS id FROM ${table} d
+      WHERE d.company_id = ${c.cid}::uuid AND d.deleted_at IS NULL AND d.created_by = ${me}::uuid
+        AND d.id = ANY(${sql.param(ids)}::uuid[])
+    `)) as unknown as Array<{ id: string }>;
+    return new Set(rows.map((r) => r.id));
+  }
+  return null;
+}
+
+/** The candidates addressed to the caller (see recipientIds). One read per
+ *  kind of next step, over all its ids. Runs BEFORE the bell counts, so
+ *  unread / total match the list. */
+export async function forRecipient(
+  tx: DbTransaction,
+  cands: readonly NoteCandidate[],
+  c: ListCtx,
+  me: string,
+  poInbox?: PoInboxIds,
+): Promise<NoteCandidate[]> {
+  const byOpen = new Map<Open, Set<string>>();
+  for (const { ev, rule } of cands) {
+    const s = byOpen.get(rule.open) ?? new Set<string>();
+    s.add(ev.entityId);
+    byOpen.set(rule.open, s);
+  }
+  const allowed = new Map(
+    await Promise.all(
+      [...byOpen].map(
+        async ([open, ids]) =>
+          [open, await recipientIds(tx, open, [...ids], c, me, poInbox)] as const,
+      ),
+    ),
+  );
+  return cands.filter(({ ev, rule }) => {
+    const set = allowed.get(rule.open);
+    return set === null || set === undefined ? true : set.has(ev.entityId);
+  });
+}
+
 /** ADR-264 bell: every note in the window as a history (no "still open"
  *  filter), one per document where one is enough, capped at `max`. Text is
  *  NOT built here — the caller words only the notes it shows (openSets +
