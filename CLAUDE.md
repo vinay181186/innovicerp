@@ -938,6 +938,16 @@ Do not skip this acknowledgment. It tells the user you have context.
 
 ---
 
+## Section 16 — Number Inputs — No Wheel Edit
+
+- Mouse-wheel scrolling must never change a number/qty input's value.
+- Enforce in the shared number-input component so every number field is covered — do
+  not patch per screen.
+- Typing and arrow keys still work; only wheel editing is disabled.
+- Applies to all new and existing number/qty fields.
+
+---
+
 ## NEW FIELD — STANDARD FLOW
 When introducing a new field:
 1. State the business need and where its value comes from.
