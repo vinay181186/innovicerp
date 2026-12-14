@@ -162,10 +162,14 @@ function snapshot(wt) {
     if (fs.existsSync(realIndex)) fs.copyFileSync(realIndex, tmpIndex);
     else git(wt, ['read-tree', 'HEAD'], env);
     // secret-looking or > 5 MB changed files are left out BEFORE git add (never written to git)
-    const dirty = git(wt, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
-      .split('\0')
-      .filter((e) => e.length > 3)
-      .map((e) => e.slice(3));
+    const dirty = [];
+    const entries = git(wt, ['status', '--porcelain=v1', '-z', '--untracked-files=all']).split('\0');
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.length < 4) continue;
+      dirty.push(e.slice(3));
+      if (e[0] === 'R' || e[0] === 'C') i++; // the old path of a rename/copy follows — not a file on disk
+    }
     const skip = [];
     for (const f of dirty) {
       if (isSecret(f)) out.skippedSecret.push(f), skip.push(f);
