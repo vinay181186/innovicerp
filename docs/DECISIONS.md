@@ -9727,3 +9727,90 @@ canonical ruled sheet; 0 of 138 screens share a search input; 26 hand-rolled mod
   a bubble listener reads `aria-expanded="false"` because React has already flushed the picker's
   close, and the Escape meant for a dropdown then discards the whole form. The two live inspect
   modals document this; the first build of the shared Modal got it wrong and it was caught in review.
+
+## ADR-182: A Production Order close that credits nothing is still recorded, and can still be undone
+
+**Date:** 2026-09-24
+**Status:** Accepted
+
+### Context
+
+Reported from the floor: a Production Order for 11 pieces was closed and stock
+stayed at 0.
+
+A PO-linked Job Card credits stock in exactly one place — the PO close
+(ADR-170). `qc-stock-cascade.ts` returns early for such a JC, so QC accept
+credits nothing. And the close credits only `lastOpFinishedQtySql` — the output
+of the JC's **last** operation, `qc_accepted_qty` on a QC op and `completed_qty`
+otherwise. If the last op accepted nothing, the close credits nothing, and
+nothing else ever will.
+
+Three defects came out of tracing it.
+
+1. **The guard did not enforce its own documented rule.** The header of
+   `production-order-close-guard.ts` said "a 'complete' JC whose last op
+   accepted nothing is a data inconsistency, not a closable order." The code
+   only blocked `available <= 0 && !jcDone`, so `jcDone` short-circuited that
+   case straight through.
+2. **The form did not say what the button would do.** With nothing available,
+   `canSubmit` ignores qty when "Close short (finish)" is ticked. A reason
+   string was the only requirement; nothing said 0 pieces would reach stock.
+3. **The result could not be undone.** `production_order_closes.qty` carried an
+   inline `CHECK (qty > 0)` from migration 0140, so a 0-credit close could not
+   write a ledger row — and `closeProductionOrder` wrapped the insert in
+   `if (creditNow > 0)` to match. `reverse-close` takes the id of a ledger row.
+   With no row, the order sat `closed` with the whole qty recorded as lost and
+   no way back short of editing the table by hand.
+
+0140 had in fact intended that row to exist: two lines below the CHECK it
+documents `store_txn_id` as "null on a 0-credit short close". The constraint
+and the comment contradicted each other from the day they were written.
+
+### Decision
+
+Keep the zero-credit close — it is a real action — and make it honest.
+
+1. The guard gains a third branch: when nothing is available and the JC is
+   done, refuse if the JC produced nothing **and** no losses are on record
+   (`jcFinishedQty <= 0 && !jcSettledWithLosses`). That is the inconsistency
+   the header named. The two neighbouring cases stay open: pieces made and
+   already credited (finish writes off the remainder), and a settled-with-losses
+   JC where the NCs account for every piece.
+2. The close form shows an amber alert whenever finish is ticked with nothing
+   available, naming the figures and saying the close cannot be reversed.
+3. Migration 0143 widens the ledger CHECK to `qty >= 0`. The close then writes
+   its ledger row unconditionally (`store_txn_id` null at 0), and the reversal
+   skips its `store_transactions` leg at qty 0, because that table keeps its own
+   `CHECK (qty > 0)`.
+
+### Alternatives Considered
+
+- **A separate "Reopen order" action** — rejected: no migration, but two
+  mechanisms doing one job, and the close that caused the trouble would leave no
+  audit trail at all. Worse than the status quo.
+- **Refuse every zero-credit close** — rejected: no migration, but an order
+  where every piece genuinely was scrapped could then never be finished. That is
+  a real workflow; removing it to avoid a one-line constraint change is the
+  wrong trade.
+- **Credit the plan qty instead of the last op's output** — rejected outright.
+  Crediting pieces nobody made is the bug this whole chain exists to prevent.
+
+### Consequences
+
+- Positive: the accidental case is refused at the server, the deliberate one is
+  spelled out before the button is pressed, and either way the ledger carries a
+  line that Undo can point at. Recovery is one click instead of hand-editing.
+- Negative: an order whose JC reads complete with zero output can no longer be
+  closed at all until the last operation's entry is corrected. That is the
+  intent — the data is wrong and closing would hide it — but it will stop
+  someone who is used to forcing it through.
+- Risks: low. 0143 only widens a CHECK; every existing row already satisfies it,
+  no row is written or moved, and no stock figure changes.
+
+### Open
+
+Whether PRO-002 actually hit this, or credited 11 and was read on the Available
+column rather than In Stock (ADR-180 splits the two, and the auto-booking at
+close moves the whole qty to Reserved), is settled by looking at its close
+ledger: empty means this defect; one line for 11 means the reservation is
+holding them. Not checked here — no database access was used.

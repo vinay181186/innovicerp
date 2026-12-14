@@ -185,6 +185,31 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
         </span>
       </label>
 
+      {/* Finishing with nothing available credits NOTHING to stock and writes the
+          whole remainder off as lost. The server only allows it when the losses
+          are on record (a settled-with-losses JC), but the person pressing the
+          button still has to be told what it will do — a 0-credit close leaves
+          no ledger row and so cannot be reversed. */}
+      {finish && max === 0 ? (
+        <div
+          role="alert"
+          style={{
+            marginTop: 8,
+            color: 'var(--amber)',
+            background: 'var(--amber3)',
+            border: '1px solid var(--amber)',
+            borderRadius: 6,
+            padding: '6px 10px',
+            fontSize: 12,
+          }}
+        >
+          <b>No pieces will reach stock.</b> There is nothing available to credit, so this
+          finishes {po.code} with <b>0 credited</b> and records all {po.remainingQty} of{' '}
+          {po.orderQty} as lost. A close that credits nothing writes no ledger row and cannot
+          be reversed.
+        </div>
+      ) : null}
+
       {!remarksValid ? (
         <div className="form-error" style={{ marginTop: 8 }}>
           A reason is required when finishing short.
@@ -222,7 +247,9 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
           style={compact ? { padding: '4px 10px' } : undefined}
           title={
             finish
-              ? `Finish ${po.code}: credit the ${po.availableToClose} available, record ${po.remainingQty} lost`
+              ? max === 0
+                ? `Finish ${po.code}: nothing to credit, record all ${po.remainingQty} as lost`
+                : `Finish ${po.code}: credit the ${po.availableToClose} available, record ${po.remainingQty} lost`
               : `Credit ${qtyValid ? qtyNum : 0} of ${po.availableToClose} to stock`
           }
         >

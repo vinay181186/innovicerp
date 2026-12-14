@@ -6288,7 +6288,9 @@ export const productionOrderCloses = pgTable(
     index('production_order_closes_po_idx')
       .on(t.productionOrderId)
       .where(sql`${t.deletedAt} is null`),
-    check('production_order_closes_qty_check', sql`${t.qty} > 0`),
+    // 0143 — a close that credits nothing still records a line, so it can be
+    // reversed like any other (the reversal row is 0 too).
+    check('production_order_closes_qty_nonneg', sql`${t.qty} >= 0`),
     check('production_order_closes_lost_qty_check', sql`${t.lostQty} is null or ${t.lostQty} >= 0`),
     pgPolicy('production_order_closes_company_read', {
       for: 'select',

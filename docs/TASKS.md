@@ -333,6 +333,26 @@ it from **production**; that divergence should be a deliberate call.
 
 ---
 
+## Closed — Production Order close credited nothing and could not be undone (2026-09-24)
+
+**ID:** PO-CLOSE-1 (ADR-182, migration 0143)
+**Title:** Reported as "closed PRO-002, qty 11, stock still 0". A PO-linked JC credits stock only at the PO close (ADR-170), and the close credits only the LAST op's output — so a JC whose last op accepted nothing closes with 0 credited, the whole qty recorded as lost, and no ledger row for `reverse-close` to point at.
+**Status:** [~] CODE COMPLETE ON `test`, NOT COMMITTED, MIGRATION NOT APPLIED.
+
+**What shipped (branch `test`, worktree `wt-test`):**
+1. `apps/api/src/lib/production-order-close-guard.ts` — third branch: nothing available + JC done + produced nothing + no losses on record → refuse. Enforces what the file header had documented since ADR-170 but never checked. The two legitimate zero cases stay open (pieces credited already; settled-with-losses).
+2. `apps/web/.../production-orders/components/po-close-form.tsx` — amber alert when "Close short (finish)" is ticked with 0 available, naming the figures and saying it cannot be reversed; button tooltip tells the truth at 0.
+3. `apps/api/src/db/migrations/0143_production_order_close_zero_qty.sql` — widen `production_order_closes` qty CHECK to `>= 0` (0140's own `store_txn_id` comment already assumed such a row). Drops the old constraint **by definition, not by name**, so a differing auto-name cannot leave `qty > 0` in force.
+4. `apps/api/src/modules/production-orders/service.ts` — `closeProductionOrder` writes the ledger row unconditionally (`store_txn_id` null at 0); `reverseProductionOrderClose` skips its `store_transactions` leg at qty 0 (that table keeps its own `CHECK (qty > 0)`).
+5. `apps/api/src/db/schema.ts` — Drizzle check renamed to `production_order_closes_qty_nonneg`, kept in sync by hand per the migrations README.
+
+**Verification:** api typecheck PASS · web typecheck PASS · web lint PASS · api lint clean on all changed files (the 14 repo-wide errors are in untracked scratch files `src/db/_apply.mjs` and `src/db/_q.mjs`, not mine) · `production-order-close-guard.test.ts` **15/15** (11 pre-existing + 4 new).
+
+**DEPLOY-BLOCKING / next steps:**
+- Migration 0143 **not applied to TEST or PROD**. Deliberately queued behind 0140/0141/0142, which session `innovic-erp-ad` was pushing to PROD on 2026-09-24. The paired service change reads nothing new, but a 0-credit close will fail the CHECK until 0143 lands — apply it in the same window as the code.
+- Nothing committed. `wt-test` also holds no unrelated changes.
+- **Unresolved:** whether PRO-002 actually hit this, or credited 11 and was read on Available rather than In Stock (ADR-180 splits physical / reserved / available and the auto-booking moves the whole qty to Reserved). Its close ledger settles it — empty = this defect, one line for 11 = the reservation is holding them. Not checked; no DB access used.
+
 ## Active Task
 
 **ID:** REFACTOR-1 (legacy page-parity refactor track, 2026-07-15)

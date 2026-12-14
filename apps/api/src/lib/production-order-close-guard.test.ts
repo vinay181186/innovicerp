@@ -75,6 +75,54 @@ describe('closeBlockedReason (ADR-170 + partial close ADR-179)', () => {
     ).toBeNull();
   });
 
+  // The inconsistency the header names: the JC says it is done but its last op
+  // accepted nothing, and no NC explains where the pieces went. Before this
+  // branch existed, "Close short (finish)" credited 0, wrote the whole order
+  // off as lost, and left no ledger row to reverse.
+  it('blocks a complete JC whose last op accepted nothing, with no losses on record', () => {
+    expect(
+      closeBlockedReason({
+        ...base,
+        jcComputedStatus: 'complete',
+        jcFinishedQty: 0,
+        creditedQty: 0,
+      }),
+    ).toBe(
+      "Job Card IN-JC-26-00055 reads complete but its last operation has accepted nothing — there are 0 pieces to credit and no scrap or rework on record to account for them. Closing now would write the whole order off as lost. Check the last operation's entry first",
+    );
+  });
+
+  it('blocks a closed JC that produced nothing, with no losses on record', () => {
+    expect(
+      closeBlockedReason({ ...base, jcComputedStatus: 'closed', jcFinishedQty: 0 }),
+    ).toMatch(/^Job Card IN-JC-26-00055 reads closed but its last operation has accepted nothing/);
+  });
+
+  // The two neighbours of that rule, which must stay open: pieces were made and
+  // credited (finish writes off only the remainder), and every piece was lost
+  // with the NCs to prove it.
+  it('still allows finishing when pieces were credited but none are left to credit', () => {
+    expect(
+      closeBlockedReason({
+        ...base,
+        jcComputedStatus: 'complete',
+        jcFinishedQty: 48,
+        creditedQty: 48,
+      }),
+    ).toBeNull();
+  });
+
+  it('still allows a settled-with-losses JC that produced nothing', () => {
+    expect(
+      closeBlockedReason({
+        ...base,
+        jcComputedStatus: 'complete',
+        jcFinishedQty: 0,
+        jcSettledWithLosses: true,
+      }),
+    ).toBeNull();
+  });
+
   it('blocks a PO that is already fully closed, before looking at the JC', () => {
     expect(closeBlockedReason({ ...base, status: 'closed', jcComputedStatus: 'complete' })).toBe(
       'Production Order is already fully closed',

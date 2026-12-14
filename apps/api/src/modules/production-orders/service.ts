@@ -1118,35 +1118,46 @@ export async function closeProductionOrder(
       )[0]?.n ?? 0;
     const seq = priorCloses + 1;
 
-    if (creditNow > 0) {
-      const storeTxnId = await writeCloseStockTxn(tx, {
-        companyId,
-        itemId: current.itemId,
-        txnType: 'in',
-        qty: creditNow,
-        sourceRef: `${current.code}#${seq}`,
-        remarks: `Production Order ${current.code} close #${seq} — JC ${current.jcCodeText} credited ${creditNow} (${newCredited} of ${current.orderQty})`,
-        userId: user.id,
-      });
-      const closeRows = await tx
-        .insert(productionOrderCloses)
-        .values({
-          companyId,
-          productionOrderId: id,
-          qty: creditNow,
-          isReversal: false,
-          lostQty: input.finish ? lostQty : null,
-          storeTxnId,
-          remarks: input.remarks ?? null,
-          createdBy: user.id,
-          updatedBy: user.id,
-        })
-        .returning({ id: productionOrderCloses.id });
+    // Stock moves only when there are pieces to move; store_transactions keeps
+    // its own CHECK (qty > 0) and would reject a zero row.
+    const storeTxnId =
+      creditNow > 0
+        ? await writeCloseStockTxn(tx, {
+            companyId,
+            itemId: current.itemId,
+            txnType: 'in',
+            qty: creditNow,
+            sourceRef: `${current.code}#${seq}`,
+            remarks: `Production Order ${current.code} close #${seq} — JC ${current.jcCodeText} credited ${creditNow} (${newCredited} of ${current.orderQty})`,
+            userId: user.id,
+          })
+        : null;
 
+    // ADR-182 — the ledger records EVERY close, including a finish that credits
+    // nothing because every piece was lost. 0140 always meant it to (its
+    // store_txn_id is documented "null on a 0-credit short close") but its qty
+    // CHECK forbade the row until migration 0143, so such a close left no line
+    // for reverse-close to point at and could not be undone at all.
+    const closeRows = await tx
+      .insert(productionOrderCloses)
+      .values({
+        companyId,
+        productionOrderId: id,
+        qty: creditNow,
+        isReversal: false,
+        lostQty: input.finish ? lostQty : null,
+        storeTxnId,
+        remarks: input.remarks ?? null,
+        createdBy: user.id,
+        updatedBy: user.id,
+      })
+      .returning({ id: productionOrderCloses.id });
+
+    if (creditNow > 0) {
       // ADR-180 §D — book the pieces just credited to the order that ordered
       // them. Same transaction as the close and the stock credit: the three
-      // either all happen or none do. A close-short that credits nothing never
-      // reaches here, and a reversal has its own path.
+      // either all happen or none do. A close-short that credits nothing has
+      // no pieces to book, and a reversal has its own path.
       autoReserved = await autoReserveClosedStock(
         tx,
         {
@@ -1328,15 +1339,22 @@ export async function reverseProductionOrderClose(
           WHERE production_order_id = ${id}::uuid AND deleted_at IS NULL
         `)) as unknown as Array<{ n: number }>
       )[0]?.n ?? 0;
-    const storeTxnId = await writeCloseStockTxn(tx, {
-      companyId,
-      itemId: po.itemId,
-      txnType: 'out',
-      qty: close.qty,
-      sourceRef: `${po.code}#rev${ledgerCount + 1}`,
-      remarks: `Production Order ${po.code} — reversed close of ${close.qty}`,
-      userId: user.id,
-    });
+    // ADR-182 — a close that credited nothing has no stock to take back, and
+    // store_transactions rejects a zero row (CHECK qty > 0). The reversal is
+    // still recorded and still re-opens the order; only the stock leg is
+    // skipped.
+    const storeTxnId =
+      close.qty > 0
+        ? await writeCloseStockTxn(tx, {
+            companyId,
+            itemId: po.itemId,
+            txnType: 'out',
+            qty: close.qty,
+            sourceRef: `${po.code}#rev${ledgerCount + 1}`,
+            remarks: `Production Order ${po.code} — reversed close of ${close.qty}`,
+            userId: user.id,
+          })
+        : null;
     await tx.insert(productionOrderCloses).values({
       companyId,
       productionOrderId: id,
