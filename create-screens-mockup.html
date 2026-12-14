@@ -1,0 +1,368 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Create Screens — One Screen, No Scrolling</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&family=Source+Code+Pro:wght@400;600;700&display=swap">
+
+<!-- The app's OWN stylesheets, linked not copied, so what is measured here is
+     what the screen will do. -->
+<link rel="stylesheet" href="apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="apps/web/src/styles/innovic-theme.css">
+<link rel="stylesheet" href="apps/web/src/ui/forms/cluster-grid.css">
+
+<style>
+  body { margin: 0; background: #eef1f6; font-family: var(--font); }
+  .wrap { max-width: 1366px; margin: 0 auto; padding: 18px 16px 70px; }
+  h1 { font-family: var(--hfont); font-size: 19px; margin: 0 0 2px; color: #172b4d; }
+  h2 { font-family: var(--hfont); font-size: 16px; margin: 26px 0 2px; color: #172b4d; }
+  .sub { font-size: 12.5px; color: #4d5a6e; margin: 0 0 10px; line-height: 1.5; }
+  .decide { font-size: 12.5px; color: #172b4d; background: #fff8e6; border: 1px solid #f3d99b;
+    border-radius: 6px; padding: 7px 10px; margin: 0 0 8px; }
+  .decide b { font-weight: 700; }
+  /* No padding of its own: the frame must measure the SCREEN, not the demo card.
+     The app's page already supplies its own 16px content padding. */
+  .frame { background: var(--bg); border: 1px solid #cfd8e4; border-radius: 8px; padding: 0;
+    position: relative; overflow: hidden; }
+  .frame > .pghdr { padding-left: 14px; padding-right: 14px; }
+  .frame > .panel { margin-left: 14px; margin-right: 14px; }
+  .frame > .note { margin: 0 14px; padding-bottom: 12px; }
+  /* THE RULE that makes a create screen fit at ANY line count: the screen is a
+     column of fixed blocks plus ONE flexible block — the line table. The table
+     takes whatever height is left and scrolls inside itself; the page never
+     scrolls. Today the table is capped at `100vh - 220px`, which is taller than
+     the room left under the form, so the PAGE scrolls first — that is the bug
+     this fixes. (`min-height: 0` is what lets a flex child shrink below its
+     content; without it the rule does nothing.) */
+  .frame { display: flex; flex-direction: column; max-height: 604px; }
+  .frame > .panel.lines { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .frame > .panel.lines > .panel-body { flex: 1 1 auto; min-height: 0; }
+  .frame > .panel.lines .tbl-wrap { max-height: 100%; height: 100%; }
+  /* The total is the last thing read before Save, so it cannot be a row you
+     have to scroll to. It pins to the bottom of the scroll box; the header row
+     is already pinned to the top by the table standard. */
+  .frame > .panel.lines tfoot td {
+    position: sticky; bottom: 0; background: var(--bg2);
+    border-top: 2px solid var(--blue2); z-index: 4;
+  }
+  .scorecard { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #4d5a6e;
+    margin: 6px 0 10px; }
+  .scorecard b { color: #172b4d; font-variant-numeric: tabular-nums; }
+  .was { color: #b42318; text-decoration: line-through; }
+  .now { color: #027a48; font-weight: 700; }
+  /* page chrome stand-in, so the mock-up is measured against the real room */
+  .pghdr { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 6px 12px 8px; border-bottom: 1px solid var(--border);
+    margin-bottom: var(--panel-gap); }
+  .pghdr .ttl { font-family: var(--hfont); font-weight: 800; font-size: 15px; color: var(--text); }
+  .pghdr .idl { font-family: var(--mono); font-size: 12px; color: var(--text3); margin-left: 8px; }
+  .acts { display: flex; gap: 8px; align-items: center; }
+  .cl-cap { max-width: 120px; }
+  .cl-cap-md { max-width: 210px; }
+  .seq { counter-reset: s; list-style: none; padding: 0; margin: 6px 0 0;
+    display: flex; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+  .seq li { counter-increment: s; background: #eef2f7; border: 1px solid #d8e1ec;
+    border-radius: 20px; padding: 2px 10px; color: #172b4d; }
+  .seq li::before { content: counter(s) ". "; font-weight: 800; color: #4d5a6e; }
+  .note { font-size: 12px; color: #4d5a6e; margin: 8px 0 0; line-height: 1.5; }
+  .ro { height: var(--control-h); display: flex; align-items: center;
+    font-size: var(--fs-sm); color: var(--text); font-weight: 600; }
+  .fold { position: absolute; left: 0; right: 0; border-top: 2px dashed #d92d20;
+    pointer-events: none; }
+  .fold span { position: absolute; right: 4px; top: -9px; background: #d92d20; color: #fff;
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 3px; }
+  .fold.ok { border-top-color: #12b76a; } .fold.ok span { background: #12b76a; }
+</style>
+
+<div class="wrap">
+<h1>Create screens — fitted to one screen</h1>
+<p class="sub">Drawn with the app's own stylesheets at 1366&nbsp;px. The green line marks the bottom of a
+768&nbsp;px laptop screen once the top bar and tabs are taken off (604&nbsp;px of page). Fields are
+ordered the way the work actually happens, not the way the database stores them.</p>
+
+<!-- ══════════════════ 1. PRODUCTION ORDER ══════════════════ -->
+<h2>1 · Production Order — Create</h2>
+<div class="decide"><b>The decision:</b> how many of a plan's still-uncovered pieces to put on the
+shop floor now, on which route card, by when — and whether the material is actually in the store.</div>
+<ol class="seq"><li>Pick the plan</li><li>Read what is left</li><li>Say how many</li>
+<li>Confirm the route card</li><li>Set the date</li><li>Tick the material</li><li>Save</li></ol>
+<div class="scorecard">
+  <span>Height today <b class="was">574px</b> → <b class="now">~390px</b></span>
+  <span>Worst case today (4 banners) <b class="was">819px</b></span>
+  <span>Panels <b>1 → 1</b></span><span>Fields the user types <b>8 → 5</b></span>
+</div>
+<div class="frame" data-screen="Production Order">
+  <div class="pghdr">
+    <div><span class="ttl">New Production Order</span><span class="idl">IN-PRO-00042 · assigned on save</span></div>
+    <div class="acts">
+      <button class="btn btn-ghost btn-sm">Cancel</button>
+      <button class="btn btn-primary btn-sm">Save &amp; Create Job Card</button>
+    </div>
+  </div>
+  <div class="panel"><div class="panel-body">
+    <div class="cl-grid">
+      <!-- 1 — the one thing the user picks. Everything below is its answer. -->
+      <div class="cl-row">
+        <div class="cl-gut">Plan</div>
+        <div class="form-grp cl-span-2"><label class="form-label">Plan<span class="req">★</span></label>
+          <input class="innovic-input" value="PLN-0007 — QCR-T1-MAKE — Turned pin"></div>
+        <div class="cl-fact"><span class="cl-fact-k">SO / POL</span><span class="cl-fact-v">IN-SO-00024 · 20</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">Item</span><span class="cl-fact-v">QCR-T1-MAKE/A</span></div>
+      </div>
+      <!-- 2 — the account: context, then workings, ending on what is being ordered. -->
+      <div class="cl-row">
+        <div class="cl-gut">Quantity</div>
+        <div class="cl-fact"><span class="cl-fact-k">Plan Qty</span><span class="cl-fact-v is-num">50</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">Covered</span><span class="cl-fact-v is-num">20</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">Pending</span><span class="cl-fact-v is-num">30</span></div>
+        <div class="form-grp cl-lead"><label class="form-label">Order Qty<span class="req">★</span></label>
+          <input class="innovic-input cl-num cl-cap" value="30"></div>
+      </div>
+      <div class="cl-row">
+        <div class="cl-gut">Route</div>
+        <div class="form-grp cl-span-2"><label class="form-label">Route Card<span class="req">★</span></label>
+          <select class="innovic-select"><option>IN-RC-00006 · Rev 0 · 4 operations</option></select></div>
+        <div class="cl-fact"><span class="cl-fact-k">Plan Type</span><span class="cl-fact-v">Manufacture</span></div>
+        <div class="form-grp"><label class="form-label">PRO Target Date<span class="req">★</span></label>
+          <input class="innovic-input cl-cap-md" type="date" value="2026-10-30"></div>
+      </div>
+      <!-- 3 — the go/no-go sits WITH the material it is about, not in a banner. -->
+      <div class="cl-row">
+        <div class="cl-gut">Material</div>
+        <div class="cl-fact"><span class="cl-fact-k">RM Grade</span><span class="cl-fact-v">EN24</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">RM Size</span><span class="cl-fact-v">DIA 32</span></div>
+        <div class="form-grp"><label class="form-label">Actual Size</label>
+          <input class="innovic-input" placeholder="optional"></div>
+        <div class="form-grp"><label class="form-label">In the store<span class="req">★</span></label>
+          <label class="ro" style="gap:8px;font-weight:500"><input type="checkbox" style="width:16px;height:16px">
+            Material is in the store</label></div>
+      </div>
+      <div class="cl-row">
+        <div class="cl-gut">Remarks</div>
+        <div class="form-grp cl-span-4"><label class="form-label">Remarks</label>
+          <input class="innovic-input" placeholder="Optional"></div>
+      </div>
+    </div>
+  </div></div>
+  <p class="note"><b>Gone:</b> the PO No. input (it is already in the header), and the red
+  “Raw Material Available is required” banner that used to shout on first paint — the ★ on the tick
+  and the Save tooltip say it without costing 55&nbsp;px. The 12-fact plan strip is now the three
+  rows that answer the question being asked.</p>
+</div>
+
+<!-- ══════════════════ 2. DELIVERY CHALLAN ══════════════════ -->
+<h2>2 · Delivery Challan (Against PO) — Create</h2>
+<div class="decide"><b>The decision:</b> which PO the goods leave against, and how many of each line
+physically go out today — within what the shop floor allows.</div>
+<ol class="seq"><li>Pick the PO</li><li>Check who and what</li><li>Number and date</li>
+<li>Type how many go out</li><li>Save</li></ol>
+<div class="scorecard">
+  <span>Height today <b class="was">529px</b> (1 line) / <b class="was">797px</b> (5) → <b class="now">~400px</b> (5)</span>
+  <span>Row height <b class="was">67px</b> → <b class="now">33px</b></span>
+</div>
+<div class="frame" data-screen="Delivery Challan">
+  <div class="pghdr">
+    <div><span class="ttl">New OSP Delivery Challan</span><span class="idl">IN-DC-00031</span></div>
+    <div class="acts">
+      <button class="btn btn-ghost btn-sm">Cancel</button>
+      <button class="btn btn-primary btn-sm">Save DC</button>
+    </div>
+  </div>
+  <div class="panel"><div class="panel-body">
+    <div class="cl-grid">
+      <div class="cl-row">
+        <div class="cl-gut">Against</div>
+        <div class="form-grp"><label class="form-label">DC Against</label>
+          <select class="innovic-select"><option>Purchase Order</option><option>NC (return to vendor)</option><option>JW PO / DC</option></select></div>
+        <div class="cl-fact"><span class="cl-fact-k">PO No.</span><span class="cl-fact-v">IN-PO-00118</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">Vendor</span><span class="cl-fact-v">Precision Heat Treat</span></div>
+        <div class="cl-fact"><span class="cl-fact-k">Process</span><span class="cl-fact-v">Hardening</span></div>
+      </div>
+      <div class="cl-row">
+        <div class="cl-gut">Challan</div>
+        <div class="form-grp"><label class="form-label">DC No.<span class="req">★</span></label>
+          <input class="innovic-input mono cl-cap-md" value="IN-DC-00031"></div>
+        <div class="form-grp"><label class="form-label">DC Date<span class="req">★</span></label>
+          <input class="innovic-input cl-cap-md" type="date" value="2026-10-09"></div>
+        <div class="form-grp"><label class="form-label">Transporter</label>
+          <input class="innovic-input" placeholder="Transporter name"></div>
+        <div class="form-grp"><label class="form-label">Vehicle No.</label>
+          <input class="innovic-input cl-cap-md" placeholder="GJ-01-AB-1234"></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="panel lines">
+    <div class="panel-hdr"><span class="panel-title">Items to Send</span>
+      <span class="acts"><button class="btn btn-ghost btn-sm">Fill all pending</button></span></div>
+    <div class="panel-body" style="padding:0"><div class="tbl-wrap">
+      <table class="innovic-table tbl-grid tbl-edit" style="table-layout:fixed">
+        <thead><tr>
+          <th style="width:4%">Ln</th><th style="width:5%">POL</th>
+          <th style="width:15%">Item Code</th><th style="width:20%">Item Name</th>
+          <th class="th-num" style="width:7%">PO Qty</th><th style="width:5%">UOM</th>
+          <th class="th-num" style="width:8%">Can Send</th>
+          <th class="th-num" style="width:9%">Send Now<span class="req">★</span></th>
+          <th style="width:15%">Material</th><th style="width:12%">Remarks</th>
+        </tr></thead>
+        <tbody id="dc-rows"></tbody>
+      </table>
+    </div></div>
+  </div>
+  <p class="note"><b>Why it shrank:</b> the line Remarks box was a text area with a 56&nbsp;px floor,
+  so every row cost 67&nbsp;px whether or not anyone typed in it — one line box makes the row 33&nbsp;px.
+  “Can send now”, which used to be a second line of small print under every qty box, is its own column.</p>
+</div>
+
+<!-- ══════════════════ 3. SALES ORDER ══════════════════ -->
+<h2>3 · Sales Order — Create</h2>
+<div class="decide"><b>The decision:</b> commit the factory to this customer order — whose order and
+under which PO authority, which items at which drawing revision, how many, at what rate, by when.</div>
+<ol class="seq"><li>Who it is for</li><li>Their PO authority</li><li>Our number and dates</li>
+<li>The items</li><li>Check the total</li><li>Save</li></ol>
+<div class="scorecard">
+  <span>Height today <b class="was">716px</b> (1 line) / <b class="was">872px</b> (5) → <b class="now">~470px</b> (5)</span>
+  <span>Panels <b class="was">3</b> → <b class="now">2</b></span>
+  <span>Dead grid cells <b class="was">9 of 12</b> on one row → <b class="now">0</b></span>
+</div>
+<div class="frame" data-screen="Sales Order">
+  <div class="pghdr">
+    <div><span class="ttl">New SO / WO</span><span class="idl">IN-SO-00025 · assigned on save</span></div>
+    <div class="acts">
+      <button class="btn btn-ghost btn-sm">Cancel</button>
+      <button class="btn btn-ghost btn-sm">Save as Draft</button>
+      <button class="btn btn-primary btn-sm">Save SO</button>
+    </div>
+  </div>
+  <div class="panel"><div class="panel-body">
+    <div class="cl-grid">
+      <div class="cl-row">
+        <div class="cl-gut">Customer</div>
+        <div class="form-grp cl-span-2"><label class="form-label">Customer<span class="req">★</span></label>
+          <input class="innovic-input" value="Alstom Bharat Forge Power Ltd"></div>
+        <div class="form-grp"><label class="form-label">Client PO No.<span class="req">★</span></label>
+          <input class="innovic-input cl-cap-md" placeholder="their PO, or attach the email"></div>
+        <div class="form-grp"><label class="form-label">SO Type</label>
+          <select class="innovic-select cl-cap-md"><option>Component Manufacturing</option><option>Equipment</option></select></div>
+      </div>
+      <div class="cl-row">
+        <div class="cl-gut">Document</div>
+        <div class="form-grp"><label class="form-label">Internal SO No.<span class="req">★</span></label>
+          <input class="innovic-input mono fw-700 cl-cap-md" value="SO-2401"></div>
+        <div class="form-grp"><label class="form-label">SO Date<span class="req">★</span></label>
+          <input class="innovic-input cl-cap-md" type="date" value="2026-10-09"></div>
+        <div class="form-grp"><label class="form-label">Due Date</label>
+          <input class="innovic-input cl-cap-md" type="date" value="2026-11-30"></div>
+        <div class="form-grp"><label class="form-label">GST %</label>
+          <select class="innovic-select cl-cap"><option>18</option></select></div>
+      </div>
+      <div class="cl-row">
+        <div class="cl-gut">Remarks</div>
+        <div class="form-grp cl-span-4"><label class="form-label">Remarks</label>
+          <input class="innovic-input" placeholder="Optional"></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="panel lines">
+    <div class="panel-hdr"><span class="panel-title">Line Items</span>
+      <span class="acts">
+        <button class="btn btn-ghost btn-sm">Excel Template</button>
+        <button class="btn btn-ghost btn-sm">Import Excel</button>
+        <button class="btn btn-ghost btn-sm">+ Add Line</button>
+        <button class="btn btn-ghost btn-sm">+ Add Lot</button>
+      </span></div>
+    <div class="panel-body" style="padding:0"><div class="tbl-wrap">
+      <table class="innovic-table tbl-grid tbl-edit" style="table-layout:fixed">
+        <thead><tr>
+          <th style="width:4%">Ln</th>
+          <th style="width:16%">Item Code<span class="req">★</span></th>
+          <th style="width:6%">Rev<span class="req">★</span></th>
+          <th style="width:22%">Item Name</th>
+          <th style="width:7%">POL</th><th style="width:5%">UOM</th>
+          <th class="th-num" style="width:8%">Order Qty<span class="req">★</span></th>
+          <th class="th-num" style="width:9%">Rate</th>
+          <th class="th-num" style="width:11%">Amount</th>
+          <th style="width:12%"></th>
+        </tr></thead>
+        <tbody id="so-rows"></tbody>
+        <tfoot id="so-foot"></tfoot>
+      </table>
+    </div></div>
+  </div>
+  <p class="note"><b>Why it shrank:</b> five equal fields used to be 15 columns in a 12-column row, so
+  SO Type fell to its own line with 9 columns of nothing beside it. The empty Delivery Schedule panel
+  cost 92&nbsp;px before anyone pressed “+ Add Lot” — the button now lives with the other line actions
+  and the lots appear in the same table. The three stacked totals rows are one strip.</p>
+</div>
+
+<script>
+const N = Math.max(1, Number(new URLSearchParams(location.search).get('n') || 5));
+const money = (n) => '₹' + n.toLocaleString('en-IN');
+
+const DC = [
+  ['1','20','QCR-T1-MAKE/A','Turned pin, hardened','50','Nos','30','30'],
+  ['2','21','SHAFT-01/B','Drive shaft 50mm','20','Nos','20','20'],
+  ['3','22','PIN-07','Dowel pin','100','Nos','60','60'],
+  ['4','23','BRK-12','Bracket, welded','40','Nos','40','40'],
+  ['5','24','SPACER-9','Spacer ring','75','Nos','25','25'],
+];
+document.getElementById('dc-rows').innerHTML = Array.from({length:N},(_,i)=>DC[i%DC.length]).map((r,i)=>`
+  <tr>
+    <td class="td-num mono fw-700">${i+1}</td>
+    <td class="mono">${r[1]}</td>
+    <td class="td-code">${r[2]}</td>
+    <td class="text2">${r[3]}</td>
+    <td class="td-num mono">${r[4]}</td>
+    <td>${r[5]}</td>
+    <td class="td-num mono fw-700" style="color:var(--green2)">${r[6]}</td>
+    <td class="td-num"><input class="innovic-input td-num" value="${r[7]}"></td>
+    <td><input class="innovic-input" placeholder="optional"></td>
+    <td><input class="innovic-input" placeholder="optional"></td>
+  </tr>`).join('');
+
+const SO = [
+  ['QCR-T1-MAKE','A','Turned pin, hardened','20','Nos',10,250],
+  ['SHAFT-01','B','Drive shaft 50mm','21','Nos',4,1800],
+  ['PIN-07','0','Dowel pin','22','Nos',50,35],
+  ['BRK-12','C','Bracket, welded','23','Nos',8,640],
+  ['SPACER-9','0','Spacer ring','24','Nos',25,90],
+];
+const rows = Array.from({length:N},(_,i)=>SO[i%SO.length]);
+document.getElementById('so-rows').innerHTML = rows.map((r,i)=>`
+  <tr>
+    <td class="td-num mono fw-700">${i+1}</td>
+    <td><input class="innovic-input" value="${r[0]}"></td>
+    <td><input class="innovic-input" value="${r[1]}" style="text-transform:uppercase"></td>
+    <td class="text2">${r[2]}</td>
+    <td><input class="innovic-input" value="${r[3]}"></td>
+    <td>${r[4]}</td>
+    <td class="td-num"><input class="innovic-input td-num" value="${r[5]}"></td>
+    <td class="td-num"><input class="innovic-input td-num" value="${r[6]}"></td>
+    <td class="td-num mono fw-700">${money(r[5]*r[6])}</td>
+    <td><button class="btn btn-ghost btn-sm">▸ More</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--red2)">🗑</button></td>
+  </tr>`).join('');
+const sub = rows.reduce((a,r)=>a+r[5]*r[6],0), gst = Math.round(sub*0.18);
+document.getElementById('so-foot').innerHTML = `
+  <tr>
+    <td colspan="6" class="text3" style="text-align:left">${rows.length} items · ${rows.reduce((a,r)=>a+r[5],0)} pcs</td>
+    <td colspan="2" class="td-num">Subtotal <b class="mono">${money(sub)}</b>
+      &nbsp;·&nbsp; GST 18% <b class="mono" style="color:var(--amber2)">${money(gst)}</b></td>
+    <td class="td-num mono fw-700" style="color:var(--green2)">${money(sub+gst)}</td>
+    <td class="text3" style="font-size:11px">Grand Total</td>
+  </tr>`;
+
+// Fold marker — floats OVER each frame so it cannot change what it measures.
+const FOLD = 604;
+requestAnimationFrame(() => {
+  for (const el of document.querySelectorAll('[data-screen]')) {
+    const h = Math.round(el.getBoundingClientRect().height);
+    const fits = h <= FOLD;
+    const f = document.createElement('div');
+    f.className = 'fold' + (fits ? ' ok' : '');
+    f.style.top = (fits ? h : FOLD) + 'px';
+    f.innerHTML = `<span>${fits ? h + 'px — fits' : 'fold — ' + (h - FOLD) + 'px below'}</span>`;
+    el.appendChild(f);
+  }
+});
+</script>
+</div>

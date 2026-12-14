@@ -1,0 +1,267 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BOM Create — Fit One Screen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&family=Source+Code+Pro:wght@400;600;700&display=swap">
+
+<!-- The app's OWN stylesheets, linked not copied, so what is measured here is
+     what the screen does. -->
+<link rel="stylesheet" href="apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="apps/web/src/styles/innovic-theme.css">
+<link rel="stylesheet" href="apps/web/src/ui/forms/cluster-grid.css">
+
+<style>
+  body { margin: 0; background: #eef1f6; font-family: var(--font); }
+  .wrap { max-width: 1366px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-family: var(--hfont); font-size: 20px; margin: 18px 0 4px; color: #172b4d; }
+  .sub { font-size: 13px; color: #4d5a6e; margin: 0 0 14px; }
+  .frame { background: var(--bg); border: 1px solid #cfd8e4; border-radius: 8px; padding: 12px;
+    position: relative; }
+  .screenline { position: relative; }
+  /* The fold: 768px-tall laptop, minus browser chrome and the app's top nav. */
+  /* The fold floats OVER the frame — it must not take part in the layout it
+     is measuring. */
+  .fold { position: absolute; left: 0; right: 0; border-top: 2px dashed #d92d20;
+    pointer-events: none; }
+  .fold span { position: absolute; right: 4px; top: -9px; background: #d92d20; color: #fff;
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 3px; letter-spacing: .06em; }
+  .fold.ok { border-top-color: #12b76a; }
+  .fold.ok span { background: #12b76a; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .08em;
+    text-transform: uppercase; padding: 3px 8px; border-radius: 4px; }
+  .tag-now { background: #fef3f2; color: #b42318; border: 1px solid #fecdca; }
+  .tag-new { background: #ecfdf3; color: #027a48; border: 1px solid #a6f4c5; }
+  .pghdr { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 12px; background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius2); margin-bottom: var(--panel-gap); }
+  .pghdr .ttl { font-family: var(--hfont); font-weight: 800; font-size: 15px; color: var(--text); }
+  .rm-box { border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 8px 10px 10px; background: var(--bg3); min-width: 0; max-width: 520px; }
+  .rm-cap { font-size: 11px; font-weight: 700; margin-bottom: 6px; color: var(--text3); }
+  .ro-cell { color: var(--text2); }
+  .rm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .toolbar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+  .note { font-size: 12.5px; color: #4d5a6e; margin: 10px 0 0; line-height: 1.55; }
+  .note b { color: #172b4d; }
+  /* A value the user cannot type reads as text, not as an empty input box. */
+  /* A number does not get a 460px box just because its cell is 460px wide.
+     The CELL stays full width (the grid must not break); the INPUT is capped.
+     Per-field cap here, not a change to the shared ClusterGrid primitive —
+     other screens use that and are owned elsewhere. */
+  .cl-cap { max-width: 120px; }
+  .cl-cap-md { max-width: 210px; }
+  .ro-fact { height: var(--control-h); display: flex; align-items: center;
+    font-size: var(--fs-sm); color: var(--text); font-weight: 600; }
+</style>
+
+<div class="wrap">
+
+<h1>BOM — Create</h1>
+<p class="sub">Both versions drawn with the app's own stylesheets at 1366&nbsp;px. The red line is the
+fold on a 768&nbsp;px-tall laptop: anything below it needs scrolling.</p>
+
+<!-- ─────────────────────────── TODAY ─────────────────────────── -->
+<p><span class="tag tag-now">Today</span></p>
+<div class="frame" id="frame-now">
+
+  <div class="pghdr">
+    <div class="ttl">New BOM</div>
+    <div class="toolbar">
+      <button class="btn btn-ghost btn-sm">Cancel</button>
+      <button class="btn btn-primary btn-sm">Save BOM</button>
+    </div>
+  </div>
+
+  <div class="panel" id="now-p1">
+    <div class="panel-hdr"><span class="panel-title">BOM Details</span></div>
+    <div class="panel-body">
+      <div class="form-grid-12">
+        <div class="form-grp f-sm"><label class="form-label">BOM No.<span class="req">★</span></label><input class="innovic-input" value="BOM-0007"></div>
+        <div class="form-grp f-md"><label class="form-label">BOM Name<span class="req">★</span></label><input class="innovic-input" value="Gearbox assembly"></div>
+        <div class="form-grp f-sm"><label class="form-label">BOM Status</label><select class="innovic-input"><option>Active</option></select></div>
+        <div class="form-grp f-xs"><label class="form-label">BOM Rev</label><input class="innovic-input" value="1" disabled></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="now-p2">
+    <div class="panel-hdr"><span class="panel-title">Parent Item</span></div>
+    <div class="panel-body">
+      <div class="form-grid-12">
+        <div class="form-grp f-md"><label class="form-label">Item Code<span class="req">★</span></label><input class="innovic-input" value="QCR-T1-MAKE"></div>
+        <div class="form-grp f-lg"><label class="form-label">Item Name</label><input class="innovic-input" value="Turned pin" disabled></div>
+        <div class="form-grp f-xs"><label class="form-label">Qty<span class="req">★</span></label><input class="innovic-input td-num" value="1"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="now-p3">
+    <div class="panel-hdr"><span class="panel-title">Child Items</span>
+      <span class="text3 mono" style="font-size:12px" id="now-count"></span></div>
+    <div class="panel-body" style="padding:0">
+      <div class="tbl-wrap">
+      <table class="innovic-table tbl-grid tbl-edit">
+        <thead><tr>
+          <th class="th-num" style="width:44px">Sr No</th>
+          <th style="min-width:160px">Item Code<span class="req">★</span></th>
+          <th style="min-width:200px">Item Name</th>
+          <th class="th-num" style="width:100px">Qty / Set<span class="req">★</span></th>
+          <th style="width:150px">BOM Type</th>
+          <th style="width:48px"></th>
+        </tr></thead>
+        <tbody id="now-rows"></tbody>
+      </table>
+      </div>
+      <div class="panel-body toolbar">
+        <button class="btn btn-ghost">+ Add Child Item</button>
+        <button class="btn btn-ghost">Excel Template</button>
+        <button class="btn btn-ghost">Import Excel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────────────────── PROPOSED ───────────────────────── -->
+<p style="margin-top:26px"><span class="tag tag-new">Proposed</span></p>
+<div class="frame" id="frame-new">
+
+  <div class="pghdr">
+    <div class="ttl">New BOM</div>
+    <div class="toolbar">
+      <button class="btn btn-ghost btn-sm">Cancel</button>
+      <button class="btn btn-primary btn-sm">Save BOM</button>
+    </div>
+  </div>
+
+  <!-- Two panels become ONE. The group names move into the left gutter, so
+       naming them costs no height (screen-layout-method rule 5). -->
+  <div class="panel" id="new-p1">
+    <div class="panel-body">
+      <div class="cl-grid">
+        <div class="cl-row">
+          <div class="cl-gut">BOM</div>
+          <div class="form-grp"><label class="form-label">BOM No.<span class="req">★</span></label><input class="innovic-input cl-cap-md" value="BOM-0007"></div>
+          <div class="form-grp"><label class="form-label">BOM Name<span class="req">★</span></label><input class="innovic-input" value="Gearbox assembly"></div>
+          <div class="form-grp"><label class="form-label">BOM Status</label><select class="innovic-input cl-cap-md"><option>Active</option></select></div>
+          <div class="form-grp"><label class="form-label">BOM Rev</label><input class="innovic-input cl-num cl-cap" value="1" disabled></div>
+        </div>
+        <div class="cl-row">
+          <div class="cl-gut">Parent</div>
+          <div class="form-grp"><label class="form-label">Item Code<span class="req">★</span></label><input class="innovic-input cl-cap-md" value="QCR-T1-MAKE"></div>
+          <div class="form-grp" style="grid-column:span 2"><label class="form-label">Item Name</label>
+            <div class="ro-fact">Turned pin</div></div>
+          <div class="form-grp"><label class="form-label">Qty<span class="req">★</span></label><input class="innovic-input cl-num cl-cap" value="1"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Raw material stops being a second row per line and becomes two COLUMNS
+       (screen-layout-method rule 9: editable fields are columns). The buttons
+       move into the panel header, so the body is the table and nothing else. -->
+  <div class="panel" id="new-p2">
+    <div class="panel-hdr">
+      <span class="panel-title">Child Items <span class="text3 mono" style="font-size:12px;font-weight:400" id="new-count"></span></span>
+      <span class="toolbar">
+        <button class="btn btn-ghost btn-sm">+ Add</button>
+        <button class="btn btn-ghost btn-sm">Excel Template</button>
+        <button class="btn btn-ghost btn-sm">Import Excel</button>
+      </span>
+    </div>
+    <div class="panel-body" style="padding:0">
+      <div class="tbl-wrap">
+      <table class="innovic-table tbl-grid tbl-edit">
+        <thead><tr>
+          <th class="th-num" style="width:44px">Sr No</th>
+          <th style="width:170px">Item Code<span class="req">★</span></th>
+          <th style="min-width:180px">Item Name</th>
+          <th class="th-num" style="width:88px">Qty / Set<span class="req">★</span></th>
+          <th style="width:128px">BOM Type</th>
+          <th style="width:150px">RM Grade</th>
+          <th style="width:150px">RM Size</th>
+          <th style="width:44px"></th>
+        </tr></thead>
+        <tbody id="new-rows"></tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="note" id="verdict"></p>
+
+<script>
+const BASE = [
+  ['SHAFT-01', 'Drive shaft 50mm', '2', 'Manufacture', 'EN24', 'DIA 32'],
+  ['PIN-07',   'Dowel pin',        '4', 'Buy',         'EN8',  'DIA 10'],
+  ['BRK-12',   'Bracket, welded',  '1', 'Outsource',   'MS',   'DIA 24'],
+];
+// ?n=8 to see a longer BOM — the scrolling complaint is about real part counts.
+const N = Math.max(1, Number(new URLSearchParams(location.search).get('n') || 3));
+const PARTS = Array.from({ length: N }, (_, i) => BASE[i % BASE.length]);
+const sel = (v, opts) => `<select class="innovic-input">${opts.map(o => `<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
+const TYPES = ['Manufacture', 'Buy', 'Outsource'];
+
+// TODAY — every part costs TWO rows: the part, then a raw-material bracket.
+document.getElementById('now-rows').innerHTML = PARTS.map((p, i) => `
+  <tr>
+    <td class="td-num mono fw-700">${i + 1}</td>
+    <td><input class="innovic-input" value="${p[0]}"></td>
+    <td><input class="innovic-input" value="${p[1]}" disabled></td>
+    <td class="td-num"><input class="innovic-input td-num" value="${p[2]}"></td>
+    <td>${sel(p[3], TYPES)}</td>
+    <td><button class="btn btn-ghost btn-sm" style="color:var(--red2)">🗑</button></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td colspan="5" style="white-space:normal">
+      <div class="rm-box">
+        <div class="rm-cap">Raw Material</div>
+        <div class="rm-fields">
+          <div class="form-grp"><label class="form-label">RM Grade</label><input class="innovic-input" value="${p[4]}"></div>
+          <div class="form-grp"><label class="form-label">RM Size</label><input class="innovic-input" value="${p[5]}"></div>
+        </div>
+      </div>
+    </td>
+  </tr>`).join('');
+
+// PROPOSED — one row per part, raw material as two more columns.
+document.getElementById('new-rows').innerHTML = PARTS.map((p, i) => `
+  <tr>
+    <td class="td-num mono fw-700">${i + 1}</td>
+    <td><input class="innovic-input" value="${p[0]}"></td>
+    <td class="ro-cell">${p[1]}</td>
+    <td class="td-num"><input class="innovic-input td-num" value="${p[2]}"></td>
+    <td>${sel(p[3], TYPES)}</td>
+    <td><input class="innovic-input" value="${p[4]}"></td>
+    <td><input class="innovic-input" value="${p[5]}"></td>
+    <td><button class="btn btn-ghost btn-sm" style="color:var(--red2)">🗑</button></td>
+  </tr>`).join('');
+
+document.getElementById('new-count').textContent = `${PARTS.length} of ${PARTS.length} filled`;
+document.getElementById('now-count').textContent = `${PARTS.length} of ${PARTS.length} lines filled`;
+
+// Measure, and draw the fold on each frame. 768px screen - ~120px browser
+// chrome - ~44px app top nav = 604px of page before a scroll starts.
+const FOLD = 604;
+requestAnimationFrame(() => {
+  for (const id of ['frame-now', 'frame-new']) {
+    const el = document.getElementById(id);
+    const h = Math.round(el.getBoundingClientRect().height);
+    el.dataset.h = h;
+    const fold = document.createElement('div');
+    const fits = h <= FOLD;
+    fold.className = 'fold' + (fits ? ' ok' : '');
+    fold.innerHTML = `<span>${fits ? 'fits on one screen' : 'fold — ' + (h - FOLD) + 'px below needs scrolling'}</span>`;
+    fold.style.top = (fits ? h : FOLD) + 'px';
+    el.appendChild(fold);
+  }
+  const a = +document.getElementById('frame-now').dataset.h;
+  const b = +document.getElementById('frame-new').dataset.h;
+  document.getElementById('verdict').innerHTML =
+    `Measured at 1366&nbsp;px with <b>${PARTS.length} child items</b>: today <b>${a}px</b>, proposed <b>${b}px</b> ` +
+    `(<b>${a - b}px</b> shorter). Each extra child item costs <b>~110px</b> today and <b>~28px</b> proposed.`;
+});
+</script>
+</div>

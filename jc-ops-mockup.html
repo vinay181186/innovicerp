@@ -1,0 +1,223 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Job Card — Operations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&family=Source+Code+Pro:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="apps/web/src/styles/innovic-theme.css">
+
+<style>
+  body { margin: 0; background: #eef1f6; font-family: var(--font); }
+  .wrap { max-width: 1366px; margin: 0 auto; padding: 18px 16px 70px; }
+  h1 { font-family: var(--hfont); font-size: 19px; margin: 0 0 2px; color: #172b4d; }
+  h2 { font-family: var(--hfont); font-size: 15px; margin: 24px 0 6px; color: #172b4d; }
+  .sub { font-size: 12.5px; color: #4d5a6e; margin: 0 0 12px; line-height: 1.5; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .08em;
+    text-transform: uppercase; padding: 3px 8px; border-radius: 4px; }
+  .tag-now { background: #fef3f2; color: #b42318; border: 1px solid #fecdca; }
+  .tag-new { background: #ecfdf3; color: #027a48; border: 1px solid #a6f4c5; }
+  .frame { background: var(--bg); border: 1px solid #cfd8e4; border-radius: 8px; padding: 0;
+    position: relative; overflow: hidden; }
+  .frame > * { margin-left: 14px; margin-right: 14px; }
+  .scorecard { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #4d5a6e;
+    margin: 6px 0 8px; }
+  .scorecard b { color: #172b4d; font-variant-numeric: tabular-nums; }
+  .was { color: #b42318; text-decoration: line-through; } .now { color: #027a48; font-weight: 700; }
+  .note { font-size: 12px; color: #4d5a6e; margin: 8px 0 12px; line-height: 1.55; }
+  .note b { color: #172b4d; }
+  /* ── faithful replica of ONE operation card as it is built today
+       (jc-op-edit-card.tsx: 4px rail, body padding 10/14, group 132,
+        machine 172, second block marginTop 10 gap 22) ── */
+  .opcard { display: flex; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg2); margin-bottom: 8px; }
+  .opcard .rail { width: 4px; background: var(--cyan); border-radius: 9px 0 0 9px; }
+  .opcard .body { flex: 1; min-width: 0; padding: 10px 14px; }
+  .opcard .r1 { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .opcard .r2 { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; margin-top: 10px; }
+  .opcard .r3 { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .seclbl { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--text3); margin-bottom: 4px; }
+  .machname { font-size: 11px; color: var(--cyan); margin-top: 2px; min-height: 13px; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; }
+  .chip { border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; background: var(--bg3); }
+  .chip i { display: block; font-style: normal; font-size: 10px; color: var(--text3); }
+  .chip b { font-size: 12px; }
+  .setup { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sf i { display: block; font-style: normal; font-size: 10px; color: var(--text3); margin-bottom: 2px; }
+  .seq { font-family: var(--mono); font-weight: 700; padding: 0 6px; }
+  /* proposed: the add row that sits INSIDE the table, always at the end */
+  tr.addrow td { background: var(--bg3); }
+  tr.addrow .btn { margin-right: 6px; }
+  .fold { position: absolute; left: 0; right: 0; border-top: 2px dashed #d92d20; pointer-events: none; }
+  .fold span { position: absolute; right: 4px; top: -9px; background: #d92d20; color: #fff;
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 3px; }
+  .fold.ok { border-top-color: #12b76a; } .fold.ok span { background: #12b76a; }
+</style>
+
+<div class="wrap">
+<h1>Job Card — Edit · Operations</h1>
+<p class="sub">Drawn with the app's own stylesheets at 1366&nbsp;px. The green line is the bottom of a
+768&nbsp;px laptop screen (604&nbsp;px of page). Add <code>?n=8</code> to the URL for a longer route.</p>
+
+<!-- ───────────────── TODAY ───────────────── -->
+<h2><span class="tag tag-now">Today</span> &nbsp;one bordered card per operation</h2>
+<div class="scorecard">
+  <span>One operation costs <b class="was">~190px</b></span>
+  <span>Visible without scrolling <b class="was">2–3 ops</b></span>
+  <span>“+ Add Op” is at the TOP; the new row appears at the BOTTOM, off screen</span>
+</div>
+<div class="frame" data-screen="Today">
+  <div class="panel" style="margin-top:14px">
+    <div class="panel-hdr"><span class="panel-title">Operations</span>
+      <span style="display:flex;gap:8px;align-items:center">
+        <span class="text3" style="font-size:11px">5 ops + 1 QC</span>
+        <button class="btn btn-ghost btn-sm">+ Add Op</button>
+        <button class="btn btn-sm" style="color:var(--green2);border:1px solid rgba(34,197,94,.3)">+ Add QC Op</button>
+        <button class="btn btn-sm" style="color:var(--amber2);border:1px solid rgba(245,158,11,.4)">+ Add Outsource Op</button>
+      </span></div>
+    <div class="panel-body" id="today-cards"></div>
+  </div>
+</div>
+
+<!-- ───────────────── PROPOSED ───────────────── -->
+<h2><span class="tag tag-new">Proposed</span> &nbsp;the same table the Route Card already uses</h2>
+<div class="scorecard">
+  <span>One operation <b class="was">~190px</b> → <b class="now">33px</b></span>
+  <span>Visible without scrolling <b class="was">2–3</b> → <b class="now">12+</b></span>
+  <span>Add row sits at the END of the list, where the new line appears</span>
+</div>
+<div class="frame" data-screen="Proposed">
+  <div class="panel lines" style="margin-top:14px">
+    <div class="panel-hdr"><span class="panel-title">Operations</span>
+      <span style="display:flex;gap:8px;align-items:center">
+        <span class="text3" style="font-size:11px">5 ops + 1 QC · 2.4 h/pc</span>
+      </span></div>
+    <div class="panel-body" style="padding:0"><div class="tbl-wrap">
+      <table class="innovic-table tbl-ctr tbl-edit" style="table-layout:fixed">
+        <thead><tr>
+          <th style="width:42px">Op</th>
+          <th style="width:130px">Group</th>
+          <th style="width:150px">Machine / Vendor<span class="req">★</span></th>
+          <th>Operation<span class="req">★</span></th>
+          <th class="th-num" style="width:88px">Cycle (min)</th>
+          <th style="width:96px">Program No.</th>
+          <th style="width:84px">Tool No.</th>
+          <th class="th-num" style="width:76px">Lead Days</th>
+          <th style="width:62px"></th>
+        </tr></thead>
+        <tbody id="new-rows"></tbody>
+        <tfoot><tr class="addrow">
+          <td></td>
+          <td colspan="8" style="text-align:left">
+            <button class="btn btn-primary btn-sm">+ Add Operation</button>
+            <button class="btn btn-sm" style="color:var(--green2);border:1px solid rgba(34,197,94,.3)">+ Inspection</button>
+            <button class="btn btn-sm" style="color:var(--amber2);border:1px solid rgba(245,158,11,.4)">+ Outsourced op</button>
+            <span class="text3" style="font-size:11px;margin-left:8px">the new row opens here, ready to type</span>
+          </td>
+        </tr></tfoot>
+      </table>
+    </div></div>
+  </div>
+</div>
+<p class="note"><b>What changes, and why.</b>
+<br>1 · <b>Cards become rows.</b> The same operations are already edited as a table on the Route Card
+screen — two screens, one job, two different shapes. The table is the house rule for line items.
+<br>2 · <b>Adding happens where the row appears.</b> The three Add buttons move to the last row of the
+list, so the new operation opens under your cursor instead of below the fold. The counter and the
+cycle total stay in the panel header.
+<br>3 · <b>The quantity tiles leave the editor.</b> Produced / Deviated / Rejected are read-only and
+belong on the Job Card's status screen, not inside a box you are typing in. They were the second
+block of every card.
+<br>4 · <b>Per-row actions (move up, move down, delete) go into the row's ⋯ menu</b>, as every other
+list in the app now does.
+<br>5 · <b>QC and Outsourced rows keep their colour</b> — tinted row plus a badge in the Group column,
+exactly as the Route Card shows them. Vendor and cost/pc sit in the Machine&nbsp;/&nbsp;Vendor and
+Lead Days columns for an outsourced row.</p>
+
+<script>
+const N = Math.max(1, Number(new URLSearchParams(location.search).get('n') || 6));
+const OPS = [
+  ['10','VMC group','cnc-1','Turning','12','PRG-001','T01','', 'process'],
+  ['20','VMC group','cnc-2','Milling','18','PRG-014','T07','', 'process'],
+  ['30','—','Precision Heat Treat','Hardening','','','','3','outsource'],
+  ['40','VMC group','vmc-1','Grinding','9','PRG-022','T03','', 'process'],
+  ['50','—','QC','Final Inspection','','','','', 'qc'],
+  ['60','VMC group','cnc-1','Deburring','4','','T11','', 'process'],
+];
+const rows = Array.from({length:N},(_,i)=>OPS[i%OPS.length]);
+const tint = (k) => k==='qc' ? 'var(--green3)' : k==='outsource' ? 'var(--amber3)' : '';
+const rail = (k) => k==='qc' ? 'var(--green2)' : k==='outsource' ? 'var(--amber2)' : 'var(--cyan)';
+
+// ── TODAY: rebuild one card per op, with the real paddings and widths.
+document.getElementById('today-cards').innerHTML = rows.map((o,i)=>`
+  <div class="opcard">
+    <div class="rail" style="background:${rail(o[8])}"></div>
+    <div class="body">
+      <div class="r1">
+        <span class="seq">${o[0]}</span>
+        ${o[8]==='process' ? `<div style="width:132px"><input class="innovic-input" value="${o[1]}"></div>` : ''}
+        <div style="width:172px">
+          ${o[8]==='qc' ? `<span class="tag" style="background:var(--green3);color:var(--green2)">QC</span>`
+            : o[8]==='outsource' ? `<span class="tag" style="background:var(--amber3);color:var(--amber2)">Outsource</span>`
+            : `<input class="innovic-input" value="${o[2]}"><div class="machname">turning</div>`}
+        </div>
+        <div style="flex:1;min-width:180px"><input class="innovic-input" value="${o[3]}" placeholder="Operation name ★"></div>
+      </div>
+      <div class="r2">
+        <div style="flex:1 1 300px;min-width:0">
+          <div class="seclbl">Quantities</div>
+          <div class="chips">
+            <div class="chip"><i>Planned</i><b class="mono">50</b></div>
+            <div class="chip"><i>Produced</i><b class="mono">—</b></div>
+            <div class="chip"><i>Deviated</i><b class="mono">—</b></div>
+            <div class="chip"><i>Rejected</i><b class="mono">—</b></div>
+          </div>
+        </div>
+        <div>
+          <div class="seclbl">Setup</div>
+          <div class="setup">
+            <div class="sf" style="width:72px"><i>Cycle (min)</i><input class="innovic-input" style="font-size:12px;width:100%" value="${o[4]}"></div>
+            <div class="sf" style="width:140px"><i>Program</i><input class="innovic-input" style="font-size:11px;width:100%" value="${o[5]}"></div>
+            <div class="sf" style="width:90px"><i>Tool no.</i><input class="innovic-input" style="font-size:11px;width:100%" value="${o[6]}"></div>
+            <div class="sf" style="width:180px"><i>Tool details</i><input class="innovic-input" style="font-size:11px;width:100%" placeholder="Insert, fixtures, setup notes"></div>
+          </div>
+        </div>
+      </div>
+      <div class="r3">
+        <button class="btn btn-ghost btn-sm">↑</button>
+        <button class="btn btn-ghost btn-sm">↓</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--red2)">Remove</button>
+      </div>
+    </div>
+  </div>`).join('');
+
+// ── PROPOSED: one row per op, Route Card's own columns.
+document.getElementById('new-rows').innerHTML = rows.map((o,i)=>`
+  <tr style="${tint(o[8]) ? `background:${tint(o[8])}` : ''}">
+    <td class="mono fw-700">${o[0]}</td>
+    <td>${o[8]==='process' ? `<input class="innovic-input" value="${o[1]}">`
+          : `<span class="tag" style="background:${o[8]==='qc'?'var(--green3)':'var(--amber3)'};color:${o[8]==='qc'?'var(--green2)':'var(--amber2)'}">${o[8]==='qc'?'QC':'OSP'}</span>`}</td>
+    <td><input class="innovic-input" value="${o[2]}"></td>
+    <td><input class="innovic-input" value="${o[3]}"></td>
+    <td class="td-num"><input class="innovic-input td-num" value="${o[4]}"></td>
+    <td><input class="innovic-input" value="${o[5]}"></td>
+    <td><input class="innovic-input" value="${o[6]}"></td>
+    <td class="td-num"><input class="innovic-input td-num" value="${o[7]}"></td>
+    <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+  </tr>`).join('');
+
+const FOLD = 604;
+requestAnimationFrame(() => {
+  for (const el of document.querySelectorAll('[data-screen]')) {
+    const h = Math.round(el.getBoundingClientRect().height);
+    const fits = h <= FOLD;
+    const f = document.createElement('div');
+    f.className = 'fold' + (fits ? ' ok' : '');
+    f.style.top = (fits ? h : FOLD) + 'px';
+    f.innerHTML = `<span>${fits ? h + 'px — fits' : 'fold — ' + (h - FOLD) + 'px below'}</span>`;
+    el.appendChild(f);
+  }
+});
+</script>
+</div>
