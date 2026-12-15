@@ -16,6 +16,7 @@ import { cellText, isFilterableColumn } from './cell-text';
 import {
   activeFilterCount,
   applySortFilter,
+  asExclusion,
   detectType,
   distinctValues,
   type ColumnFilter,
@@ -151,6 +152,7 @@ export function useSortFilterTable<T>(input: DataTableProps<T>): SortFilterTable
     return applySortFilter(rows.length, colsFor(cache, ids), state, today).map((i) => rows[i] as T);
   }, [work, cache, state, rows, today, isServer]);
 
+  const scoped = input.sortFilterScope !== undefined;
   const outCols = useMemo((): Array<DataTableColumn<T>> => {
     // A list that shows only part of its rows cannot filter them in the
     // browser — its column names say why instead of opening a menu.
@@ -220,12 +222,29 @@ export function useSortFilterTable<T>(input: DataTableProps<T>): SortFilterTable
             filter={state.filters[cid]}
             getMenu={() => menuFor(cid)}
             onSort={(d) => setSort(cid, d)}
-            onFilter={(fl) => setFilter(cid, fl)}
+            onFilter={(fl) => {
+              const was = state.filters[cid];
+              const left = was?.kind === 'values' ? was.not : undefined;
+              setFilter(cid, fl && scoped ? asExclusion(fl, menuFor(cid).values, left) : fl);
+            }}
           />
         ),
       };
     });
-  }, [on, live, work, filterable, cache, columns, state, hasCallerSort, today, isServer, setState]);
+  }, [
+    on,
+    live,
+    work,
+    filterable,
+    cache,
+    columns,
+    state,
+    hasCallerSort,
+    today,
+    isServer,
+    setState,
+    scoped,
+  ]);
 
   // ADR-336: tell the page's Print / Export buttons what is on screen. A layout
   // effect, so it is set before the user can click; emptied when the table goes.

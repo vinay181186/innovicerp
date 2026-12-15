@@ -169,6 +169,7 @@ export function PendingEntriesTab(): React.JSX.Element {
           table={() => pendingTable(shownEntries())}
           disabled={data.rows.length === 0}
           printsTable
+          filter={() => filterWords(term, view.current?.filterText)}
           fileName={`pending-entries-${data.today}`}
           sheetName="Pending Entries"
           onPrint={(company) =>

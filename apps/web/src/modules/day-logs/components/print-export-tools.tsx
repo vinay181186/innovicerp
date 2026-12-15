@@ -16,6 +16,7 @@ export function PrintExportTools({
   table,
   disabled: off,
   printsTable = false,
+  filter,
   fileName,
   sheetName,
   onPrint,
@@ -25,6 +26,8 @@ export function PrintExportTools({
   disabled: boolean;
   /** Print writes the same shown rows, so no rows = no print. */
   printsTable?: boolean | undefined;
+  /** The search and ▾ filters in words, read at the click; '' = none. */
+  filter?: (() => string) | undefined;
   fileName: string;
   sheetName: string;
   onPrint: (company: Company | undefined) => boolean;
@@ -60,7 +63,7 @@ export function PrintExportTools({
             disabled: off,
             onClick: () => {
               const t = readTable();
-              if (t) exportCsv(t, fileName);
+              if (t) exportCsv(t, fileName, filter?.());
             },
           },
           {
@@ -69,7 +72,7 @@ export function PrintExportTools({
             onClick: () => {
               const t = readTable();
               if (!t) return;
-              exportXlsx(t, fileName, sheetName).then(
+              exportXlsx(t, fileName, sheetName, filter?.()).then(
                 () => setErr(null),
                 (e: unknown) => setErr(errText(e, 'Could not build the Excel file.')),
               );

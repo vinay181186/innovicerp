@@ -30,6 +30,9 @@ const DATE_WORDS: Partial<Record<DateOp, string>> = { on: 'on', before: 'before'
 /** A longer tick list is counted, so the line stays one line. */
 const MAX_NAMED = 3;
 
+/** A ticked date is stored raw (`2026-11-30T20:00:00Z`): say the India day. */
+const valueText = (v: string): string => (/^\d{4}-\d{2}-\d{2}/.test(v) ? fmtDate(v) : v);
+
 function dateText(f: Extract<ColumnFilter, { kind: 'date' }>): string {
   const preset = DATE_PRESETS.find((d) => d.op === f.op);
   if (preset) return preset.label;
@@ -39,10 +42,15 @@ function dateText(f: Extract<ColumnFilter, { kind: 'date' }>): string {
 }
 
 export function filterWords(label: string, f: ColumnFilter): string {
-  if (f.kind === 'values')
+  if (f.kind === 'values') {
+    if (f.not)
+      return f.not.length <= MAX_NAMED
+        ? `${label}: all but ${f.not.map(valueText).join(', ')}`
+        : `${label}: ${f.not.length} left out`;
     return f.values.length <= MAX_NAMED
-      ? `${label}: ${f.values.join(', ')}`
+      ? `${label}: ${f.values.map(valueText).join(', ')}`
       : `${label}: ${f.values.length} ticked`;
+  }
   if (f.kind === 'text') return `${label} ${TEXT_WORDS[f.op]} "${f.q.trim()}"`;
   if (f.kind === 'date') return `${label}: ${dateText(f)}`;
   return f.op === 'between'
