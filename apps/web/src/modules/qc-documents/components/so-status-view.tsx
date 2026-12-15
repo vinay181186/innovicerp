@@ -15,7 +15,7 @@ import { soNoWithInternal } from '@/lib/so-number';
 import { OrderSelect } from '@/modules/order-options/components/order-select';
 import { SoStatusBadge } from '@/modules/sales-orders/components/so-status-badge';
 import { useSoQcStatus } from '@/modules/so-qc-status/api';
-import { DataTable, Panel, ROW_TINT } from '@/ui/data';
+import { DataTable, Panel, ROW_TINT, useTableView } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { ListHeader, PageState } from '@/ui/layout';
 import { soStatusExportSpec, withSoStatusExportValues } from '../lib/export';
@@ -48,6 +48,7 @@ export function SoStatusView({ tabs }: { tabs: React.ReactNode }): React.JSX.Ele
 
   const lines = useMemo(() => detail.data?.lines ?? [], [detail.data]);
   const order = detail.data?.so ?? null;
+  const view = useTableView<SoQcLine>();
   const columns = useMemo(
     () =>
       withSoStatusExportValues(
@@ -55,7 +56,7 @@ export function SoStatusView({ tabs }: { tabs: React.ReactNode }): React.JSX.Ele
       ),
     [order],
   );
-  // ADR-310 — the shared Export: the chosen SO's lines, as loaded on screen.
+  // ADR-310 — the shared Export: the chosen SO's lines shown after the ▾ filters.
   const exportSpec = useMemo(
     () =>
       selectedSo
@@ -65,9 +66,10 @@ export function SoStatusView({ tabs }: { tabs: React.ReactNode }): React.JSX.Ele
             defaultHidden: SO_STATUS_DETAIL_IDS,
             soCode: selectedSo.code,
             rows: lines,
+            viewRef: view,
           })
         : undefined,
-    [columns, selectedSo, lines],
+    [columns, selectedSo, lines, view],
   );
 
   return (
@@ -152,11 +154,12 @@ export function SoStatusView({ tabs }: { tabs: React.ReactNode }): React.JSX.Ele
               tableKey={TABLE_KEYS.qcDocsStatus}
               columns={columns}
               rows={lines}
+              viewRef={view}
               rowKey={(l) => l.soLineId}
               emptyText="No lines on this SO yet."
               defaultHidden={SO_STATUS_DETAIL_IDS}
               showTotals
-              totalsLabel={`Total (${lines.length} lines)`}
+              totalsLabel="Total"
               rowClassName={(l) => ROW_TINT_BY_OVERALL[l.overall]}
               renderExpanded={(l) =>
                 hasDetail(l) && expandedKeys.has(l.soLineId) ? <SoStatusExpanded l={l} /> : null

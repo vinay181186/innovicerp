@@ -13,7 +13,7 @@ import { usePersistentState } from '@/lib/use-persistent-state';
 import { useMyCompany } from '@/modules/settings/api';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon } from '@/ui/core';
-import { DataTable, EmptyState, Panel } from '@/ui/data';
+import { DataTable, EmptyState, Panel, useTableView } from '@/ui/data';
 import { ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
@@ -29,7 +29,14 @@ import {
   type ShowKind,
   showsKind,
 } from '../lib/days';
-import { dayTitle, exportDayExcel, printDay, sourceLine } from '../lib/export';
+import {
+  type DayTables,
+  dayTitle,
+  exportDayExcel,
+  printDay,
+  shownOrders,
+  sourceLine,
+} from '../lib/export';
 import '../so-jwso-status.css';
 
 /** `from` is the kept range's From date, or `home` when the day was opened
@@ -48,6 +55,9 @@ export const soJwsoDayRoute = createRoute({
   component: SoJwsoDayPage,
 });
 
+/** Keeps the ▾ filters when Previous / Next day changes the address. */
+const FILTER_SCOPE = '/so-jwso-status/day';
+
 /** Height of ReportShell's sticky header band — where the table headings stop. */
 function useBandHeight(ref: React.RefObject<HTMLDivElement | null>): number {
   const [h, setH] = useState(0);
@@ -63,13 +73,14 @@ function useBandHeight(ref: React.RefObject<HTMLDivElement | null>): number {
   return h;
 }
 
-/** "SO wise summary · 31 SOs" — the day table's name on its toolbar line. */
-function tableTitle(kind: 'SO' | 'JWSO', n: number): React.JSX.Element {
+/** "SO wise summary · 31 SOs" ("5 of 31 SOs" when filtered) — the day table's
+ *  name on its toolbar line. */
+function tableTitle(kind: 'SO' | 'JWSO', shown: number, n: number): React.JSX.Element {
   return (
     <>
       {kind} wise summary
       <span className="sjs-count">
-        {n} {kind}
+        {shown < n ? `${shown} of ${n}` : n} {kind}
         {n === 1 ? '' : 's'}
       </span>
     </>
@@ -88,6 +99,8 @@ function SoJwsoDayPage(): React.JSX.Element {
   const headTop = useBandHeight(rootRef);
   const soColumns = useMemo(() => orderColumns('SO No.'), []);
   const jwsoColumns = useMemo(() => orderColumns('JWSO No.'), []);
+  const soView = useTableView<OrderStatusRow>();
+  const jwsoView = useTableView<OrderStatusRow>();
 
   const d = q.data;
   const today = d?.today ?? todayIst();
@@ -116,11 +129,23 @@ function SoJwsoDayPage(): React.JSX.Element {
     else void navigate({ to: '/job-work-orders/$id', params: { id: r.orderId } });
   };
 
+  /** Read at the click: the rows on screen. Null (and a message) when none. */
+  const readTables = (): DayTables | null => {
+    if (!d) return null;
+    const t: DayTables = {
+      so: showsKind(show, 'SO') ? shownOrders(soView.current, d.soRows, d.soTotal) : null,
+      jwso: showsKind(show, 'JWSO') ? shownOrders(jwsoView.current, d.jwsoRows, d.jwsoTotal) : null,
+    };
+    if ((t.so?.rows.length ?? 0) + (t.jwso?.rows.length ?? 0) > 0) return t;
+    toast.info('Nothing to export for the current filter.');
+    return null;
+  };
   const onExcel = async (): Promise<void> => {
-    if (!d) return;
+    const tables = readTables();
+    if (!d || !tables) return;
     setExporting(true);
     try {
-      await exportDayExcel(d, show);
+      await exportDayExcel(d, show, tables);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
     } finally {
@@ -128,7 +153,8 @@ function SoJwsoDayPage(): React.JSX.Element {
     }
   };
   const onPrint = (): void => {
-    if (d && !printDay(d, company, show)) toast.error('Allow popups to print.');
+    const tables = readTables();
+    if (d && tables && !printDay(d, company, show, tables)) toast.error('Allow popups to print.');
   };
 
   const hasRows = !!d && d.source !== 'none';
@@ -155,7 +181,9 @@ function SoJwsoDayPage(): React.JSX.Element {
           <Panel bodyPadding="none" className="sjs-panel">
             <DataTable<OrderStatusRow>
               tableKey={TABLE_KEYS.soJwsoDaySo}
-              toolbarTitle={tableTitle('SO', d.soRows.length)}
+              toolbarTitleOf={(shown) => tableTitle('SO', shown, d.soRows.length)}
+              sortFilterScope={FILTER_SCOPE}
+              viewRef={soView}
               columns={soColumns}
               rows={d.soRows}
               rowKey={(r) => r.orderId}
@@ -172,7 +200,9 @@ function SoJwsoDayPage(): React.JSX.Element {
           <Panel bodyPadding="none" className="sjs-panel">
             <DataTable<OrderStatusRow>
               tableKey={TABLE_KEYS.soJwsoDayJwso}
-              toolbarTitle={tableTitle('JWSO', d.jwsoRows.length)}
+              toolbarTitleOf={(shown) => tableTitle('JWSO', shown, d.jwsoRows.length)}
+              sortFilterScope={FILTER_SCOPE}
+              viewRef={jwsoView}
               columns={jwsoColumns}
               rows={d.jwsoRows}
               rowKey={(r) => r.orderId}

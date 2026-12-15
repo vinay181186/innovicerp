@@ -13,7 +13,7 @@
 import type { TeamDayLogRow } from '@innovic/shared';
 import { useState } from 'react';
 import { matchesSearchTerm, normalizeSearchTerm } from '@/components/shared/search-match';
-import { DataTable, ROW_TINT } from '@/ui/data';
+import { DataTable, ROW_TINT, useTableView } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { Banner } from '@/ui/feedback';
 import { Input, SearchInput } from '@/ui/forms';
@@ -21,7 +21,7 @@ import { PageState } from '@/ui/layout';
 import { useDayLogAccess, useTeamDayLogs } from '../api';
 import { teamTable } from '../lib/export';
 import { errText } from '../lib/format';
-import { printTeamDayLogs } from '../lib/print-day-log';
+import { filterWords, printTeamDayLogs } from '../lib/print-day-log';
 import { DayLogHistoryModal } from './day-log-history';
 import { PrintExportTools } from './print-export-tools';
 import { teamColumns } from './team-day-logs-columns';
@@ -39,6 +39,7 @@ export function TeamDayLogsTab({
   const query = useTeamDayLogs(date);
   const team = query.data;
   const [term, setTerm] = useState('');
+  const view = useTableView<TeamDayLogRow>();
   const canSeeHistory = Boolean(useDayLogAccess().data?.canSeeHistory);
   const [historyOf, setHistoryOf] = useState<TeamDayLogRow | null>(null);
 
@@ -57,6 +58,8 @@ export function TeamDayLogsTab({
   const rows = needle
     ? team.rows.filter((r) => matchesSearchTerm([r.userName], needle))
     : team.rows;
+  // Read at the click: the rows on screen after the search and the ▾ filters.
+  const shownRows = (): TeamDayLogRow[] => view.current?.rows ?? rows;
 
   return (
     <div>
@@ -89,10 +92,19 @@ export function TeamDayLogsTab({
         {query.isFetching ? <span className="text3">⟳ Updating…</span> : null}
         <span style={{ flex: 1 }} />
         <PrintExportTools
-          table={teamTable(team)}
+          table={() => teamTable(shownRows())}
+          disabled={team.rows.length === 0}
+          printsTable
           fileName={`team-day-logs-${team.date}`}
           sheetName="Team Day Logs"
-          onPrint={(company) => printTeamDayLogs(team, company)}
+          onPrint={(company) =>
+            printTeamDayLogs(
+              team.date,
+              shownRows(),
+              filterWords(term, view.current?.filterText),
+              company,
+            )
+          }
         />
       </div>
       {query.isError ? <Banner tone="error">{errText(query.error)}</Banner> : null}
@@ -113,6 +125,7 @@ export function TeamDayLogsTab({
         tableKey={TABLE_KEYS.teamDayLogs}
         columns={teamColumns()}
         rows={rows}
+        viewRef={view}
         rowKey={(r) => r.userId}
         rowClassName={(r) => (r.notEntered ? ROW_TINT.notEntered : undefined)}
         empty={needle ? 'No users match.' : 'No one to show for this day.'}

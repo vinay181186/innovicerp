@@ -173,3 +173,20 @@ describe('paginator, ADR-278 opt-in attributes', () => {
     expect(document.querySelectorAll('.page > table > colgroup')).toHaveLength(2);
   });
 });
+
+// ADR-336 — A4 on its side: the same rules on a 210mm-high page.
+describe('paginator, data-landscape', () => {
+  it('breaks at the landscape height and repeats the headings', () => {
+    const avail = 210 * MM - HEAD - FOOT_H - FOOT_RESERVE;
+    const h = Math.floor(avail / 3);
+    const line = (n: string): string => row(n, h, 'data-carry-head="cols"');
+    paginate(
+      row('cols', h, 'data-head-for="cols" data-keep-next') + line('1') + line('2') + line('3'),
+      'data-landscape data-page-foot="f"',
+    );
+    expect(pages()).toEqual([
+      ['cols', '1', '2'],
+      ['cols', '3'],
+    ]);
+  });
+});

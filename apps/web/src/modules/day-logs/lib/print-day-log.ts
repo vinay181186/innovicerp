@@ -2,7 +2,7 @@
 // table, no box-in-box): the Team Day Logs table and Pending Entries. One person's
 // day prints in print-my-day-log.ts or print-day-log-history.ts (ADR-288).
 
-import type { Company, DayLogPendingResponse, TeamDayLogResponse } from '@innovic/shared';
+import type { Company, DayLogPendingRow, TeamDayLogRow } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
 import { buildDocCompany } from '@/lib/print/company';
 import { esc } from '@/lib/print/doc-print';
@@ -45,32 +45,49 @@ function wrap(company: Company | null | undefined, title: string, rows: string):
   </article>`;
 }
 
+/** The search box and the ▾ filters in one line; '' when neither applies. */
+export function filterWords(search: string, filterText: string | undefined): string {
+  const term = search.trim();
+  return [term ? `Search: ${term}` : '', filterText].filter(Boolean).join(' · ');
+}
+
+/** The sheet's top rows: the day, then the filter when one applies. */
+function topRows(label: string, day: string, filter: string, columns: number): string {
+  const row = (k: string, v: string): string =>
+    `<tr><td class="k">${esc(k)}</td><td colspan="${columns - 1}">${esc(v)}</td></tr>`;
+  return row(label, fmtDate(day)) + (filter ? row('Filter', filter) : '');
+}
+
 export function printPendingEntries(
-  data: DayLogPendingResponse,
+  today: string,
+  rows: readonly DayLogPendingRow[],
+  filter: string,
   company: Company | null | undefined,
 ): boolean {
-  const t = pendingTable(data.rows);
-  const head = `<tr><td class="k">As on</td><td colspan="${t.columns.length - 1}">${esc(fmtDate(data.today))}</td></tr>`;
+  const t = pendingTable(rows);
+  const head = topRows('As on', today, filter, t.columns.length);
   const html = wrap(
     company,
     'Pending Entries',
     head + grid(t, ['sr_no', 'pending_date', 'week_day', 'days_pending', 'reply_state'], ['user']),
   );
-  const name = `Pending Entries ${data.today}`;
+  const name = `Pending Entries ${today}`;
   return openSheetHtmlWindow(name, html, DL_STYLE, undefined, name);
 }
 
 export function printTeamDayLogs(
-  team: TeamDayLogResponse,
+  date: string,
+  rows: readonly TeamDayLogRow[],
+  filter: string,
   company: Company | null | undefined,
 ): boolean {
-  const t = teamTable(team);
-  const head = `<tr><td class="k">Date</td><td colspan="${t.columns.length - 1}">${esc(fmtDate(team.date))}</td></tr>`;
+  const t = teamTable(rows);
+  const head = topRows('Date', date, filter, t.columns.length);
   const html = wrap(
     company,
     'Team Day Logs',
     head + grid(t, ['first_start', 'last_stop', 'work_hours', 'entries'], ['user']),
   );
-  const name = `Team Day Logs ${team.date}`;
+  const name = `Team Day Logs ${date}`;
   return openSheetHtmlWindow(name, html, DL_STYLE, undefined, name);
 }

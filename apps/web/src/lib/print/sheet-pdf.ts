@@ -23,8 +23,8 @@ export function pdfFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'document';
 }
 
-const PAGE_W = 210;
-const PAGE_H = 297;
+const A4_SHORT = 210;
+const A4_LONG = 297;
 const MARGIN = 9;
 
 /** Render the sheet off-screen and save it as `<fileName>.pdf`. */
@@ -54,13 +54,25 @@ export async function downloadHtmlPdf(html: string, fileName: string): Promise<v
     const doc = frame.contentDocument;
     if (!doc?.body) throw new Error('Could not prepare the document. Try again.');
     await doc.fonts?.ready;
+    // ADR-336: a data-landscape sheet is A4 on its side.
+    const wide = doc.querySelector('.sheet[data-landscape]') !== null;
+    const PAGE_W = wide ? A4_LONG : A4_SHORT;
+    const PAGE_H = wide ? A4_SHORT : A4_LONG;
+    if (wide) {
+      frame.style.width = `${A4_LONG}mm`;
+      frame.style.height = `${A4_SHORT}mm`;
+    }
 
     // The sheet paginator split the rows into one `.page` per sheet of paper
     // (each with its own letterhead); each becomes one PDF page, so no row is
     // cut and the count matches the "1 of N" in the document box. A document
     // without pages is one picture, sliced into A4 pages.
     const pages = [...doc.querySelectorAll<HTMLElement>('.page')];
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pdf = new jsPDF({
+      unit: 'mm',
+      format: 'a4',
+      orientation: wide ? 'landscape' : 'portrait',
+    });
     const maxW = PAGE_W - 2 * MARGIN;
     const maxH = PAGE_H - 2 * MARGIN;
     if (pages.length > 0) {
