@@ -213,6 +213,7 @@ export function dayLinesHtml<T>(
       2 +
       Math.max(
         longestWord(c.header) + 1,
+        i === 0 ? 'Total'.length + 1 : 0,
         ...body.map((b) => Math.min(MAX_CHARS, (b[i] ?? '').length)),
       ),
   );
