@@ -162,18 +162,38 @@ export function fileSlug(s: string): string {
   );
 }
 
-export function exportCsv(t: ExportTable, baseName: string): void {
+/** A filtered file says so: in its name, in the Activity Log and, in Excel, on
+ *  a line above the headings (a CSV stays plain rows). ADR-336. */
+const fileBase = (baseName: string, filter: string): string =>
+  filter ? `${baseName}-filtered` : baseName;
+const logExport = (t: ExportTable, baseName: string, filter: string): void =>
+  void postExportLog({
+    listTitle: `Day Log · ${baseName}`,
+    rowCount: t.rows.length,
+    ...(filter ? { filterSummary: filter.slice(0, 500) } : {}),
+  });
+
+export function exportCsv(t: ExportTable, baseName: string, filter = ''): void {
   const cols = t.columns.map((c) => ({ ...c, type: 'text' as const }));
-  downloadCsv(`${baseName}.csv`, rowsToCsv(cols, t.rows));
-  void postExportLog({ listTitle: `Day Log · ${baseName}`, rowCount: t.rows.length });
+  downloadCsv(`${fileBase(baseName, filter)}.csv`, rowsToCsv(cols, t.rows));
+  logExport(t, baseName, filter);
 }
 
-export async function exportXlsx(t: ExportTable, baseName: string, sheet: string): Promise<void> {
+export async function exportXlsx(
+  t: ExportTable,
+  baseName: string,
+  sheet: string,
+  filter = '',
+): Promise<void> {
   const data = t.rows.map((r) => Object.fromEntries(t.columns.map((c) => [c.label, r[c.key]])));
   const XLSX = await import('xlsx');
-  const ws = XLSX.utils.json_to_sheet(data, { header: t.columns.map((c) => c.label) });
+  const ws = XLSX.utils.aoa_to_sheet(filter ? [[`Filter: ${filter}`], []] : []);
+  XLSX.utils.sheet_add_json(ws, data, {
+    header: t.columns.map((c) => c.label),
+    origin: filter ? 'A3' : 'A1',
+  });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheet);
-  XLSX.writeFile(wb, `${baseName}.xlsx`);
-  void postExportLog({ listTitle: `Day Log · ${baseName}`, rowCount: t.rows.length });
+  XLSX.writeFile(wb, `${fileBase(baseName, filter)}.xlsx`);
+  logExport(t, baseName, filter);
 }

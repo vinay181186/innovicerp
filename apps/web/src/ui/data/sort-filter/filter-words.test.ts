@@ -6,6 +6,8 @@ describe('filterWords', () => {
   it.each<[ColumnFilter, string]>([
     [{ kind: 'values', values: ['SMS India'] }, 'X: SMS India'],
     [{ kind: 'values', values: ['a', 'b', 'c', 'd'] }, 'X: 4 ticked'],
+    [{ kind: 'values', values: ['2026-11-30T20:00:00.000Z'] }, 'X: 01-12-2026'],
+    [{ kind: 'values', values: ['a', 'b'], not: ['SMS'] }, 'X: all but SMS'],
     [{ kind: 'text', op: 'contains', q: ' sms ' }, 'X contains "sms"'],
     [{ kind: 'num', op: 'gte', a: 5 }, 'X ≥ 5'],
     [{ kind: 'num', op: 'between', a: 1, b: 9 }, 'X 1 to 9'],

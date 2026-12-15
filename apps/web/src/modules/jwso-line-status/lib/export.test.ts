@@ -51,6 +51,12 @@ describe('day lines as shown', () => {
     expect(s.title).toEqual(['JWSO lines on 15-12-2026', '2 of 173 lines · Customer: SMS <India>']);
   });
 
+  it('a fraction and a big qty read as on screen', () => {
+    const d = shown([{ item: '1', customer: 'A', qty: 2.3 - 1.1 + 125000 }]);
+    expect(dayLinesSheet(d).rows[0]?.[3]).toBe(125001.2);
+    expect(dayLinesHtml(d, null)).toContain('1,25,001.2<');
+  });
+
   it('PDF: landscape, repeated headings, same rows and total, filter words escaped', () => {
     document.body.innerHTML = dayLinesHtml(shown(ROWS), null);
     const cells = (sel: string): string[][] =>

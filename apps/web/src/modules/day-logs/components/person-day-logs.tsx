@@ -34,6 +34,7 @@ import { dayLogDayQuery, usePersonDay } from '../api';
 import { personDayTable, fileSlug } from '../lib/export';
 import { fmtDate } from '@/lib/date';
 import { errText, firstName, istStamp } from '../lib/format';
+import { filterWords } from '../lib/print-day-log';
 import { dayLogFileName, printDayLog } from '../lib/print-my-day-log';
 import { sortEntries } from '../lib/sheet';
 import { printHistoryAtClick, readCompany } from './day-log-history';
@@ -272,6 +273,7 @@ export function PersonDayLogs({
         <PrintExportTools
           table={() => personDayTable(p, view.current?.rows ?? shown)}
           disabled={p.entries.length === 0}
+          filter={() => filterWords(term, view.current?.filterText)}
           fileName={`day-log-${fileSlug(p.userName)}-${p.date}`}
           sheetName="Day Log"
           onPrint={() => printPerson(qc, p)}

@@ -95,6 +95,7 @@ export function TeamDayLogsTab({
           table={() => teamTable(shownRows())}
           disabled={team.rows.length === 0}
           printsTable
+          filter={() => filterWords(term, view.current?.filterText)}
           fileName={`team-day-logs-${team.date}`}
           sheetName="Team Day Logs"
           onPrint={(company) =>

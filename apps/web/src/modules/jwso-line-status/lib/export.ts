@@ -10,6 +10,7 @@ import {
   type JwsoLineHead,
   type JwsoLineStatusDay,
   type JwsoPctRow,
+  QTY_DECIMALS,
   type TableLayout,
 } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
@@ -198,7 +199,13 @@ export function dayLinesHtml<T>(
   );
   const cell = (tag: string, i: number): string => `<td${ctr[i] ? ' class="ctr"' : ''}>${tag}</td>`;
   const body = d.rows.map((r, ri) =>
-    cols.map((c) => d.textOf[c.id]?.(r) ?? cellText(c.col, r, ri) ?? ''),
+    cols.map((c) => {
+      const own = d.textOf[c.id]?.(r);
+      if (own !== undefined) return own;
+      // A qty as on screen: never 1.1999999999999997, and grouped like the Total.
+      const v = c.col.kind === 'num' ? c.col.exportValue?.(r) : undefined;
+      return typeof v === 'number' ? fmtQty(v, '0') : (cellText(c.col, r, ri) ?? '');
+    }),
   );
   // Fixed widths from the text, so every page of a long list lines up.
   const chars = cols.map(
@@ -245,19 +252,25 @@ export function printDay<T>(d: DayLinesShown<T>, company: Company | null | undef
   return openSheetHtmlWindow(name, dayLinesHtml(d, company), LINES_STYLE, undefined, name);
 }
 
+/** 2.3 − 1.1 is 1.2, not 1.1999999999999997. */
+const roundQty = (n: number): number => Number(n.toFixed(QTY_DECIMALS));
+
 /** The same rows and columns as one Excel sheet, with the Total row. */
 export function dayLinesSheet<T>(d: DayLinesShown<T>): ExcelSheet {
   const rows = d.rows.map((r, i) =>
     d.columns.map((c): ExcelCell => {
       const own = d.textOf[c.id]?.(r);
-      if (own === undefined) return exportCell(c, r, i);
+      if (own === undefined) {
+        const v = exportCell(c, r, i);
+        return typeof v === 'number' ? roundQty(v) : v;
+      }
       return own === '—' ? null : own; // an empty cell, not a dash
     }),
   );
   const total = d.columns.map((c, i): ExcelCell => {
     if (i === 0) return 'Total';
     if (typeof c.col.total !== 'function') return null;
-    return rows.reduce((n, r) => n + (typeof r[i] === 'number' ? r[i] : 0), 0);
+    return roundQty(rows.reduce((n, r) => n + (typeof r[i] === 'number' ? r[i] : 0), 0));
   });
   return {
     name: 'JWSO lines',

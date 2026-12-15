@@ -24,7 +24,14 @@ export type DateOp = 'on' | 'before' | 'after' | 'between' | DatePreset;
 
 /** One column's filter. `values` is Excel's tick list (display texts, BLANK for empty cells). */
 export type ColumnFilter =
-  | { kind: 'values'; values: string[] }
+  | {
+      kind: 'values';
+      values: string[];
+      /** The values UNTICKED, when the user left only a few out of a table whose
+       *  rows change under the filter (`sortFilterScope`): a value that was not
+       *  there at the time then shows instead of silently counting as unticked. */
+      not?: string[] | undefined;
+    }
   | { kind: 'text'; op: TextOp; q: string }
   | { kind: 'num'; op: NumOp; a: number; b?: number | undefined }
   | { kind: 'date'; op: DateOp; from?: string | undefined; to?: string | undefined };
@@ -154,7 +161,7 @@ export const DATE_PRESETS: Array<{ op: DatePreset; label: string }> = [
 export function matches(f: ColumnFilter, text: string | null, today: string): boolean {
   switch (f.kind) {
     case 'values':
-      return f.values.includes(text ?? BLANK);
+      return f.not ? !f.not.includes(text ?? BLANK) : f.values.includes(text ?? BLANK);
     case 'text': {
       const q = f.q.trim().toLowerCase();
       if (q === '') return true;
@@ -185,6 +192,20 @@ export function matches(f: ColumnFilter, text: string | null, today: string): bo
       return (!from || d >= from) && (!to || d <= to);
     }
   }
+}
+
+/** A tick list as "all but these" when fewer values are unticked than ticked
+ *  (see `not`); ticking just a few stays "only these". `earlier` = values left
+ *  out before that the list does not offer now. */
+export function asExclusion(
+  f: ColumnFilter,
+  offered: string[],
+  earlier: string[] = [],
+): ColumnFilter {
+  if (f.kind !== 'values') return f;
+  const not = offered.filter((v) => !f.values.includes(v));
+  if (not.length === 0 || not.length >= f.values.length) return f;
+  return { ...f, not: [...not, ...earlier.filter((v) => !offered.includes(v))] };
 }
 
 /** Is this filter complete enough to apply? (An empty contains / a range with no ends is not.) */
@@ -335,7 +356,13 @@ export function sanitizeState(raw: unknown): SfState {
         Array.isArray(c.values) &&
         c.values.every((v) => typeof v === 'string')
       )
-        filters[id] = { kind: 'values', values: c.values as string[] };
+        filters[id] = {
+          kind: 'values',
+          values: c.values as string[],
+          ...(Array.isArray(c.not) && c.not.length > 0 && c.not.every((v) => typeof v === 'string')
+            ? { not: c.not as string[] }
+            : {}),
+        };
       else if (c.kind === 'text' && typeof c.q === 'string' && TEXT_OPS.includes(String(c.op)))
         filters[id] = { kind: 'text', op: c.op as TextOp, q: c.q };
       else if (

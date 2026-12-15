@@ -17197,6 +17197,8 @@ Entries and a person's Day Log.
 - The sheet says which filter was used. A total is summed from the rows written.
 - `toolbarTitleOf(shown)` for titles that count rows; `sortFilterScope` keeps the filters when only
   the day in the address changes (both by-day reports).
+- A tick filter kept across days that leaves only a few values out is stored as "all but these"
+  (`not`), so a customer who first appears on another day is not hidden. Ticking a few = only those.
 - JWSO Line / Qty Status day page: PDF and Excel hold the visible columns (Columns ▾). Excel there
   is one sheet built in the browser; the 5-sheet file (ADR-333) stays on the days page.
 - Print: opt-in `data-landscape` + `SHEET_LANDSCAPE_STYLE` (A4 on its side) for wide tables.

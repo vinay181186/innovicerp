@@ -84,7 +84,14 @@ export function MenuBody(p: MenuBodyProps): ReactElement {
   const [to, setTo] = useState(f?.kind === 'date' ? (f.to ?? '') : '');
   const [search, setSearch] = useState('');
   const [checked, setChecked] = useState<Set<string>>(
-    () => new Set(f?.kind === 'values' ? f.values : p.values),
+    () =>
+      new Set(
+        f?.kind !== 'values'
+          ? p.values
+          : f.not
+            ? p.values.filter((v) => !f.not?.includes(v))
+            : f.values,
+      ),
   );
 
   const shown = useMemo(() => {
