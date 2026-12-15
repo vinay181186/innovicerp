@@ -228,7 +228,7 @@ describe('buildCustomerJwsoWorkbook', () => {
     expect([2, 3, 4].map((r) => cells('Documents', r, 14))).toEqual([
       [...lead, 'PL-1', 4, ...approved, 'PRO-1', 'Open', 'JC-1', 'Open', 4],
       [...lead, 'PL-2', 4, null, 'Pending', null, 'Pending', null, 'Pending', null],
-      [...lead, null, null, ...approved, null, 'Pending', 'JC-2', 'Open', null],
+      [...lead, null, null, ...approved, null, null, 'JC-2', 'Open', null],
     ]);
     expect(wb.getWorksheet('About')!.getCell('A2').value).toBe('Made on: 15-12-2026');
   });
