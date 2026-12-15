@@ -174,6 +174,7 @@ import { soJwsoDaysRoute } from './modules/so-jwso-status/routes/days';
 import { soJwsoDayRoute } from './modules/so-jwso-status/routes/day';
 import { jwsoLineDaysRoute } from './modules/jwso-line-status/routes/days';
 import { jwsoLineDayRoute } from './modules/jwso-line-status/routes/day';
+import { customerJwsoStatusRoute } from './modules/customer-jwso-status/routes/page';
 import { jcOpsRoute } from './modules/jc-ops/routes/list';
 import { jobQueueRoute } from './modules/job-queue/routes/list';
 import { productionScheduleRoute } from './modules/production-schedule/routes/list';
@@ -264,6 +265,7 @@ const routeTree = rootRoute.addChildren([
     soJwsoDayRoute,
     jwsoLineDaysRoute,
     jwsoLineDayRoute,
+    customerJwsoStatusRoute,
     jcOpsRoute,
     jobQueueRoute,
     productionScheduleRoute,
