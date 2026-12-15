@@ -17202,6 +17202,8 @@ Entries and a person's Day Log.
 - JWSO Line / Qty Status day page: PDF and Excel hold the visible columns (Columns ▾). Excel there
   is one sheet built in the browser; the 5-sheet file (ADR-333) stays on the days page.
 - Print: opt-in `data-landscape` + `SHEET_LANDSCAPE_STYLE` (A4 on its side) for wide tables.
+- Every downloaded PDF drew its text low and cut off: Tailwind's block `img` broke html2canvas's
+  baseline measure. `downloadHtmlPdf` now sets it inline while it draws.
 - **Guard:** `table-view.guard.test.ts` fails when a page has an export button and a
   browser-filtered table without `viewRef`.
 

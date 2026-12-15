@@ -49,6 +49,12 @@ export async function downloadHtmlPdf(html: string, fileName: string): Promise<v
   });
   frame.srcdoc = html;
   document.body.appendChild(frame);
+  // html2canvas finds a font's baseline from an inline <img> it puts in OUR page
+  // (body > div > img). Tailwind makes every img a block, so the baseline came
+  // out too low and the PDF's text was drawn low and cut off (ADR-336).
+  const baseline = document.createElement('style');
+  baseline.textContent = 'body > div > img{display:inline !important}';
+  document.head.appendChild(baseline);
   try {
     await loaded;
     const doc = frame.contentDocument;
@@ -108,6 +114,7 @@ export async function downloadHtmlPdf(html: string, fileName: string): Promise<v
     }
     pdf.save(`${pdfFileName(fileName)}.pdf`);
   } finally {
+    baseline.remove();
     frame.remove();
   }
 }
