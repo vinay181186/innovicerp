@@ -2,16 +2,9 @@
 // distinct JWSOs, and the print rows (a line's own facts once).
 import { type CjsPlan, type CustomerJwsoLine, summariseCustomerJwso } from '@innovic/shared';
 import { describe, expect, it } from 'vitest';
-import {
-  PRINT_HEADS,
-  countText,
-  customerOptions,
-  filterText,
-  groupLines,
-  itemOptions,
-  printRows,
-  printTotalRow,
-} from './groups';
+import { countText, customerOptions, groupLines, itemOptions } from './groups';
+import { PRINT_COLUMNS, customerJwsoSheet, printLine, printTotal } from './export';
+import type { ReportLine } from '@/lib/print/report-sheet';
 
 const rc = { id: 'rc', code: 'IN-RC-00091', status: 'approved' as const };
 
@@ -77,7 +70,7 @@ const LINES = [
   line({ jwId: 'b', jwStatus: 'dispatched' }),
   line({ jwId: 'c', clientId: 'c2', clientCode: 'CLI-021', customerName: 'Shakti' }),
 ];
-const col = (label: string): number => PRINT_HEADS.findIndex((h) => h.label === label);
+const col = (label: string): number => PRINT_COLUMNS.findIndex((c) => c.label === label);
 
 describe('groupLines', () => {
   it('makes one row per customer, JWSO and item, newest first as sent', () => {
@@ -112,21 +105,6 @@ describe('words', () => {
     expect(countText('jwso', 5, 10)).toBe('5 JWSOs · 10 lines');
     expect(countText('customer', 1, 1)).toBe('1 customer · 1 line');
   });
-
-  it('says only the filters that are on', () => {
-    const f = { status: 'all', pending: 'all' } as const;
-    expect(filterText(f, undefined, undefined, 4)).toBe('All customers · 4 lines');
-    expect(
-      filterText(
-        { customer: 'c1', item: 'i1|A', status: 'open', pending: 'rc', search: ' x ' },
-        'SMS',
-        'SMS-4402/A',
-        1,
-      ),
-    ).toBe(
-      'Customer: SMS · Item: SMS-4402/A · JWSO Status: Open · Pending: RC · Search: x · 1 line',
-    );
-  });
 });
 
 describe('pickers', () => {
@@ -150,44 +128,88 @@ describe('print', () => {
       ]),
     ],
   });
+  const all = { status: 'all', pending: 'all' } as const;
+  const at = (rows: ReportLine, label: string): (string | null)[] =>
+    rows.map((r) => r[col(label)]?.text ?? null);
 
-  it('prints a row per document, the line facts and the card once', () => {
-    const rows = printRows([l]);
-    const at = (label: string): (string | undefined)[] => rows.map((r) => r[col(label)]);
-    expect(rows.every((r) => r.length === PRINT_HEADS.length)).toBe(true);
-    expect(at('Sr No')).toEqual(['1', '', '']);
-    expect(at('Created On')).toEqual(['09-12-2026', '', '']);
-    expect(at('Order Qty')).toEqual(['60', '', '']);
-    expect(at('Plan No.')).toEqual(['PLN-1', 'PLN-2', 'PLN-2']);
-    expect(at('Plan Qty')).toEqual(['20', '40', '']);
-    expect(at('RC No.')).toEqual(['IN-RC-00091', '', '']);
-    expect(at('Compl. Qty')).toEqual(['20', '14', '—']);
-    expect(at('Balance Qty')).toEqual(['26', '', '']);
+  it('one tall box per line fact, plan and card; a row per document', () => {
+    const [rows, ...more] = printLine(l);
+    if (!rows) throw new Error('no rows');
+    expect(more).toEqual([]);
+    expect(rows.every((r) => r.length === PRINT_COLUMNS.length)).toBe(true);
+    expect(at(rows, 'Order Qty')).toEqual(['60', null, null]);
+    expect(rows[0]?.[col('Order Qty')]?.rows).toBe(3);
+    expect(at(rows, 'Plan No.')).toEqual(['PLN-1', 'PLN-2', null]);
+    expect(at(rows, 'Plan Qty')).toEqual(['20', '40', null]);
+    expect(rows[1]?.[col('Plan Qty')]?.rows).toBe(2);
+    expect(at(rows, 'RC No.')).toEqual(['IN-RC-00091', null, null]);
+    expect(at(rows, 'JC No.')).toEqual(['JC-1', 'JC-2', 'JC-3']);
+    expect(at(rows, 'Completed')).toEqual(['34', null, null]);
+    expect(at(rows, 'Balance')).toEqual(['26', null, null]);
   });
 
-  it('an untouched line prints one row with Pending documents', () => {
-    const rows = printRows([line({ jwId: 'z' })]);
+  it('a line with very many Job Cards prints in parts, its figures once', () => {
+    const jobs = Array.from({ length: 30 }, (_, i) => ({ code: `J${i}`, status: 'open', done: 0 }));
+    const parts = printLine(line({ jwId: 'q', plans: [plan('PLN-1', 60, jobs)] }));
+    expect(parts.map((p) => p.length)).toEqual([14, 14, 2]);
+    expect(parts.map((p) => p[0]?.[col('Order Qty')]?.text)).toEqual(['60', '', '']);
+    expect(parts.map((p) => p[0]?.[col('Plan No.')]?.rows)).toEqual([14, 14, 2]);
+  });
+
+  it('an untouched line shows Pending documents in bold', () => {
+    const rows = printLine(line({ jwId: 'z' }))[0] ?? [];
     expect(rows).toHaveLength(1);
     expect(
-      ['Plan No.', 'RC Status', 'PRO Status', 'JC Status'].map((h) => rows[0]?.[col(h)]),
+      ['Plan No.', 'RC Status', 'PRO Status', 'JC Status'].map((h) => rows[0]?.[col(h)]?.text),
     ).toEqual(['—', 'Pending', 'Pending', 'Pending']);
+    expect(rows[0]?.[col('RC Status')]?.bold).toBe(true);
   });
 
   it('a Job Card raised without a Production Order shows "—", not Pending, for the PRO', () => {
     const jc = { id: 'j9', code: 'JC-9', status: 'open', completedQty: 0 };
-    const rows = printRows([line({ jwId: 'y', jcCount: 1, otherWork: [{ pro: null, jc }] })]);
+    const rows =
+      printLine(line({ jwId: 'y', jcCount: 1, otherWork: [{ pro: null, jc }] }))[0] ?? [];
     expect(
-      rows.map((r) => ['PRO No.', 'PRO Status', 'JC No.', 'JC Status'].map((h) => r[col(h)])),
-    ).toEqual([['—', '—', 'JC-9', 'Open']]);
+      ['PRO No.', 'PRO Status', 'JC No.', 'JC Status'].map((h) => rows[0]?.[col(h)]?.text),
+    ).toEqual(['—', '—', 'JC-9', 'Open']);
   });
 
   it('the Total row is the summary of the lines', () => {
-    const t = printTotalRow([l, line({ jwId: 'z' })]);
-    expect(t[col('JWSO No.')]).toBe('Total');
-    expect(t[col('Order Qty')]).toBe('120');
-    expect(t[col('Plan Qty')]).toBe('60');
-    expect(t[col('Not Pln.')]).toBe('60');
-    expect(t[col('Compl. Qty')]).toBe('34');
-    expect(t[col('Disp. Qty')]).toBe('20');
+    const t = printTotal([l, line({ jwId: 'z' })]);
+    expect(
+      ['Order Qty', 'Plan Qty', 'Not Planned', 'Completed', 'Balance', 'Dispatch'].map(
+        (h) => t[col(h)],
+      ),
+    ).toEqual(['120', '60', '60', '34', '86', '20']);
+  });
+
+  it('all customers: a heading and a total each, then the Grand Total', () => {
+    const s = customerJwsoSheet(LINES, all, {});
+    const [section] = s.sections;
+    expect(s.count).toBe('3 JWSOs, 4 lines');
+    expect(s.filters.slice(0, 4).map((f) => f.value)).toEqual(['All', 'All', 'All', 'All']);
+    expect(section?.parts.map((p) => [p.title, p.blocks.length, p.total?.label])).toEqual([
+      ['SMS', 2, 'Total — SMS'],
+      ['Shakti', 1, 'Total — Shakti'],
+    ]);
+    expect(section?.total?.label).toBe('Grand Total');
+  });
+
+  it('one customer picked: named once at the top, one Total', () => {
+    const s = customerJwsoSheet(
+      [l],
+      { customer: 'c1', item: 'i1|A', status: 'open', pending: 'rc', search: ' x ' },
+      { customer: 'SMS', item: 'SMS-4402/A' },
+    );
+    expect(s.filters.slice(0, 5).map((f) => `${f.label}: ${f.value}`)).toEqual([
+      'Customer: SMS',
+      'Item: SMS-4402/A',
+      'JWSO Status: Open',
+      'Pending: RC',
+      'Search: x',
+    ]);
+    expect(s.filters[0]?.main).toBe(true);
+    expect(s.sections[0]?.parts.map((p) => [p.title, p.total])).toEqual([[undefined, undefined]]);
+    expect(s.sections[0]?.total?.label).toBe('Total');
   });
 });

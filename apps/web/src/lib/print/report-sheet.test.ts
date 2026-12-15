@@ -1,0 +1,105 @@
+// ADR-338 — the report sheet's grid, rows and the PDF's text rules.
+import { describe, expect, it } from 'vitest';
+import {
+  type ReportSection,
+  type ReportSheet,
+  reportGrid,
+  reportSheetHtml,
+  splitTallLine,
+} from './report-sheet';
+import { isPlainText, parseColor } from './sheet-pdf-text';
+
+const section = (n: number, text = '1'): ReportSection => ({
+  columns: Array.from({ length: n }, (_, i) => ({ label: `Col ${i}`, whole: true })),
+  parts: [{ blocks: [{ lines: [[Array.from({ length: n }, () => ({ text }))]] }] }],
+});
+
+describe('reportGrid', () => {
+  it('fills the whole width at full size when there is room', () => {
+    const g = reportGrid(section(5), 279);
+    expect(g.spans.reduce((a, b) => a + b, 0)).toBe(400);
+    expect(g.pt).toBe(8);
+  });
+  it('takes smaller type, never narrower numbers, when it is tight', () => {
+    const g = reportGrid(section(20, 'IN-PRO-00131'), 279);
+    expect(g.spans.reduce((a, b) => a + b, 0)).toBe(400);
+    expect(g.pt).toBeLessThan(8);
+    expect(g.pt).toBeGreaterThanOrEqual(5.5);
+  });
+});
+
+describe('splitTallLine', () => {
+  const rows = Array.from({ length: 5 }, (_, i) => [{ text: 'A' }, { text: `J${i}` }]);
+  it('makes one tall box, and repeats it empty after a cut', () => {
+    const parts = splitTallLine(rows, new Set([0]), 3);
+    expect(parts.map((p) => p.length)).toEqual([3, 2]);
+    expect(parts[0]?.map((r) => r[0])).toEqual([{ text: 'A', rows: 3 }, null, null]);
+    expect(parts[1]?.[0]?.[0]).toEqual({ text: '', rows: 2 });
+  });
+});
+
+describe('reportSheetHtml', () => {
+  const s: ReportSheet = {
+    title: 'R',
+    fileName: 'R',
+    filters: [{ label: 'Customer', value: 'A & B', main: true }],
+    count: '1 line',
+    sections: [
+      {
+        columns: [
+          { label: 'Item', group: 'Order' },
+          { label: 'Qty', group: 'Order', ctr: true },
+          { label: 'JC' },
+        ],
+        parts: [
+          {
+            title: 'A & B',
+            blocks: [
+              {
+                heading: { title: 'JW-1', facts: ['Open'] },
+                lines: [
+                  [
+                    [{ text: 'X', rows: 2 }, { text: '5', rows: 2 }, { text: 'J1' }],
+                    [null, null, { text: 'J2' }],
+                  ],
+                ],
+              },
+            ],
+          },
+        ],
+        total: { label: 'Total', cells: ['', '5', ''] },
+      },
+    ],
+  };
+  it('every row fills the grid, tall boxes counted', () => {
+    document.body.innerHTML = reportSheetHtml(s, null);
+    const carried = [0, 0];
+    for (const tr of document.querySelectorAll('tbody tr')) {
+      const tds = [...tr.querySelectorAll('td')];
+      const width = tds.reduce((n, c) => n + c.colSpan, 0) + (carried.shift() ?? 0);
+      expect(width).toBe(400);
+      carried.push(tds.filter((c) => c.rowSpan > 1).reduce((n, c) => n + c.colSpan, 0));
+      carried.splice(0, carried.length - 1);
+    }
+    expect(document.querySelector('.main')?.textContent).toBe('A & B');
+    expect(document.querySelectorAll('tr.band td')).toHaveLength(2);
+  });
+  it('a line is kept whole: every row but its last holds on to the next', () => {
+    document.body.innerHTML = reportSheetHtml(s, null);
+    const rows = [...document.querySelectorAll('tbody tr:not([class])')];
+    // The last one too: the Total stays beside it.
+    expect(rows.map((r) => r.hasAttribute('data-keep-next'))).toEqual([true, true]);
+  });
+});
+
+describe('PDF text', () => {
+  it('knows the letters the PDF font has', () => {
+    expect(isPlainText('Total — SMS · 12–13 “x” é')).toBe(true);
+    expect(isPlainText('₹ 500')).toBe(false);
+    expect(isPlainText('ગુજરાતી')).toBe(false);
+  });
+  it('reads colours, and none when nothing is painted', () => {
+    expect(parseColor('rgb(30, 77, 179)')).toEqual([30, 77, 179]);
+    expect(parseColor('rgba(0, 0, 0, 0)')).toBeNull();
+  });
+});

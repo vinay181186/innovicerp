@@ -77,6 +77,21 @@ const DAY_OVERFLOW = [
   'created_by',
 ];
 
+/** The band of each column, by id, for the print. */
+const BAND_OF: Record<string, string> = Object.fromEntries(
+  lineColumns().flatMap((c, i) => {
+    const band = LINE_COLUMN_BLOCKS[i];
+    return band && c.id ? [[c.id, band]] : [];
+  }),
+);
+
+/** A state shown in red on screen (and a line not planned yet): bold on paper. */
+function isShort(r: JwsoLineRow, columnId: string): boolean {
+  if (columnId === 'rm_status') return r.rmStatus === 'not_done' || r.rmStatus === 'part_done';
+  if (columnId === 'rc_state') return r.rcState === 'pending' || r.rcState === 'not_approved';
+  return columnId === 'stage' && lineStage(r) === 'not_planned';
+}
+
 const LINE_BAND = headBand(0, LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS);
 
 /** The text the search box looks in: JWSO No., JWSO Created On (as shown),
@@ -156,11 +171,13 @@ function JwsoLineDayPage(): React.JSX.Element {
       toast.info('Nothing to export for the current filter.');
       return null;
     }
+    const count = `${shown.length} of ${d?.rows.length ?? 0} lines`;
+    const columnFilters = view.current?.filterText ?? '';
     const words = [
-      `${shown.length} of ${d?.rows.length ?? 0} lines`,
+      count,
       stage !== 'all' ? `Stage: ${JWSO_LINE_STAGE_LABELS[stage]}` : '',
       term ? `Search: ${search.search ?? ''}` : '',
-      view.current?.filterText ?? '',
+      columnFilters,
     ];
     return {
       date,
@@ -171,6 +188,17 @@ function JwsoLineDayPage(): React.JSX.Element {
         created_on: (r) => fmtDate(r.jwCreatedAt),
         item_code: (r) => itemCodeWithRev(r.itemCode, r.drawingRev) || '—',
         created_by: (r) => shortName(r.jwCreatedByName ?? '') || '—',
+      },
+      print: {
+        filters: [
+          { label: 'Stage', value: stage === 'all' ? 'All' : JWSO_LINE_STAGE_LABELS[stage] },
+          ...(term ? [{ label: 'Search', value: search.search ?? '' }] : []),
+          ...(columnFilters ? [{ label: 'Column filters', value: columnFilters }] : []),
+        ],
+        count,
+        bandOf: BAND_OF,
+        isShort,
+        jwso: (r) => ({ id: r.jwId, code: r.jwCode }),
       },
     };
   };
