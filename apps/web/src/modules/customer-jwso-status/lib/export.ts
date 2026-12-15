@@ -5,13 +5,16 @@ import { CUSTOMER_JWSO_STATUS_TITLE, type Company, type CustomerJwsoLine } from 
 import { fmtDateTime, todayIst } from '@/lib/date';
 import { buildDocCompany } from '@/lib/print/company';
 import { esc } from '@/lib/print/doc-print';
-import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-print';
+import {
+  SHEET_LANDSCAPE_STYLE,
+  openSheetHtmlWindow,
+  sheetLetterheadHtml,
+} from '@/lib/print/sheet-print';
 import { PRINT_HEADS, printRows, printTotalRow } from './groups';
 
 // 21 columns: the sheet turns landscape. The page margin stays 0 (sheet-print.ts);
 // the `gap` rows keep white paper above and below the table on every printed page.
 const PRINT_STYLE = `
-  .sheet{width:297mm}
   table.cjs{width:100%;border-collapse:collapse;font-size:7pt}
   table.cjs th,table.cjs td{border:1px solid var(--paper-rule);padding:0.6mm 0.8mm;vertical-align:top;text-align:left}
   table.cjs th{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
@@ -20,7 +23,8 @@ const PRINT_STYLE = `
   table.cjs tr.gap{display:none}
   table.cjs tr.gap td{border:0;padding:0;height:6mm}
   p.cjs-foot{margin:2mm 0;font-size:8.5pt}
-  @media print{@page{size:A4 landscape;margin:0}table.cjs tr.gap{display:table-row}}
+  @media print{table.cjs tr.gap{display:table-row}}
+  ${SHEET_LANDSCAPE_STYLE}
 `;
 
 function cells(tag: 'th' | 'td', values: readonly string[]): string {
@@ -40,7 +44,7 @@ export function printCustomerJwso(
   const body = printRows(lines)
     .map((r) => `<tr>${cells('td', r)}</tr>`)
     .join('');
-  const html = `<article class="sheet">${sheetLetterheadHtml({
+  const html = `<article class="sheet" data-landscape>${sheetLetterheadHtml({
     name: buildDocCompany(company).name,
     title: CUSTOMER_JWSO_STATUS_TITLE,
   })}
