@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — the reads. The server sends every live JWSO
+// Customer JWSO Status (ADR-337) — the reads. The server sends every live JWSO
 // line once; the page filters and counts with the shared functions only.
 // Refresh: 'on-open' (refresh-policy.ts) + the page's Refresh button.
 

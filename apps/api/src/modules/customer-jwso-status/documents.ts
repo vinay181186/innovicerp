@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — the documents of every live JWSO line:
+// Customer JWSO Status (ADR-337) — the documents of every live JWSO line:
 // its plans, Route Cards, Production Orders and Job Cards. No figure is made
 // here except a JC's own completed qty, which comes from the ADR-333 JC facts.
 //

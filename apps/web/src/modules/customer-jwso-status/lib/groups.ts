@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — display helpers only. Which lines show and
+// Customer JWSO Status (ADR-337) — display helpers only. Which lines show and
 // every figure come from the shared functions; this file groups the lines per
 // view, lists the picker options and words the print rows.
 
@@ -29,7 +29,7 @@ export const VIEW_LABELS: Record<CjsView, string> = {
   item: 'Item-wise',
 };
 
-/** A document not made yet (docs/NAMING.md, ADR-336). */
+/** A document not made yet (docs/NAMING.md, ADR-337). */
 export const PENDING_TEXT = 'Pending';
 
 export interface CjsGroup {

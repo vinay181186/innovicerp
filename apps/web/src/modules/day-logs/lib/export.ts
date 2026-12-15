@@ -8,7 +8,8 @@ import type {
   DayLogDetail,
   DayLogPendingRow,
   DayLogPersonDay,
-  TeamDayLogResponse,
+  DayLogPersonDayEntry,
+  TeamDayLogRow,
 } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
 import { downloadCsv, rowsToCsv } from '@/modules/reports/lib/csv';
@@ -63,8 +64,11 @@ export function dayTable(day: DayLogDetail): ExportTable {
 
 /** Team Day Logs › a person, one day: Sr No · Log Date · Log Time · Start Time ·
  *  Stop Time · Working Hours · (Super Admin: Entry Rev No · Entry Rev Date · Entry
- *  Rev Time ·) SO / JWSO · Working On. */
-export function personDayTable(p: DayLogPersonDay): ExportTable {
+ *  Rev Time ·) SO / JWSO · Working On. `entries` = the ones shown, in order. */
+export function personDayTable(
+  p: DayLogPersonDay,
+  entries: readonly DayLogPersonDayEntry[],
+): ExportTable {
   const rev = p.isSuperAdmin
     ? [
         { key: 'entry_rev_no', label: 'Entry Rev No' },
@@ -74,7 +78,7 @@ export function personDayTable(p: DayLogPersonDay): ExportTable {
     : [];
   const revAt = DAY_COLUMNS.findIndex((c) => c.key === 'order_code');
   const columns = [...DAY_COLUMNS.slice(0, revAt), ...rev, ...DAY_COLUMNS.slice(revAt)];
-  const rows = sortEntries(p.entries).map((e) => {
+  const rows = entries.map((e) => {
     const at = e.entryRevNo ? istStamp(e.entryRevisedAt) : null;
     return {
       sr_no: String(e.srNo),
@@ -103,10 +107,10 @@ export const TEAM_COLUMNS = [
   { key: 'entries', label: 'Entries' },
 ];
 
-export function teamTable(team: TeamDayLogResponse): ExportTable {
+export function teamTable(rows: readonly TeamDayLogRow[]): ExportTable {
   return {
     columns: TEAM_COLUMNS,
-    rows: team.rows.map((r) => ({
+    rows: rows.map((r) => ({
       user: r.userName,
       first_start: r.firstStart ? fmt12(r.firstStart) : '',
       last_stop: r.lastStop ? fmt12(r.lastStop) : '',
@@ -122,7 +126,7 @@ export function replyStateText(r: DayLogPendingRow): string {
   return r.unseenCount > 0 ? 'Replied · Not seen' : 'Replied · Seen';
 }
 
-/** Pending Entries: the tab's columns, in the server's order (oldest first). */
+/** Pending Entries: one row per person + date, in the server's order (oldest first). */
 export function pendingTable(rows: readonly DayLogPendingRow[]): ExportTable {
   return {
     columns: [
@@ -158,18 +162,38 @@ export function fileSlug(s: string): string {
   );
 }
 
-export function exportCsv(t: ExportTable, baseName: string): void {
+/** A filtered file says so: in its name, in the Activity Log and, in Excel, on
+ *  a line above the headings (a CSV stays plain rows). ADR-336. */
+const fileBase = (baseName: string, filter: string): string =>
+  filter ? `${baseName}-filtered` : baseName;
+const logExport = (t: ExportTable, baseName: string, filter: string): void =>
+  void postExportLog({
+    listTitle: `Day Log · ${baseName}`,
+    rowCount: t.rows.length,
+    ...(filter ? { filterSummary: filter.slice(0, 500) } : {}),
+  });
+
+export function exportCsv(t: ExportTable, baseName: string, filter = ''): void {
   const cols = t.columns.map((c) => ({ ...c, type: 'text' as const }));
-  downloadCsv(`${baseName}.csv`, rowsToCsv(cols, t.rows));
-  void postExportLog({ listTitle: `Day Log · ${baseName}`, rowCount: t.rows.length });
+  downloadCsv(`${fileBase(baseName, filter)}.csv`, rowsToCsv(cols, t.rows));
+  logExport(t, baseName, filter);
 }
 
-export async function exportXlsx(t: ExportTable, baseName: string, sheet: string): Promise<void> {
+export async function exportXlsx(
+  t: ExportTable,
+  baseName: string,
+  sheet: string,
+  filter = '',
+): Promise<void> {
   const data = t.rows.map((r) => Object.fromEntries(t.columns.map((c) => [c.label, r[c.key]])));
   const XLSX = await import('xlsx');
-  const ws = XLSX.utils.json_to_sheet(data, { header: t.columns.map((c) => c.label) });
+  const ws = XLSX.utils.aoa_to_sheet(filter ? [[`Filter: ${filter}`], []] : []);
+  XLSX.utils.sheet_add_json(ws, data, {
+    header: t.columns.map((c) => c.label),
+    origin: filter ? 'A3' : 'A1',
+  });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheet);
-  XLSX.writeFile(wb, `${baseName}.xlsx`);
-  void postExportLog({ listTitle: `Day Log · ${baseName}`, rowCount: t.rows.length });
+  XLSX.writeFile(wb, `${fileBase(baseName, filter)}.xlsx`);
+  logExport(t, baseName, filter);
 }

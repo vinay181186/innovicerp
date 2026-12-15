@@ -367,6 +367,11 @@ export const SHEET_STYLE = `
      bottom of each A4 page. 279mm is the PDF's printable height (sheet-pdf.ts). */
   .sheet[data-page-foot] .page{position:relative;min-height:279mm}
   .sheet[data-page-foot] .page + .page{border-top:0;padding-top:0}
+  /* ADR-336, opt-in: an article with data-landscape is A4 on its side (wide
+     tables). 192mm is the PDF's printable height there (sheet-pdf.ts). Its
+     caller adds SHEET_LANDSCAPE_STYLE: @page cannot depend on an element. */
+  .sheet[data-landscape]{width:297mm}
+  .sheet[data-landscape][data-page-foot] .page{min-height:192mm}
   .page-foot{position:absolute;left:0;right:0;bottom:0;height:7mm;display:flex;gap:4mm;
              align-items:flex-end;justify-content:space-between;overflow:hidden;
              white-space:nowrap;font-size:8.5pt}
@@ -403,12 +408,17 @@ export const SHEET_STYLE = `
     /* the foot margin, on every page, now that there is no footer element */
     .page{padding-bottom:9mm}
     .sheet[data-page-foot] .page{min-height:296mm}
+    .sheet[data-landscape]{width:auto}
+    .sheet[data-landscape][data-page-foot] .page{min-height:209mm}
     .page-foot{bottom:9mm}
     /* The letterhead repeats; nothing splits mid-row. */
     tr{break-inside:avoid;page-break-inside:avoid}
     .split,.split > div,.terms,.signs,.kv,.lh-in{break-inside:avoid;page-break-inside:avoid}
   }
 `;
+
+/** The paper of a `data-landscape` sheet — pass it in `extraStyle`. */
+export const SHEET_LANDSCAPE_STYLE = '@page{size:A4 landscape;margin:0}';
 
 // ── The paginator ───────────────────────────────────────────────────────────
 //
@@ -432,8 +442,10 @@ const PAGINATE_SCRIPT = `
 (function(){
   function run(){
     try{
-      var MM = 96/25.4, PAGE_H = 297*MM;
+      var MM = 96/25.4;
       var art = document.querySelector('.sheet');
+      var wide = !!art && art.hasAttribute('data-landscape');
+      var PAGE_H = (wide ? 210 : 297)*MM;
       var table = art && art.querySelector('table.doc');
       if(!art || !table || !table.tHead || !table.tBodies[0]) return;
       var thead = table.tHead, tbody = table.tBodies[0], tfoot = table.tFoot;
@@ -457,7 +469,7 @@ const PAGINATE_SCRIPT = `
             }
           }
         }
-        art.style.width = '210mm';
+        art.style.width = wide ? '297mm' : '210mm';
         if (tfoot) tfoot.style.display = 'none';
         headH = thead.getBoundingClientRect().height;
         hs = rows.map(function(r){ return r.getBoundingClientRect().height; });

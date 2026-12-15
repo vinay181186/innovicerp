@@ -30,6 +30,7 @@ import { colId, colKind, defaultRowKey, nodeText } from './data-table-cells';
 import type { DataTableColumn } from './data-table-types';
 import { lockedLeadIds } from './lead-columns';
 import { cellText } from './sort-filter/cell-text';
+import type { TableViewRef } from './table-view';
 
 export type ExportPageFetcher<R> = (
   limit: number,
@@ -65,6 +66,9 @@ export interface ListExportSpec<T, L = unknown> {
   fetchPage?: ExportPageFetcher<T> | undefined;
   /** Lists already holding every row in the browser. */
   rows?: T[] | undefined;
+  /** The `viewRef` given to the DataTable, with `rows`: the file then holds the
+   *  rows on screen after the ▾ column filters, in their order (ADR-336). */
+  viewRef?: TableViewRef<T> | undefined;
   /** The DataTable's rowKey (de-duplicates rows); default `row.id`. */
   rowKey?: ((row: T, index: number) => string | number) | undefined;
   /** Rows per request while exporting. Default 200. */
@@ -289,6 +293,10 @@ export function useListExport<T, L>(
       setProgress({ done, total: Math.min(total, LIST_EXPORT_CAP) });
     try {
       const chunk = spec.pageSize ?? 200;
+      // Read once, at the click: the rows and the words describe one moment.
+      const view = spec.fetchPage ? null : spec.viewRef?.current;
+      const filterSummary =
+        [spec.filterSummary?.trim(), view?.filterText].filter(Boolean).join(' · ') || undefined;
       // The lines are read at the same time as the documents (two round trips
       // in parallel, not one after the other); kept to the sheet-1 docs below.
       const ls = spec.linesSheet;
@@ -304,7 +312,7 @@ export function useListExport<T, L>(
         rows = res.items;
         total = res.total;
       } else {
-        const all = spec.rows ?? [];
+        const all = view?.rows ?? spec.rows ?? [];
         total = all.length;
         rows = all.slice(0, LIST_EXPORT_CAP);
       }
@@ -320,13 +328,7 @@ export function useListExport<T, L>(
         rows,
         spec.tableKey ? readLayout(spec.tableKey) : undefined,
       );
-      main.title = exportHeading(
-        spec.fileName,
-        spec.filterSummary,
-        rows.length,
-        'rows',
-        spec.allLabel,
-      );
+      main.title = exportHeading(spec.fileName, filterSummary, rows.length, 'rows', spec.allLabel);
       const sheets: ExcelSheet[] = [main];
 
       let lineCount: number | undefined;
@@ -340,7 +342,7 @@ export function useListExport<T, L>(
         lineCount = lines.length;
         sheets.push({
           name: ls.name,
-          title: exportHeading(ls.name, spec.filterSummary, lines.length, 'lines', spec.allLabel),
+          title: exportHeading(ls.name, filterSummary, lines.length, 'lines', spec.allLabel),
           header: ls.header,
           rows: lines.map((l) => ls.toRow(l)),
         });
@@ -350,7 +352,7 @@ export function useListExport<T, L>(
       if (saved === null) return; // Save-As cancelled: no file, no log.
       toast.ok(`Exported ${fmtCount(rows.length)} rows to “${saved}”`);
       for (const n of notes) toast.info(n, { durationMs: 0 });
-      const summary = spec.filterSummary?.trim().slice(0, 500);
+      const summary = filterSummary?.slice(0, 500);
       void postExportLog({
         listTitle: spec.fileName,
         rowCount: rows.length,

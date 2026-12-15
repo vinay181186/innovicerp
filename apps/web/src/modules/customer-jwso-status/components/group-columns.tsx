@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — the main table's columns and band per view.
+// Customer JWSO Status (ADR-337) — the main table's columns and band per view.
 // Every figure is the group's shared summary; the Total row is the summary of
 // all the lines shown (distinct JWSOs), never a sum of the rows.
 

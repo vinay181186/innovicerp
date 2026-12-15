@@ -15,21 +15,28 @@ import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { addDaysLocal, fmtDate, todayIst } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
 import { useMyCompany } from '@/modules/settings/api';
 import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
 import '@/modules/so-jwso-status/so-jwso-status.css';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon } from '@/ui/core';
-import { DataTable, EmptyState, Panel } from '@/ui/data';
+import { DataTable, EmptyState, Panel, useTableView } from '@/ui/data';
 import { ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
 import { SearchInput } from '@/ui/forms';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { downloadJwsoLineExcel, useJwsoLineDay } from '../api';
+import { useJwsoLineDay } from '../api';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { TABLE_CHOICES, headBand } from '../lib/days';
-import { dayTitle, printDay } from '../lib/export';
+import {
+  type DayLinesShown,
+  dayTitle,
+  exportDayExcel,
+  printDay,
+  shownColumns,
+} from '../lib/export';
 import '../jwso-line-status.css';
 
 type StageChoice = 'all' | JwsoLineStage;
@@ -102,6 +109,8 @@ function JwsoLineDayPage(): React.JSX.Element {
   const { data: company } = useMyCompany();
   const q = useJwsoLineDay(date);
   const [exporting, setExporting] = useState(false);
+  const view = useTableView<JwsoLineRow>();
+  const readLayout = useTableLayoutReader();
   const columns = useMemo(() => lineColumns(), []);
   const stage: StageChoice = search.stage ?? 'all';
   const term = (search.search ?? '').trim().toLowerCase();
@@ -139,25 +148,42 @@ function JwsoLineDayPage(): React.JSX.Element {
     void navigate({ to: '/job-work-orders/$id', params: { id: r.jwId } });
   };
 
-  const shownText = (): string => {
-    const parts = [`${rows.length} of ${d?.rows.length ?? 0} lines`];
-    if (stage !== 'all') parts.push(`Stage: ${JWSO_LINE_STAGE_LABELS[stage]}`);
-    if (term) parts.push(`Search: ${search.search ?? ''}`);
-    return parts.join(' · ');
+  // Print, PDF and Excel write what the table shows — its ▾ column filters and
+  // sort included (ADR-336). Read at the click; null when nothing is shown.
+  const shownLines = (): DayLinesShown<JwsoLineRow> | null => {
+    const shown = view.current?.rows ?? rows;
+    if (shown.length === 0) {
+      toast.info('Nothing to export for the current filter.');
+      return null;
+    }
+    const words = [
+      `${shown.length} of ${d?.rows.length ?? 0} lines`,
+      stage !== 'all' ? `Stage: ${JWSO_LINE_STAGE_LABELS[stage]}` : '',
+      term ? `Search: ${search.search ?? ''}` : '',
+      view.current?.filterText ?? '',
+    ];
+    return {
+      date,
+      sub: words.filter(Boolean).join(' · '),
+      columns: shownColumns(columns, DAY_OVERFLOW, readLayout(TABLE_KEYS.jwsoLineDay)),
+      rows: shown,
+      textOf: {
+        created_on: (r) => fmtDate(r.jwCreatedAt),
+        item_code: (r) => itemCodeWithRev(r.itemCode, r.drawingRev) || '—',
+        created_by: (r) => shortName(r.jwCreatedByName ?? '') || '—',
+      },
+    };
   };
   const onPrint = (): void => {
-    const ok = printDay(date, shownText(), columns, rows, company, {
-      created_on: (r) => fmtDate(r.jwCreatedAt),
-      item_code: (r) => itemCodeWithRev(r.itemCode, r.drawingRev) || '—',
-      created_by: (r) => shortName(r.jwCreatedByName ?? '') || '—',
-    });
-    if (!ok) toast.error('Allow popups to print.');
+    const lines = shownLines();
+    if (lines && !printDay(lines, company)) toast.error('Allow popups to print.');
   };
   const onExcel = async (): Promise<void> => {
+    const lines = shownLines();
+    if (!lines) return;
     setExporting(true);
     try {
-      await downloadJwsoLineExcel(date, date);
-      // The server logs the export (ADR-310) — no second log line here.
+      await exportDayExcel(lines);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
     } finally {
@@ -185,14 +211,17 @@ function JwsoLineDayPage(): React.JSX.Element {
       <Panel bodyPadding="none" className="sjs-panel">
         <DataTable<JwsoLineRow>
           tableKey={TABLE_KEYS.jwsoLineDay}
-          toolbarTitle={
+          toolbarTitleOf={(shown) => (
             <>
               JWSO lines
               <span className="sjs-count">
-                {rows.length} of {d.rows.length} lines
+                {shown} of {d.rows.length} lines
               </span>
             </>
-          }
+          )}
+          viewRef={view}
+          // Previous / Next day keeps the column filters, as it keeps Stage and Search.
+          sortFilterScope="/jwso-line-status/day"
           columns={columns}
           rows={rows}
           rowKey={(r) => r.jwLineId}

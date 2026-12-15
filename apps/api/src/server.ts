@@ -214,7 +214,7 @@ await app.register(soStatusRoutes);
 await app.register(soJwsoStatusRoutes);
 // ADR-333 — JWSO Line / Qty Status by day.
 await app.register(jwsoLineStatusRoutes);
-// ADR-336 — Customer JWSO Status.
+// ADR-337 — Customer JWSO Status.
 await app.register(customerJwsoStatusRoutes);
 await app.register(soOverviewRoutes);
 await app.register(soPlanningRoutes);

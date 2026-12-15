@@ -35,7 +35,7 @@ const ROW_IS_ORDER = new Set([
   'pending-so-value/components/psv-columns.tsx',
   'so-planning/components/line-list-columns.tsx',
   'jwso-line-status/components/columns.tsx', // ADR-333: one row per JWSO line, no own number
-  'customer-jwso-status/components/group-columns.tsx', // ADR-336: one row per JWSO, no own number
+  'customer-jwso-status/components/group-columns.tsx', // ADR-337: one row per JWSO, no own number
   'so-planning/components/planning-line-columns.tsx',
   'plans/components/needs-planning-table.tsx',
   'stuck-dashboard/routes/page.tsx',

@@ -109,7 +109,7 @@ export async function loadJwsoLineRows(
 }
 
 /** The same single run, also handing back the counted JCs it was made from
- *  (ADR-336 shows each JC beside its line's figures). */
+ *  (ADR-337 shows each JC beside its line's figures). */
 export async function loadJwsoLineRowsWithJcs(
   tx: DbTransaction,
   companyId: string,

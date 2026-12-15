@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — an opened JWSO / Item row: its lines, one row
+// Customer JWSO Status (ADR-337) — an opened JWSO / Item row: its lines, one row
 // per Production Order / Job Card beside the plan they came from (cjsDocRows).
 // A line's own facts show on its first row only.
 

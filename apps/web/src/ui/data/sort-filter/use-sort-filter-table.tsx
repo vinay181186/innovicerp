@@ -5,7 +5,7 @@
 // click again = close; no page-wide switch). With nothing sorted or filtered
 // the rows go through untouched (same array) — only the header cells change.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { todayIst } from '@/lib/date';
@@ -16,6 +16,7 @@ import { cellText, isFilterableColumn } from './cell-text';
 import {
   activeFilterCount,
   applySortFilter,
+  asExclusion,
   detectType,
   distinctValues,
   type ColumnFilter,
@@ -24,6 +25,7 @@ import {
   type SfType,
   type SortDir,
 } from './filter-model';
+import { stateWords } from './filter-words';
 import { HeadMenu } from './HeadMenu';
 import { loadSf, saveSf } from './sf-storage';
 import { useSfSnapshot, useSfStore } from './scope';
@@ -61,7 +63,7 @@ export function useSortFilterTable<T>(input: DataTableProps<T>): SortFilterTable
   // Which table this is: the page path + its key. When a mounted table moves
   // to another path (a detail page reused for the next record) its filters
   // are re-read for the new one instead of being carried over.
-  const identity = `${window.location.pathname}:${input.tableKey ?? ''}`;
+  const identity = `${input.sortFilterScope ?? window.location.pathname}:${input.tableKey ?? ''}`;
   const storageKey = on && input.tableKey ? `${STORE_PREFIX}${identity}` : null;
 
   const [localState, setLocalState] = useState<SfState>(() => loadSf(storageKey));
@@ -150,6 +152,7 @@ export function useSortFilterTable<T>(input: DataTableProps<T>): SortFilterTable
     return applySortFilter(rows.length, colsFor(cache, ids), state, today).map((i) => rows[i] as T);
   }, [work, cache, state, rows, today, isServer]);
 
+  const scoped = input.sortFilterScope !== undefined;
   const outCols = useMemo((): Array<DataTableColumn<T>> => {
     // A list that shows only part of its rows cannot filter them in the
     // browser — its column names say why instead of opening a menu.
@@ -219,16 +222,51 @@ export function useSortFilterTable<T>(input: DataTableProps<T>): SortFilterTable
             filter={state.filters[cid]}
             getMenu={() => menuFor(cid)}
             onSort={(d) => setSort(cid, d)}
-            onFilter={(fl) => setFilter(cid, fl)}
+            onFilter={(fl) => {
+              const was = state.filters[cid];
+              const left = was?.kind === 'values' ? was.not : undefined;
+              setFilter(cid, fl && scoped ? asExclusion(fl, menuFor(cid).values, left) : fl);
+            }}
           />
         ),
       };
     });
-  }, [on, live, work, filterable, cache, columns, state, hasCallerSort, today, isServer, setState]);
+  }, [
+    on,
+    live,
+    work,
+    filterable,
+    cache,
+    columns,
+    state,
+    hasCallerSort,
+    today,
+    isServer,
+    setState,
+    scoped,
+  ]);
+
+  // ADR-336: tell the page's Print / Export buttons what is on screen. A layout
+  // effect, so it is set before the user can click; emptied when the table goes.
+  const { viewRef } = input;
+  const filteredOut = activeCount > 0;
+  const filterText = useMemo(
+    () =>
+      filteredOut && viewRef && !isServer
+        ? stateWords(state, (cid) => filterable.get(cid)?.label)
+        : '',
+    [filteredOut, viewRef, isServer, state, filterable],
+  );
+  useLayoutEffect(() => {
+    if (!viewRef) return;
+    viewRef.current = { rows: outRows, filterText, filtered: filteredOut };
+    return () => {
+      viewRef.current = null;
+    };
+  }, [viewRef, outRows, filterText, filteredOut]);
 
   if (!on) return { props: input, bar: null };
 
-  const filteredOut = activeCount > 0;
   const bar = filteredOut ? (
     <div className="sf-bar">
       <span className="sf-note">

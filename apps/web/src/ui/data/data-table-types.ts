@@ -10,6 +10,7 @@ import type { RenderLink } from '../layout/link-slot';
 import type { RowMenuItem } from './row-menu-logic';
 import type { SortDir } from './SortHeader';
 import type { ServerSortFilter } from './sort-filter/server-state';
+import type { TableViewRef } from './table-view';
 
 // Every optional prop below is written `?: X | undefined` on purpose. The repo
 // runs `exactOptionalPropertyTypes: true`, so a plain `?: X` REJECTS a caller
@@ -165,6 +166,9 @@ export interface DataTableProps<T> {
   /** Fit engine: the table's name, on the left of its Columns / density strip
    *  (e.g. "SO wise summary · 31 SOs"). Without it the strip is unchanged. */
   toolbarTitle?: ReactNode | undefined;
+  /** `toolbarTitle` that counts: given the number of rows on screen after the
+   *  ▾ filters, so "36 of 173 lines" never reads 173. Wins over `toolbarTitle`. */
+  toolbarTitleOf?: ((shown: number) => ReactNode) | undefined;
   /** Fit engine: share the spare width evenly over the columns instead of
    *  leaving an empty end column — for a table of only short number columns
    *  that should run edge to edge (SO / JWSO Status, owner 03-12-2026).
@@ -342,6 +346,18 @@ export interface DataTableProps<T> {
    * drawn as given; only columns with `sortFilterField` get a ▾.
    */
   sortFilterServer?: ServerSortFilter | undefined;
+  /**
+   * Where this table keeps its browser filters, instead of the page path. For
+   * a page whose address changes while the user stays on "the same" list (the
+   * day in a by-day report): Previous / Next day then keeps the filters.
+   */
+  sortFilterScope?: string | undefined;
+  /**
+   * Filled with the rows ON SCREEN (ADR-336). A page with its own Print / PDF /
+   * Excel button must pass it and write these rows: the page's `rows` do not
+   * know the ▾ filters. See table-view.ts.
+   */
+  viewRef?: TableViewRef<T> | undefined;
 
   className?: string | undefined;
   wrapClassName?: string | undefined;

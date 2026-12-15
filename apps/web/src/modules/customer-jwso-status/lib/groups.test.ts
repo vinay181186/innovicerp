@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336): one group per customer / JWSO / item, totals of
+// Customer JWSO Status (ADR-337): one group per customer / JWSO / item, totals of
 // distinct JWSOs, and the print rows (a line's own facts once).
 import { type CjsPlan, type CustomerJwsoLine, summariseCustomerJwso } from '@innovic/shared';
 import { describe, expect, it } from 'vitest';

@@ -16,6 +16,7 @@ import { ListFooter } from '../../layout/ListFooter';
 import { ListHeader } from '../../layout/ListHeader';
 import { DataTable } from '../DataTable';
 import type { DataTableColumn } from '../data-table-types';
+import type { TableView } from '../table-view';
 import type { SfState } from './filter-model';
 import { SfScopeStore, SortFilterProvider } from './scope';
 
@@ -290,5 +291,62 @@ describe('Sort & Filter', () => {
       </QueryClientProvider>,
     );
     expect(screen.queryByRole('button', { name: /Sort or filter/ })).toBeNull();
+  });
+});
+
+// ADR-336 — Print / Export buttons outside the table write what it shows.
+describe('viewRef: what the table shows', () => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  function mountView(scope?: string) {
+    const viewRef: { current: TableView<Row> | null } = { current: null };
+    const ui = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SortFilterProvider store={new SfScopeStore()}>
+          <DataTable
+            columns={COLS}
+            rows={ROWS}
+            viewRef={viewRef}
+            tableKey={scope ? 'view-test' : undefined}
+            variant={scope ? 'list' : 'sheet'}
+            sortFilterScope={scope}
+          />
+        </SortFilterProvider>
+      </QueryClientProvider>,
+    );
+    return { viewRef, ui };
+  }
+  const tickOffClosed = (): void => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sort or filter Status' }));
+    const dlg = screen.getByRole('dialog', { name: 'Sort and filter Status' });
+    fireEvent.click(within(dlg).getByLabelText('Closed'));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'OK' }));
+  };
+
+  it('holds every row, then only the filtered ones in sorted order, then every row again', () => {
+    const { viewRef, ui } = mountView();
+    expect(viewRef.current).toEqual({ rows: ROWS, filterText: '', filtered: false });
+    tickOffClosed();
+    fireEvent.click(screen.getByRole('button', { name: 'Sort or filter Order Qty' }));
+    fireEvent.click(screen.getByRole('button', { name: /Smallest → Largest/ }));
+    expect(viewRef.current?.rows.map((r) => r.id)).toEqual(['3', '1']);
+    expect(viewRef.current?.filterText).toBe('Status: Open');
+    expect(viewRef.current?.filtered).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(viewRef.current?.rows).toHaveLength(3);
+    expect(viewRef.current?.filterText).toBe('');
+    ui.unmount();
+    expect(viewRef.current).toBeNull();
+  });
+
+  it('a fixed scope keeps the filter when the page address changes (next day)', () => {
+    const at = window.location.pathname;
+    const first = mountView('/report/day');
+    tickOffClosed();
+    first.ui.unmount();
+    window.history.pushState({}, '', '/report/2026-12-14');
+    const next = mountView('/report/day');
+    expect(next.viewRef.current?.rows.map((r) => r.id)).toEqual(['1', '3']);
+    window.history.pushState({}, '', at);
   });
 });

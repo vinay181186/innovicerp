@@ -98,7 +98,11 @@ export function DataTable<T>(given: DataTableProps<T>): ReactElement {
   // Sort & Filter (ADR-200): the ▾ header menus and the filtered / sorted rows.
   // Untouched props come back while nothing is sorted or filtered.
   const sf = useSortFilterTable(given);
-  const table = <DataTableBody {...sf.props} />;
+  const { toolbarTitleOf } = given;
+  const props = toolbarTitleOf
+    ? { ...sf.props, toolbarTitle: toolbarTitleOf(sf.props.rows.length) }
+    : sf.props;
+  const table = <DataTableBody {...props} />;
   return sf.bar ? (
     <>
       {sf.bar}

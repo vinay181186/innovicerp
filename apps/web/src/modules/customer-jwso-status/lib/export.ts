@@ -1,4 +1,4 @@
-// Customer JWSO Status (ADR-336) — print / PDF: the Innovic Sheet
+// Customer JWSO Status (ADR-337) — print / PDF: the Innovic Sheet
 // (sheet-print.ts) over the lines on screen, one row per document row.
 
 import { CUSTOMER_JWSO_STATUS_TITLE, type Company, type CustomerJwsoLine } from '@innovic/shared';

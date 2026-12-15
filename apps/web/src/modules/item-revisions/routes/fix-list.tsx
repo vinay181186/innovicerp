@@ -13,7 +13,7 @@
 // empties itself as the team fixes rows. The API has no search parameter, but
 // the lists are whole in the browser, so the box searches every row of the tab.
 
-import type { FixListStock } from '@innovic/shared';
+import type { FixListLine, FixListRouteCard, FixListStock } from '@innovic/shared';
 import { Link, createRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
@@ -21,7 +21,7 @@ import { oneOf, usePersistentState } from '@/lib/use-persistent-state';
 import { matchesSearchTerm } from '@/components/shared/search-match';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
-import { DataTable, Panel } from '@/ui/data';
+import { DataTable, Panel, useTableView } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { ListFooter, ListHeader, PageState } from '@/ui/layout';
 import { TabStrip } from '@/ui/navigation';
@@ -66,6 +66,9 @@ function DrawingRevFixListPage(): React.JSX.Element {
   );
   const [stockRow, setStockRow] = useState<FixListStock | null>(null);
   const [term, setTerm] = useState('');
+  const rcView = useTableView<FixListRouteCard>();
+  const lineView = useTableView<FixListLine>();
+  const stockView = useTableView<FixListStock>();
   const routeCards = useMemo(() => data?.routeCards ?? [], [data?.routeCards]);
   const lines = useMemo(() => data?.lines ?? [], [data?.lines]);
   const stock = useMemo(() => data?.stock ?? [], [data?.stock]);
@@ -94,8 +97,8 @@ function DrawingRevFixListPage(): React.JSX.Element {
   }
 
   const total = routeCards.length + lines.length + stock.length;
-  // ADR-310 — the shared Export: the open tab's rows after the search box (the
-  // fix list is one unpaged read). Same columns + tableKey as that tab's table.
+  // ADR-310 — the shared Export: the open tab's rows after the search box and
+  // the ▾ filters (the fix list is one unpaged read). Same columns + tableKey as that tab's table.
   const rcCols = withFixRouteCardExportValues(routeCardColumns(canEditRc, canApproveRc));
   const lineCols = withFixLineExportValues(lineColumns());
   const stockCols = stockColumns();
@@ -106,6 +109,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
           tableKey: TABLE_KEYS.drawingRevFixRouteCards,
           columns: rcCols,
           rows: shown(routeCards),
+          viewRef: rcView,
           rowKey: (r) => r.routeCardId,
           search: term,
         })
@@ -115,6 +119,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             tableKey: TABLE_KEYS.drawingRevFixLines,
             columns: lineCols,
             rows: shown(lines),
+            viewRef: lineView,
             rowKey: (r) => r.lineId,
             search: term,
           })
@@ -123,6 +128,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             tableKey: TABLE_KEYS.drawingRevFixStock,
             columns: stockCols,
             rows: shown(stock),
+            viewRef: stockView,
             rowKey: (r) => r.itemId,
             search: term,
           });
@@ -162,6 +168,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             tableKey={TABLE_KEYS.drawingRevFixRouteCards}
             columns={rcCols}
             rows={shown(routeCards)}
+            viewRef={rcView}
             loading={isLoading}
             rowKey={(r) => r.routeCardId}
             rowMenu={(r) => routeCardRowMenu(r, canEditRc, canApproveRc)}
@@ -175,6 +182,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             tableKey={TABLE_KEYS.drawingRevFixLines}
             columns={lineCols}
             rows={shown(lines)}
+            viewRef={lineView}
             loading={isLoading}
             rowKey={(r) => r.lineId}
             emptyText={
@@ -188,6 +196,7 @@ function DrawingRevFixListPage(): React.JSX.Element {
             tableKey={TABLE_KEYS.drawingRevFixStock}
             columns={stockCols}
             rows={shown(stock)}
+            viewRef={stockView}
             loading={isLoading}
             rowKey={(r) => r.itemId}
             rowMenu={(r) => stockRowMenu(r, canSetRev, setStockRow)}

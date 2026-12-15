@@ -7,7 +7,7 @@ import { CUSTOMER_JWSO_STATUS_FILE_PREFIX } from './constants';
 import { buildCustomerJwsoWorkbook } from './excel';
 import * as service from './service';
 
-// ADR-336 — Customer JWSO Status.
+// ADR-337 — Customer JWSO Status.
 export async function customerJwsoStatusRoutes(app: FastifyInstance): Promise<void> {
   app.get('/customer-jwso-status', async (req) => {
     if (!req.user) throw new AuthenticationError();
