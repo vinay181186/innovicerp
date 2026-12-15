@@ -1,4 +1,4 @@
-// JWSO Line / Qty Status (ADR-333) — print (the Innovic Sheet, sheet-print.ts)
+// JWSO Line / Qty Status (ADR-333) — print (the report sheet, ADR-338)
 // of what the page shows: the day table(s), or the two % Summary panels, or one
 // day's lines. Every figure is the server's. No weekday text (owner 05-12).
 
@@ -13,15 +13,15 @@ import {
   QTY_DECIMALS,
   type TableLayout,
 } from '@innovic/shared';
-import { fmtDate, fmtDateTime } from '@/lib/date';
+import { fmtDate } from '@/lib/date';
 import { type ExcelCell, type ExcelSheet, postExportLog, writeWorkbook } from '@/lib/excel-export';
-import { buildDocCompany } from '@/lib/print/company';
-import { esc } from '@/lib/print/doc-print';
 import {
-  openSheetHtmlWindow,
-  SHEET_LANDSCAPE_STYLE,
-  sheetLetterheadHtml,
-} from '@/lib/print/sheet-print';
+  groupInOrder,
+  openReportSheet,
+  type ReportFilter,
+  type ReportSection,
+  type ReportSheet,
+} from '@/lib/print/report-sheet';
 import { fmtQty } from '@/lib/qty-format';
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import {
@@ -44,102 +44,121 @@ export function rangeText(r: { from: string; to: string }): string {
   return `${fmtDate(r.from)} to ${fmtDate(r.to)}`;
 }
 
-const PRINT_STYLE = `
-  table.jls{width:100%;border-collapse:collapse;font-size:7.5pt}
-  table.jls th,table.jls td{border:1px solid var(--paper-rule);padding:0.8mm 1.2mm;vertical-align:top;text-align:left}
-  table.jls th{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
-  table.jls .ctr{text-align:center;font-variant-numeric:tabular-nums}
-  table.jls tr.tot td{font-weight:700}
-  h3.jls-h{font-size:10pt;margin:4mm 0 1.5mm}
-  p.jls-foot{margin:2mm 0 0;font-size:8.5pt}
-`;
-
-function sheet(
-  company: Company | null | undefined,
+/** Sr No · Date · one figure per heading, under the same bands as on screen. */
+function daySection<K extends string>(
   title: string,
-  sub: string,
-  body: string,
-): string {
-  const letterhead = sheetLetterheadHtml({ name: buildDocCompany(company).name, title });
-  return `<article class="sheet">${letterhead}
-    <p class="jls-foot">${esc(sub)}</p>
-    ${body}
-    <p class="jls-foot">Printed ${esc(fmtDateTime(new Date().toISOString()))} · Innovic ERP</p>
-  </article>`;
-}
-
-function dayTable<K extends string>(
-  heading: string,
   heads: readonly JwsoLineHead<K>[],
   days: readonly JwsoLineStatusDay[],
   get: (d: JwsoLineStatusDay) => Record<K, number>,
-): string {
-  const head = `<tr><th class="ctr">Sr No</th><th class="ctr">Date</th>${heads
-    .map((h) => `<th class="ctr">${esc(h.label)}</th>`)
-    .join('')}</tr>`;
-  const body = days
-    .map(
-      (d, i) =>
-        `<tr><td class="ctr">${i + 1}</td><td class="ctr">${esc(fmtDate(d.date))}</td>${heads
-          .map((h) => {
-            const v = get(d)[h.key];
-            return `<td class="ctr">${esc(h.key === 'pctCompleted' ? `${v}%` : fmtQty(v, '0'))}</td>`;
-          })
-          .join('')}</tr>`,
-    )
-    .join('');
-  return `<h3 class="jls-h">${esc(heading)}</h3><table class="jls"><tbody>${head}${body}</tbody></table>`;
+): ReportSection {
+  return {
+    title,
+    columns: [
+      { label: 'Sr No', ctr: true, whole: true },
+      { label: 'Date', ctr: true, whole: true },
+      ...heads.map((h) => ({ label: h.label, group: h.block, ctr: true, whole: true })),
+    ],
+    parts: [
+      {
+        blocks: [
+          {
+            lines: days.map((d, i) => [
+              [
+                { text: String(i + 1) },
+                { text: fmtDate(d.date) },
+                ...heads.map((h) => {
+                  const v = get(d)[h.key];
+                  return { text: h.key === 'pctCompleted' ? `${v}%` : fmtQty(v, '0') };
+                }),
+              ],
+            ]),
+          },
+        ],
+      },
+    ],
+  };
 }
 
-function pctTable(
-  heading: string,
+function pctSection(
+  title: string,
   unit: string,
   total: string,
   rows: readonly JwsoPctRow[],
-): string {
-  const body = rows
-    .map(
-      (r) =>
-        `<tr${r.isTotal ? ' class="tot"' : ''}><td>${esc(r.label)}</td><td class="ctr">${esc(fmtQty(r.figure, '0'))}</td><td class="ctr">${esc(r.pct.toFixed(1))}%</td></tr>`,
-    )
-    .join('');
-  return `<h3 class="jls-h">${esc(heading)}</h3><table class="jls"><tbody><tr><th>${esc(unit)} Head</th><th class="ctr">${esc(unit)}</th><th class="ctr">% of ${esc(total)}</th></tr>${body}</tbody></table>`;
+): ReportSection {
+  return {
+    title,
+    columns: [
+      { label: `${unit} Head` },
+      { label: unit, ctr: true, whole: true },
+      { label: `% of ${total}`, ctr: true, whole: true },
+    ],
+    parts: [
+      {
+        blocks: [
+          {
+            lines: rows.map((r) => [
+              [
+                { text: r.label, bold: r.isTotal },
+                { text: fmtQty(r.figure, '0'), bold: r.isTotal },
+                { text: `${r.pct.toFixed(1)}%`, bold: r.isTotal },
+              ],
+            ]),
+          },
+        ],
+      },
+    ],
+  };
 }
 
-/** The days page as shown. False when the print could not open. */
+/** The days page as shown: the day table(s), or the two % Summary panels. */
+export function daysSheet(
+  days: readonly JwsoLineStatusDay[],
+  range: LineRange,
+  pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null,
+): ReportSheet {
+  const asOn = range.summary ? pct : null;
+  const sections = asOn
+    ? [
+        pctSection('% Summary · Lines', 'Lines', 'Total Lines', asOn.lines),
+        pctSection('% Summary · Qty', 'Qty', 'Order Qty', asOn.qty),
+      ]
+    : [
+        ...(range.table !== 'qty'
+          ? [
+              daySection(
+                'Line-wise · count of JWSO lines',
+                JWSO_LINE_WISE_HEADS,
+                days,
+                (d) => d.lineWise,
+              ),
+            ]
+          : []),
+        ...(range.table !== 'line'
+          ? [daySection('Qty-wise · pieces', JWSO_QTY_WISE_HEADS, days, (d) => d.qtyWise)]
+          : []),
+      ];
+  return {
+    title: REPORT_TITLE,
+    fileName: `${REPORT_TITLE} ${range.from} to ${range.to}`,
+    filters: [
+      { label: 'From', value: fmtDate(range.from) },
+      { label: 'To', value: fmtDate(range.to) },
+      ...(asOn ? [{ label: 'As on', value: fmtDate(asOn.date) }] : []),
+    ],
+    count: asOn ? '% Summary' : `${days.length} day${days.length === 1 ? '' : 's'}`,
+    sections,
+    portrait: !!asOn,
+  };
+}
+
+/** Opens the days page in the Preview box. False when the print could not open. */
 export function printDays(
   days: readonly JwsoLineStatusDay[],
   range: LineRange,
   pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null,
   company: Company | null | undefined,
 ): boolean {
-  let body: string;
-  if (range.summary && pct) {
-    body =
-      pctTable(
-        `% Summary · Lines · as on ${fmtDate(pct.date)}`,
-        'Lines',
-        'Total Lines',
-        pct.lines,
-      ) + pctTable(`% Summary · Qty · as on ${fmtDate(pct.date)}`, 'Qty', 'Order Qty', pct.qty);
-  } else {
-    const n = `${days.length} day${days.length === 1 ? '' : 's'}`;
-    body =
-      (range.table !== 'qty'
-        ? dayTable(
-            `Line-wise · count of JWSO lines · ${n}`,
-            JWSO_LINE_WISE_HEADS,
-            days,
-            (d) => d.lineWise,
-          )
-        : '') +
-      (range.table !== 'line'
-        ? dayTable(`Qty-wise · pieces · ${n}`, JWSO_QTY_WISE_HEADS, days, (d) => d.qtyWise)
-        : '');
-  }
-  const html = sheet(company, REPORT_TITLE, rangeText(range), body);
-  const name = `${REPORT_TITLE} ${range.from} to ${range.to}`;
-  return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
+  return openReportSheet(daysSheet(days, range, pct), company);
 }
 
 /* ---------- one day's lines: exactly what the table shows (ADR-336) ---------- */
@@ -155,7 +174,26 @@ export interface DayLinesShown<T> {
   /** Text of a column whose sort value is not what the sheet shows
    *  (Item Code as CODE/REV), by column id. */
   textOf: Readonly<Record<string, (r: T) => string>>;
+  /** What only the print needs: filters, heading rows, bands. */
+  print: DayLinesPrint<T>;
 }
+
+export interface DayLinesPrint<T> {
+  /** The filters that are on, after the date. */
+  filters: readonly ReportFilter[];
+  /** "36 of 173 lines". */
+  count: string;
+  /** The band of a column, by id ("Plan"). */
+  bandOf: Readonly<Record<string, string>>;
+  /** Figures still short, red on screen: bold on paper. */
+  isShort: (r: T, columnId: string) => boolean;
+  /** The JWSO of a row: its key and its number. */
+  jwso: (r: T) => { id: string; code: string };
+}
+
+/** Columns that print as heading rows (customer, JWSO) instead of boxes; the
+ *  row number goes with them. */
+const HEADING_IDS = new Set(['sr_no', 'so_no', 'created_on', 'customer', 'created_by']);
 
 /** The columns on screen, in their order — the rule of every list Export. */
 export function shownColumns<T>(
@@ -167,90 +205,72 @@ export function shownColumns<T>(
   return selectExportColumns(columns, visibleColumnIds(saved, ids, defaults));
 }
 
-const LINES_STYLE = `
-  table.doc{table-layout:fixed;font-size:7.5pt}
-  table.doc > tbody > tr > td{padding:.8mm 1mm;overflow-wrap:anywhere}
-  table.doc > tbody > tr.hd > td{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
-  table.doc > tbody > tr.sub > td{border:0;padding:1.5mm 0;font-size:9pt}
-  table.doc > tbody > tr.tot > td{font-weight:700}
-  table.doc .ctr{text-align:center;font-variant-numeric:tabular-nums}
-  ${SHEET_LANDSCAPE_STYLE}
-`;
-
-/** Longest text a column is widened for; longer words wrap inside the cell. */
-const MAX_CHARS = 24;
-const longestWord = (t: string): number => Math.max(0, ...t.split(/\s+/).map((w) => w.length));
-
-/** The sheet as HTML: A4 on its side, headings and "Page 1 of 3" on every page. */
-export function dayLinesHtml<T>(
-  d: DayLinesShown<T>,
-  company: Company | null | undefined,
-  now: Date = new Date(),
-): string {
-  const cols = d.columns;
-  // ADR-280: the one alignment rule, as on screen.
-  const ctr = cols.map(
-    ({ col, header }) =>
-      columnAlign({
-        heading: header,
-        numeric: col.kind === 'num',
-        fixed: col.kind === 'badge' || col.kind === 'date',
-      }) !== 'left',
-  );
-  const cell = (tag: string, i: number): string => `<td${ctr[i] ? ' class="ctr"' : ''}>${tag}</td>`;
-  const body = d.rows.map((r, ri) =>
-    cols.map((c) => {
-      const own = d.textOf[c.id]?.(r);
-      if (own !== undefined) return own;
-      // A qty as on screen: never 1.1999999999999997, and grouped like the Total.
-      const v = c.col.kind === 'num' ? c.col.exportValue?.(r) : undefined;
-      return typeof v === 'number' ? fmtQty(v, '0') : (cellText(c.col, r, ri) ?? '');
-    }),
-  );
-  // Fixed widths from the text, so every page of a long list lines up.
-  const chars = cols.map(
-    (c, i) =>
-      2 +
-      Math.max(
-        longestWord(c.header) + 1,
-        i === 0 ? 'Total'.length + 1 : 0,
-        ...body.map((b) => Math.min(MAX_CHARS, (b[i] ?? '').length)),
-      ),
-  );
-  const all = chars.reduce((a, b) => a + b, 0);
-  const grid = chars.map((n) => `<col style="width:${((n / all) * 100).toFixed(2)}%">`).join('');
-  const head = `<tr class="hd" data-head-for="cols" data-keep-next>${cols
-    .map((c, i) => cell(esc(c.header), i))
-    .join('')}</tr>`;
-  const rows = body
-    .map((b) => `<tr data-carry-head="cols">${b.map((t, i) => cell(esc(t), i)).join('')}</tr>`)
-    .join('');
-  const total = `<tr class="tot" data-carry-head="cols">${cols
-    .map(({ col }, i) => {
-      const t = i === 0 ? 'Total' : typeof col.total === 'function' ? col.total([...d.rows]) : '';
-      return cell(esc(String(t ?? '')), i);
-    })
-    .join('')}</tr>`;
-  const n = cols.length;
-  const letterhead = sheetLetterheadHtml({
-    name: buildDocCompany(company).name,
-    title: dayTitle(d.date),
-  });
-  const foot = `${REPORT_TITLE} · Printed ${fmtDateTime(now.toISOString())} · Innovic ERP`;
-  return `<article class="sheet" data-landscape data-page-foot="${esc(foot)}">
-    <table class="doc">
-      <colgroup>${grid}</colgroup>
-      <thead><tr><th class="lh" colspan="${n}">${letterhead}</th></tr></thead>
-      <tfoot><tr><td class="pgfoot" colspan="${n}"><div></div></td></tr></tfoot>
-      <tbody><tr class="sub" data-keep-next><td colspan="${n}">${esc(d.sub)}</td></tr>${head}${rows}${total}</tbody>
-    </table>
-  </article>`;
+/** One day's lines: the rows and columns on screen, under their customer and JWSO. */
+export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
+  const textOf = (c: ExportColumn<T>, r: T, ri: number): string => {
+    const own = d.textOf[c.id]?.(r);
+    if (own !== undefined) return own;
+    // A qty as on screen: never 1.1999999999999997, and grouped like the Total.
+    const v = c.col.kind === 'num' ? c.col.exportValue?.(r) : undefined;
+    return (typeof v === 'number' ? fmtQty(v, '0') : cellText(c.col, r, ri)) || '—';
+  };
+  const boxes = d.columns.filter((c) => !HEADING_IDS.has(c.id));
+  const shown = (id: string): ExportColumn<T> | undefined => d.columns.find((c) => c.id === id);
+  const customer = shown('customer');
+  const facts = ['created_on', 'created_by'].flatMap((id) => shown(id) ?? []);
+  const customers = groupInOrder(d.rows, (r) => (customer ? textOf(customer, r, 0) : ''));
+  const many = customers.length > 1;
+  const total = (rows: readonly T[]): string[] =>
+    boxes.map(({ col }) =>
+      typeof col.total === 'function' ? String(col.total([...rows]) ?? '') : '',
+    );
+  return {
+    title: REPORT_TITLE,
+    fileName: `${REPORT_TITLE} ${d.date}`,
+    filters: [{ label: 'Date', value: fmtDate(d.date) }, ...d.print.filters],
+    count: d.print.count,
+    sections: [
+      {
+        columns: boxes.map(({ id, col, header }) => ({
+          label: header,
+          group: d.print.bandOf[id],
+          // ADR-280: the one alignment rule, as on screen.
+          ctr:
+            columnAlign({
+              heading: header,
+              numeric: col.kind === 'num',
+              fixed: col.kind === 'badge' || col.kind === 'date',
+            }) !== 'left',
+          whole: col.kind === 'num' || col.kind === 'badge' || col.kind === 'date',
+        })),
+        parts: customers.map((own) => {
+          const name = customer ? textOf(customer, own[0]!, 0) : undefined;
+          return {
+            title: name,
+            blocks: groupInOrder(own, (r) => d.print.jwso(r).id).map((jw) => ({
+              heading: {
+                title: d.print.jwso(jw[0]!).code,
+                facts: facts.map((c) => `${c.header} ${textOf(c, jw[0]!, 0)}`),
+              },
+              lines: jw.map((r) => [
+                boxes.map((c) => ({
+                  text: textOf(c, r, 0),
+                  bold: c.id === 'item_code' || d.print.isShort(r, c.id),
+                })),
+              ]),
+            })),
+            total: many ? { label: `Total — ${name}`, cells: total(own) } : undefined,
+          };
+        }),
+        total: { label: many ? 'Grand Total' : 'Total', cells: total(d.rows) },
+      },
+    ],
+  };
 }
 
 /** Opens the day's lines in the Preview box. False when it could not open. */
 export function printDay<T>(d: DayLinesShown<T>, company: Company | null | undefined): boolean {
-  const name = `${REPORT_TITLE} ${d.date}`;
-  return openSheetHtmlWindow(name, dayLinesHtml(d, company), LINES_STYLE, undefined, name);
+  return openReportSheet(dayLinesReport(d), company);
 }
 
 /** 2.3 − 1.1 is 1.2, not 1.1999999999999997. */

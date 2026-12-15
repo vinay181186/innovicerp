@@ -6,7 +6,8 @@ vi.mock('@/lib/env', () => ({ env: {} }));
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 import type { DataTableColumn } from '@/ui/data';
-import { type DayLinesShown, dayLinesHtml, dayLinesSheet, shownColumns } from './export';
+import { reportSheetHtml } from '@/lib/print/report-sheet';
+import { type DayLinesShown, dayLinesReport, dayLinesSheet, shownColumns } from './export';
 
 interface R {
   item: string;
@@ -33,6 +34,13 @@ const shown = (rows: R[]): DayLinesShown<R> => ({
   columns: shownColumns(COLS, ['plan_nos'], null),
   rows,
   textOf: { item_code: (r) => (r.item ? `${r.item}/A` : '—') },
+  print: {
+    filters: [{ label: 'Column filters', value: 'Customer: SMS <India>' }],
+    count: `${rows.length} of 173 lines`,
+    bandOf: { item_code: 'Order', qty: 'Order' },
+    isShort: () => false,
+    jwso: (r) => ({ id: r.item, code: `JW-${r.item}` }),
+  },
 });
 const ROWS: R[] = [
   { item: '149', customer: 'SMS India', qty: 3 },
@@ -54,22 +62,28 @@ describe('day lines as shown', () => {
   it('a fraction and a big qty read as on screen', () => {
     const d = shown([{ item: '1', customer: 'A', qty: 2.3 - 1.1 + 125000 }]);
     expect(dayLinesSheet(d).rows[0]?.[3]).toBe(125001.2);
-    expect(dayLinesHtml(d, null)).toContain('1,25,001.2<');
+    expect(reportSheetHtml(dayLinesReport(d), null)).toContain('1,25,001.2<');
   });
 
-  it('PDF: landscape, repeated headings, same rows and total, filter words escaped', () => {
-    document.body.innerHTML = dayLinesHtml(shown(ROWS), null);
+  it('PDF: same rows under customer and JWSO, a total each, filter words escaped', () => {
+    document.body.innerHTML = reportSheetHtml(dayLinesReport(shown(ROWS)), null);
     const cells = (sel: string): string[][] =>
       [...document.querySelectorAll(sel)].map((r) =>
         [...r.querySelectorAll('td')].map((c) => c.textContent ?? ''),
       );
     expect(document.querySelector('.sheet')?.hasAttribute('data-landscape')).toBe(true);
-    expect(cells('tr.hd')).toEqual([['Sr No', 'Item Code', 'Customer', 'Order Qty']]);
-    expect(cells('tbody tr:not(.hd):not(.sub):not(.tot)')).toEqual([
-      ['1', '149/A', 'SMS India', '3'],
-      ['2', '—', '', '2.5'],
+    expect(cells('tr.hd')).toEqual([['Item Code', 'Order Qty']]);
+    expect(cells('tr.part')).toEqual([['SMS India'], ['—']]);
+    expect(cells('tr.doc-hd')).toEqual([['JW-149'], ['JW-']]);
+    expect(cells('tbody tr:not([class])')).toEqual([
+      ['149/A', '3'],
+      ['—', '2.5'],
     ]);
-    expect(cells('tr.tot')).toEqual([['Total', '', '', '5.5']]);
-    expect(document.querySelector('tr.sub')?.textContent).toContain('SMS <India>');
+    expect(cells('tr.tot')).toEqual([
+      ['Total — SMS India', '3'],
+      ['Total — —', '2.5'],
+      ['Grand Total', '5.5'],
+    ]);
+    expect(document.querySelector('.rp-meta')?.textContent).toContain('SMS <India>');
   });
 });

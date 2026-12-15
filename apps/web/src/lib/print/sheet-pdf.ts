@@ -4,6 +4,7 @@
 // the click. jsPDF + html2canvas load only on that click (dynamic import), so
 // they never weigh on the app's own load.
 
+import { drawPageAsText, isPlainText } from './sheet-pdf-text';
 import { buildSheetHtml, sheetDocumentHtml, type SheetPrintModel } from './sheet-print';
 
 /** Screen-only chrome the preview and the PDF must not carry: the window's
@@ -78,7 +79,22 @@ export async function downloadHtmlPdf(html: string, fileName: string): Promise<v
       unit: 'mm',
       format: 'a4',
       orientation: wide ? 'landscape' : 'portrait',
+      compress: true,
     });
+    // ADR-338: a report sheet goes in as real text. A letter the PDF's own font
+    // does not have (₹, Gujarati) sends the document the picture way below.
+    if (
+      pages.length > 0 &&
+      doc.querySelector('.sheet[data-report]') &&
+      pages.every((p) => isPlainText(p.textContent ?? ''))
+    ) {
+      pages.forEach((page, i) => {
+        if (i > 0) pdf.addPage();
+        drawPageAsText(pdf, page, MARGIN);
+      });
+      pdf.save(`${pdfFileName(fileName)}.pdf`);
+      return;
+    }
     const maxW = PAGE_W - 2 * MARGIN;
     const maxH = PAGE_H - 2 * MARGIN;
     if (pages.length > 0) {

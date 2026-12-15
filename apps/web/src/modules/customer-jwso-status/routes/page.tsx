@@ -43,7 +43,6 @@ import {
   VIEW_LABELS,
   countText,
   customerOptions,
-  filterText,
   groupLines,
   itemOptions,
   optionText,
@@ -160,8 +159,8 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
   };
 
   const onPrint = (): void => {
-    const sub = filterText(filter, customer?.name, item?.code ?? item?.name, lines.length);
-    if (!printCustomerJwso(lines, sub, company)) toast.error('Allow popups to print.');
+    const names = { customer: customer?.name, item: item?.code ?? item?.name };
+    if (!printCustomerJwso(lines, filter, names, company)) toast.error('Allow popups to print.');
   };
   const onExcel = async (): Promise<void> => {
     setExporting(true);

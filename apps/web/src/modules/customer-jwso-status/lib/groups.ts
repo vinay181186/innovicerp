@@ -1,25 +1,17 @@
 // Customer JWSO Status (ADR-337) — display helpers only. Which lines show and
 // every figure come from the shared functions; this file groups the lines per
-// view, lists the picker options and words the print rows.
+// view, lists the picker options. Print: lib/export.ts.
 
 import {
   type CjsDocRow,
-  type CustomerJwsoFilter,
   type CustomerJwsoLine,
   type CustomerJwsoSummary,
-  CJS_PENDING_LABELS,
-  ROUTE_CARD_APPROVAL_LABEL,
   cjsCustomerKey,
-  cjsDocRows,
   cjsItemKey,
   cjsItemLabel,
-  cjsNotPlannedQty,
-  lineQty,
   summariseCustomerJwso,
 } from '@innovic/shared';
-import { fmtDate } from '@/lib/date';
 import { fmtQty } from '@/lib/qty-format';
-import { statusLabel } from '@/ui/core/StatusBadge';
 
 export const CJS_VIEWS = ['customer', 'jwso', 'item'] as const;
 export type CjsView = (typeof CJS_VIEWS)[number];
@@ -122,54 +114,7 @@ export function optionText(o: CjsOption | undefined): string | undefined {
   return o.code ? `${o.code} — ${o.name}` : o.name;
 }
 
-// ---------- print ----------
-
-/** The filters in words, under the print title. */
-export function filterText(
-  f: CustomerJwsoFilter,
-  customerName: string | undefined,
-  itemCode: string | undefined,
-  lines: number,
-): string {
-  const term = f.search?.trim();
-  return [
-    f.customer ? `Customer: ${customerName ?? '—'}` : 'All customers',
-    f.item ? `Item: ${itemCode ?? '—'}` : '',
-    f.status === 'all' ? '' : `JWSO Status: ${f.status === 'open' ? 'Open' : 'Closed'}`,
-    f.pending === 'all' ? '' : `Pending: ${CJS_PENDING_LABELS[f.pending]}`,
-    term ? `Search: ${term}` : '',
-    linesText(lines),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-/** The print's columns. `ctr`: centred (ADR-280). */
-export const PRINT_HEADS: readonly { label: string; ctr?: true }[] = [
-  { label: 'Sr No', ctr: true },
-  { label: 'JWSO No.' },
-  { label: 'Created On', ctr: true },
-  { label: 'JWSO Status', ctr: true },
-  { label: 'Client PO No.' },
-  { label: 'POL', ctr: true },
-  { label: 'Item Code' },
-  { label: 'Item Name' },
-  { label: 'Order Qty', ctr: true },
-  { label: 'Plan No.' },
-  { label: 'Plan Qty', ctr: true },
-  { label: 'Not Pln.', ctr: true },
-  { label: 'RC No.' },
-  { label: 'RC Status', ctr: true },
-  { label: 'PRO No.' },
-  { label: 'PRO Status', ctr: true },
-  { label: 'JC No.' },
-  { label: 'JC Status', ctr: true },
-  { label: 'Compl. Qty', ctr: true },
-  { label: 'Balance Qty', ctr: true },
-  { label: 'Disp. Qty', ctr: true },
-];
-
-const qty = (n: number): string => fmtQty(n, '0');
+// ---------- document words (screen and print) ----------
 
 /** A Job Card's finished pieces: no card = 0, a child part = "—" (never added to the line). */
 export function jcCompletedText(d: CjsDocRow): string {
@@ -180,51 +125,4 @@ export function jcCompletedText(d: CjsDocRow): string {
  *  Job Card raised without a Production Order never gets one. */
 export function proIsPending(d: CjsDocRow): boolean {
   return !d.pro && !d.jc;
-}
-
-/** One printed row per document row; the line's own facts on its first row only. */
-export function printRows(lines: readonly CustomerJwsoLine[]): string[][] {
-  return lines.flatMap((l, li) =>
-    cjsDocRows(l).map((d) => {
-      const once = (v: string): string => (d.first ? v : '');
-      return [
-        once(String(li + 1)),
-        once(l.jwCode),
-        once(fmtDate(l.jwCreatedAt)),
-        once(statusLabel('so', l.jwStatus)),
-        once(l.clientPoNo ?? '—'),
-        once(l.clientPoLineNo ?? '—'),
-        once(cjsItemLabel(l) || '—'),
-        once(l.partName ?? '—'),
-        once(qty(l.orderQty)),
-        d.plan?.code ?? '—',
-        d.planQty === null ? '' : qty(d.planQty),
-        once(qty(cjsNotPlannedQty(l))),
-        d.rcRepeat ? '' : (d.rc?.code ?? '—'),
-        d.rcRepeat ? '' : d.rc ? ROUTE_CARD_APPROVAL_LABEL[d.rc.status] : PENDING_TEXT,
-        d.pro?.code ?? '—',
-        d.pro ? statusLabel('prodorder', d.pro.status) : proIsPending(d) ? PENDING_TEXT : '—',
-        d.jc?.code ?? '—',
-        d.jc ? statusLabel('jc', d.jc.status) : PENDING_TEXT,
-        jcCompletedText(d),
-        once(qty(lineQty(l).balanceQty)),
-        once(qty(l.returnedQty)),
-      ];
-    }),
-  );
-}
-
-/** The print's Total row: the summary of the lines, not a sum of the printed rows. */
-export function printTotalRow(lines: readonly CustomerJwsoLine[]): string[] {
-  const t = summariseCustomerJwso(lines);
-  const at: Record<string, string> = {
-    'JWSO No.': 'Total',
-    'Order Qty': qty(t.orderQty),
-    'Plan Qty': qty(t.planQty),
-    'Not Pln.': qty(t.notPlannedQty),
-    'Compl. Qty': qty(t.completedQty),
-    'Balance Qty': qty(t.balanceQty),
-    'Disp. Qty': qty(t.dispatchQty),
-  };
-  return PRINT_HEADS.map((h) => at[h.label] ?? '');
 }
