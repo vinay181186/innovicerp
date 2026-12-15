@@ -124,6 +124,12 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
   return { spans, pt };
 }
 
+/** Text of a box. A document number never breaks at its own hyphens. */
+const boxText = (text: string): string =>
+  esc(text).replace(/[^\s-]+(?:-[^\s-]+)+/g, (w) =>
+    w.length <= 16 ? `<span class="one">${w}</span>` : w,
+  );
+
 const attr = (name: string, on: boolean): string => (on ? ` ${name}` : '');
 
 function sectionHtml(s: ReportSection, si: number, pageMm: number): string {
@@ -179,7 +185,7 @@ function sectionHtml(s: ReportSection, si: number, pageMm: number): string {
     const cls = `${s.columns[i]?.ctr ? 'ctr' : ''} ${s.columns[i]?.whole ? 'one' : ''}`.trim();
     const rows = c.rows ?? 1;
     return `<td${attr(`class="${cls}"`, !!cls)} colspan="${spans[i]}"${attr(`rowspan="${rows}"`, rows > 1)}>${
-      c.bold ? `<b>${esc(c.text)}</b>` : esc(c.text)
+      c.bold ? `<b>${boxText(c.text)}</b>` : boxText(c.text)
     }</td>`;
   };
 

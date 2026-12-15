@@ -84,6 +84,14 @@ describe('reportSheetHtml', () => {
     expect(document.querySelector('.main')?.textContent).toBe('A & B');
     expect(document.querySelectorAll('tr.band td')).toHaveLength(2);
   });
+  it('a list of document numbers breaks between numbers, never inside one', () => {
+    const one = section(1, 'IN-JC-26-00028, IN-JC-26-00029');
+    document.body.innerHTML = reportSheetHtml({ ...s, sections: [one] }, null);
+    expect([...document.querySelectorAll('span.one')].map((x) => x.textContent)).toEqual([
+      'IN-JC-26-00028,',
+      'IN-JC-26-00029',
+    ]);
+  });
   it('a line is kept whole: every row but its last holds on to the next', () => {
     document.body.innerHTML = reportSheetHtml(s, null);
     const rows = [...document.querySelectorAll('tbody tr:not([class])')];
