@@ -112,6 +112,17 @@ describe('customer JWSO status', () => {
     expect(summariseCustomerJwso([l])).toMatchObject({ rcPending: 1, rcApproved: 0 });
   });
 
+  it('Plan Qty of the rows adds up to the total, also with Job Cards but no plan', () => {
+    const rows = [
+      line({ otherWork: [work(null, 'open'), work(null, 'open')], jcQty: 46 }),
+      line({ plans: [plan(20, work('open', 'open')), plan(5)] }),
+      line(),
+    ];
+    const shown = rows.flatMap(cjsDocRows).reduce((a, d) => a + (d.planQty ?? 0), 0);
+    expect(shown).toBe(71);
+    expect(summariseCustomerJwso(rows).planQty).toBe(shown);
+  });
+
   it('a short-closed order leaves its plan pending again', () => {
     const l = line({ plans: [plan(60, work('short_closed', 'closed'))] });
     expect(cjsIsPending(l, 'pro')).toBe(true);

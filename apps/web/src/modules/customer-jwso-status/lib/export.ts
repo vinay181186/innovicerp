@@ -1,5 +1,7 @@
 // Customer JWSO Status (ADR-337) — print / PDF: the Innovic Sheet
-// (sheet-print.ts) over the lines on screen, one row per document row.
+// (sheet-print.ts) on A4 landscape over the lines on screen, one row per
+// document row. `table.doc` gives it to the sheet paginator: whole rows per
+// page, headings and "Page 1 of 3" on every page.
 
 import { CUSTOMER_JWSO_STATUS_TITLE, type Company, type CustomerJwsoLine } from '@innovic/shared';
 import { fmtDateTime, todayIst } from '@/lib/date';
@@ -12,25 +14,64 @@ import {
 } from '@/lib/print/sheet-print';
 import { PRINT_HEADS, printRows, printTotalRow } from './groups';
 
-// 21 columns: the sheet turns landscape. The page margin stays 0 (sheet-print.ts);
-// the `gap` rows keep white paper above and below the table on every printed page.
 const PRINT_STYLE = `
-  table.cjs{width:100%;border-collapse:collapse;font-size:7pt}
-  table.cjs th,table.cjs td{border:1px solid var(--paper-rule);padding:0.6mm 0.8mm;vertical-align:top;text-align:left}
-  table.cjs th{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
-  table.cjs .ctr{text-align:center;font-variant-numeric:tabular-nums}
-  table.cjs tr.tot td{font-weight:700}
-  table.cjs tr.gap{display:none}
-  table.cjs tr.gap td{border:0;padding:0;height:6mm}
-  p.cjs-foot{margin:2mm 0;font-size:8.5pt}
-  @media print{table.cjs tr.gap{display:table-row}}
+  table.doc{table-layout:fixed;font-size:6.5pt}
+  table.doc > tbody > tr > td{padding:.7mm .6mm;overflow-wrap:anywhere}
+  table.doc > tbody > tr.hd > td{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
+  table.doc > tbody > tr.sub > td{border:0;padding:1.5mm 0;font-size:9pt}
+  table.doc > tbody > tr.tot > td{font-weight:700}
+  table.doc .ctr{text-align:center;font-variant-numeric:tabular-nums}
   ${SHEET_LANDSCAPE_STYLE}
 `;
 
-function cells(tag: 'th' | 'td', values: readonly string[]): string {
-  return values
-    .map((v, i) => `<${tag}${PRINT_HEADS[i]?.ctr ? ' class="ctr"' : ''}>${esc(v)}</${tag}>`)
+/** Document numbers and dates stay on one line; names may wrap. */
+const WHOLE = new Set(['JWSO No.', 'Created On', 'Plan No.', 'RC No.', 'PRO No.', 'JC No.']);
+const MAX_CHARS = 14;
+
+/** Column widths in % from the text, so every page lines up. Capitals are wide. */
+export function printWidths(rows: readonly (readonly string[])[]): number[] {
+  const chars = PRINT_HEADS.map((h, i) => {
+    const words = (t: string): number => Math.max(0, ...t.split(/\s+/).map((w) => w.length));
+    const longest = Math.max(
+      ...rows.map((r) => (WHOLE.has(h.label) ? (r[i] ?? '').length : words(r[i] ?? ''))),
+      0,
+    );
+    const body = WHOLE.has(h.label) ? longest * 1.2 : Math.min(MAX_CHARS, longest);
+    return 2 + Math.max(words(h.label) * 1.1, body);
+  });
+  const all = chars.reduce((a, b) => a + b, 0);
+  return chars.map((n) => (n / all) * 100);
+}
+
+export function customerJwsoHtml(
+  lines: readonly CustomerJwsoLine[],
+  sub: string,
+  company: Company | null | undefined,
+  now: Date = new Date(),
+): string {
+  const rows = printRows(lines);
+  const total = printTotalRow(lines);
+  const cells = (values: readonly string[]): string =>
+    values.map((v, i) => `<td${PRINT_HEADS[i]?.ctr ? ' class="ctr"' : ''}>${esc(v)}</td>`).join('');
+  const n = PRINT_HEADS.length;
+  const grid = printWidths([...rows, total])
+    .map((w) => `<col style="width:${w.toFixed(2)}%">`)
     .join('');
+  const letterhead = sheetLetterheadHtml({
+    name: buildDocCompany(company).name,
+    title: CUSTOMER_JWSO_STATUS_TITLE,
+  });
+  const foot = `${CUSTOMER_JWSO_STATUS_TITLE} · Printed ${fmtDateTime(now.toISOString())} · Innovic ERP`;
+  return `<article class="sheet" data-landscape data-page-foot="${esc(foot)}">
+    <table class="doc">
+      <colgroup>${grid}</colgroup>
+      <thead><tr><th class="lh" colspan="${n}">${letterhead}</th></tr></thead>
+      <tfoot><tr><td class="pgfoot" colspan="${n}"><div></div></td></tr></tfoot>
+      <tbody><tr class="sub" data-keep-next><td colspan="${n}">${esc(sub)}</td></tr><tr class="hd" data-head-for="cols" data-keep-next>${cells(PRINT_HEADS.map((h) => h.label))}</tr>${rows
+        .map((r) => `<tr data-carry-head="cols">${cells(r)}</tr>`)
+        .join('')}<tr class="tot" data-carry-head="cols">${cells(total)}</tr></tbody>
+    </table>
+  </article>`;
 }
 
 /** The filtered lines as a print sheet. False when the print could not open. */
@@ -39,20 +80,12 @@ export function printCustomerJwso(
   sub: string,
   company: Company | null | undefined,
 ): boolean {
-  const gap = `<tr class="gap"><td colspan="${PRINT_HEADS.length}"></td></tr>`;
-  const labels = PRINT_HEADS.map((h) => h.label);
-  const body = printRows(lines)
-    .map((r) => `<tr>${cells('td', r)}</tr>`)
-    .join('');
-  const html = `<article class="sheet" data-landscape>${sheetLetterheadHtml({
-    name: buildDocCompany(company).name,
-    title: CUSTOMER_JWSO_STATUS_TITLE,
-  })}
-    <p class="cjs-foot">${esc(sub)}</p>
-    <table class="cjs"><thead>${gap}<tr>${cells('th', labels)}</tr></thead><tfoot>${gap}</tfoot>
-      <tbody>${body}<tr class="tot">${cells('td', printTotalRow(lines))}</tr></tbody></table>
-    <p class="cjs-foot">Printed ${esc(fmtDateTime(new Date().toISOString()))} · Innovic ERP</p>
-  </article>`;
   const name = `${CUSTOMER_JWSO_STATUS_TITLE} ${todayIst()}`;
-  return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
+  return openSheetHtmlWindow(
+    name,
+    customerJwsoHtml(lines, sub, company),
+    PRINT_STYLE,
+    undefined,
+    name,
+  );
 }

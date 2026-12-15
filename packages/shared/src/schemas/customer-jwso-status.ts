@@ -323,7 +323,8 @@ export interface CjsDocRow {
   /** First row of the line: the line-level figures show here only. */
   first: boolean;
   plan: { id: string; code: string } | null;
-  /** Null on a plan's second and later rows, so a plan's qty never adds twice. */
+  /** Null on a plan's second and later rows, so a plan's qty never adds twice.
+   *  A line with Job Cards but no plan shows its JC qty, on its first row. */
   planQty: number | null;
   rc: CjsRouteCard | null;
   /** The same card as the row above: the screen leaves it blank. */
@@ -356,7 +357,10 @@ export function cjsDocRows(l: CustomerJwsoLine): CjsDocRow[] {
   };
   for (const p of l.plans)
     (p.work.length ? p.work : [none]).forEach((w, i) => add(p, p.rc, i === 0 ? p.qty : null, w));
-  for (const w of l.otherWork) add(null, l.lineRc, null, w);
+  // No plan: the line's Plan Qty is its JC qty (planQtyOf), shown once, as in the total.
+  l.otherWork.forEach((w, i) =>
+    add(null, l.lineRc, i === 0 && l.plans.length === 0 ? planQtyOf(l) : null, w),
+  );
   if (out.length === 0) add(null, l.lineRc, 0, none);
   return out;
 }
