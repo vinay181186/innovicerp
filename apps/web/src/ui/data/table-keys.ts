@@ -99,6 +99,10 @@ export const TABLE_KEYS = {
   jwsoLinePctLines: 'jwso-line-pct-lines',
   jwsoLinePctQty: 'jwso-line-pct-qty',
   jwsoLineDay: 'jwso-line-day',
+  /** Customer JWSO Status (ADR-336): one row per customer / JWSO / item. */
+  customerJwsoCustomers: 'customer-jwso-customers',
+  customerJwsoOrders: 'customer-jwso-orders',
+  customerJwsoItems: 'customer-jwso-items',
   stockValuation: 'stock-valuation',
   /** Level 2 of SO/JWSO Planning: the lines of ONE order. */
   planningLines: 'planning-lines',

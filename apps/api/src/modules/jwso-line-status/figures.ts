@@ -53,7 +53,7 @@ import { loadOspAcceptedByOp } from '../../lib/osp-accepted';
 import { routeCardForItemRevSql } from '../../lib/route-card-for-rev';
 import { customerRmByJw } from '../job-work-orders/customer-rm';
 import { DOC_NO_JOINER, JC_ID_CHUNK } from './constants';
-import { foldJcProgress, rcStateOf, type JcFact, type JcProgress } from './day-rules';
+import { foldJcProgress, rcStateOf, type JcFact } from './day-rules';
 
 interface LineSqlRow {
   jwId: string;
@@ -85,7 +85,7 @@ interface LineSqlRow {
 const q3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 /** The company's live JWSO lines (ids only) — the key every query starts from. */
-function liveLineIdsSql(c: SQL): SQL {
+export function liveLineIdsSql(c: SQL): SQL {
   return sql`SELECT l.id FROM public.job_work_order_lines l
       JOIN public.job_work_orders h ON h.id = l.job_work_order_id
      WHERE h.company_id = ${c} AND h.deleted_at IS NULL
@@ -94,7 +94,7 @@ function liveLineIdsSql(c: SQL): SQL {
 }
 
 /** The counted JCs of those lines (ids only). */
-function liveJcIdsSql(c: SQL): SQL {
+export function liveJcIdsSql(c: SQL): SQL {
   return sql`SELECT j.id FROM public.job_cards j
      WHERE j.company_id = ${c} AND j.source_jw_line_id IN (${liveLineIdsSql(c)})
        AND j.deleted_at IS NULL AND j.cancelled_at IS NULL AND j.parent_job_card_id IS NULL`;
@@ -105,6 +105,15 @@ export async function loadJwsoLineRows(
   tx: DbTransaction,
   companyId: string,
 ): Promise<JwsoLineRow[]> {
+  return (await loadJwsoLineRowsWithJcs(tx, companyId)).rows;
+}
+
+/** The same single run, also handing back the counted JCs it was made from
+ *  (ADR-336 shows each JC beside its line's figures). */
+export async function loadJwsoLineRowsWithJcs(
+  tx: DbTransaction,
+  companyId: string,
+): Promise<{ rows: JwsoLineRow[]; jcFacts: JcFact[] }> {
   const c = sql`${companyId}::uuid`;
   const lines = (await tx.execute(sql`
     WITH ln AS (
@@ -187,16 +196,17 @@ export async function loadJwsoLineRows(
       LEFT JOIN jc_agg ja ON ja.jw_line_id = ln.line_id
      ORDER BY ln.jw_created DESC, ln.jw_id DESC, ln.line_no ASC
   `)) as unknown as LineSqlRow[];
-  if (lines.length === 0) return [];
+  if (lines.length === 0) return { rows: [], jcFacts: [] };
 
   const jwIds = [...new Set(lines.map((l) => l.jwId))];
-  const [rm, jcByLine] = await Promise.all([
+  const [rm, jcFacts] = await Promise.all([
     customerRmByJw(tx, companyId, jwIds),
-    loadJcProgress(tx, companyId),
+    loadJcFacts(tx, companyId),
   ]);
+  const jcByLine = foldJcProgress(jcFacts);
   const rmByLine = new Map(rm.map((r) => [r.lineId, r.qty]));
 
-  return lines.map((l): JwsoLineRow => {
+  const rows = lines.map((l): JwsoLineRow => {
     const jc = jcByLine.get(l.jwLineId);
     const completedRaw = jc?.completed ?? 0;
     const fullOrder = Number(l.orderQty);
@@ -237,6 +247,7 @@ export async function loadJwsoLineRows(
       returnedQty: Number(l.returnedQty),
     };
   });
+  return { rows, jcFacts };
 }
 
 type JcRow = typeof jobCards.$inferSelect;
@@ -246,10 +257,7 @@ type OpLogRow = typeof opLog.$inferSelect;
 /** Counted JCs of the company's live JWSO lines with started / done. Each
  *  table is read once, keyed on the JC subquery; fed to enrichOps exactly as
  *  so-jwso-status countRunningJcs (and getSoOverview) feed it. */
-async function loadJcProgress(
-  tx: DbTransaction,
-  companyId: string,
-): Promise<Map<string, JcProgress>> {
+async function loadJcFacts(tx: DbTransaction, companyId: string): Promise<JcFact[]> {
   const c = sql`${companyId}::uuid`;
   const jcRows = (await tx.execute(sql`
     SELECT j.id, j.order_qty AS "orderQty", j.source_jw_line_id AS "lineId",
@@ -258,7 +266,7 @@ async function loadJcProgress(
       JOIN public.job_work_order_lines l ON l.id = j.source_jw_line_id
      WHERE j.id IN (${liveJcIdsSql(c)})
   `)) as unknown as Array<{ id: string; orderQty: number; lineId: string; ownItem: boolean }>;
-  if (jcRows.length === 0) return new Map();
+  if (jcRows.length === 0) return [];
 
   const jcIds = jcRows.map((j) => j.id);
   const opIdsSql = sql`SELECT o.id FROM public.jc_ops o
@@ -321,13 +329,14 @@ async function loadJcProgress(
   }
   const runningOpIds = new Set(runningRows.map((r) => r.jcOpId));
 
-  const facts: JcFact[] = jcRows.map((j) => {
+  return jcRows.map((j) => {
     // enrichOps / rollupJC read only id and orderQty of the JC.
     const jc = { id: j.id, orderQty: Number(j.orderQty) } as unknown as JcRow;
     const ops = opsByJc.get(j.id) ?? [];
     const logs = ops.flatMap((o) => logsByOp.get(o.id) ?? []);
     const enriched = enrichOps(jc, ops, logs, runningOpIds, ospAcceptedByOp, openReworkByOp);
     return {
+      jcId: j.id,
       lineId: j.lineId,
       ownItem: j.ownItem,
       orderQty: Number(j.orderQty),
@@ -335,5 +344,4 @@ async function loadJcProgress(
       started: enriched.some(opHasStartedWork),
     };
   });
-  return foldJcProgress(facts);
 }
