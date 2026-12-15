@@ -17158,12 +17158,12 @@ delete items" — while a master that is used anywhere can never be deleted.
 
 ### Delete vs the other ways out
 
-| Action | For | Right |
-|---|---|---|
-| Delete (Trash) | made by mistake, never used | Delete tick (3 masters) / L6 |
-| Cancel (ADR-235) | a real document that must stop | page rights + approver |
-| Short close / Close | finished with less qty | Advance (ADR-231) |
-| Undo chain (0266) | step back everything on one SO / JWSO line | Undo chain tick, given by L6 |
+| Action              | For                                        | Right                        |
+| ------------------- | ------------------------------------------ | ---------------------------- |
+| Delete (Trash)      | made by mistake, never used                | Delete tick (3 masters) / L6 |
+| Cancel (ADR-235)    | a real document that must stop             | page rights + approver       |
+| Short close / Close | finished with less qty                     | Advance (ADR-231)            |
+| Undo chain (0266)   | step back everything on one SO / JWSO line | Undo chain tick, given by L6 |
 
 ### Alternatives Considered
 
@@ -17175,3 +17175,84 @@ delete items" — while a master that is used anywhere can never be deleted.
 
 - Add a page to `DELETE_TICK_FORMS` only after its delete has an in-use block.
 - Open: in-use blocks for Cost Centre, Machine, Raw Material, Operator, TPI, Route Card, ML BOM.
+
+## ADR-336: Print, PDF and Excel write what the table shows
+
+**Date:** 2026-12-15
+**Status:** Accepted (owner-approved plan, 15-12-2026)
+
+### Context
+
+The ▾ column filters (ADR-200) of a browser-filtered table live inside `<DataTable>`. A page that
+prints or exports its own `rows` therefore writes rows the user filtered out. Owner, JWSO Line /
+Qty Status: one customer ticked, screen 36 of 173 lines, PDF and Excel had all 173. The same fault
+was on SO / JWSO Status (day), Drawing Rev Fix List, QC Documents SO Status, Team Day Logs, Pending
+Entries and a person's Day Log.
+
+### Decision
+
+- **One source:** `viewRef` (`useTableView`, `ui/data/table-view.ts`). The table fills it with the
+  rows on screen (filtered, in shown order) and the filters in words. Buttons read it at the click.
+  `ListExportSpec.viewRef` does the same for the shared Export (ADR-310) beside `rows`.
+- The sheet says which filter was used. A total is summed from the rows written.
+- `toolbarTitleOf(shown)` for titles that count rows; `sortFilterScope` keeps the filters when only
+  the day in the address changes (both by-day reports).
+- A tick filter kept across days that leaves only a few values out is stored as "all but these"
+  (`not`), so a customer who first appears on another day is not hidden. Ticking a few = only those.
+- JWSO Line / Qty Status day page: PDF and Excel hold the visible columns (Columns ▾). Excel there
+  is one sheet built in the browser; the 5-sheet file (ADR-333) stays on the days page.
+- Print: opt-in `data-landscape` + `SHEET_LANDSCAPE_STYLE` (A4 on its side) for wide tables.
+- Every downloaded PDF drew its text low and cut off: Tailwind's block `img` broke html2canvas's
+  baseline measure. `downloadHtmlPdf` now sets it inline while it draws.
+- **Guard:** `table-view.guard.test.ts` fails when a page has an export button and a
+  browser-filtered table without `viewRef`.
+
+### Exceptions
+
+- Daily Report prints the whole day; a person's Day Log PRINT is the whole-day record (ADR-288).
+- Pending Entries: the file has one row per person + date, for the people shown.
+
+### Alternatives Considered
+
+- Lift the filter state to each page — rejected: every page would repeat the filter logic.
+- Filter the 5-sheet Excel on the server — rejected: its day figures describe whole days.
+
+### Consequences
+
+- A filter on one of these pages now also limits its file; Clear filters gives every row again.
+
+---
+
+## ADR-337: Reports › Customer JWSO Status — JWSOs by customer and item, with Plan / RC / PRO / JC (owner 2026-12-15)
+
+### Context
+
+The owner wants to pick a customer and see its open and closed JWSOs and, against each JWSO,
+what is still pending: Plan, Route Card, Production Order, Job Card. JWSO Line / Qty Status
+(ADR-333) answers "how much per day", not "what is stuck for this customer".
+
+### Decision
+
+- New page `/customer-jwso-status` under Reports, own right `customerjwsostatus_view`. Views:
+  Customer-wise, JWSO-wise, Item-wise (one row per CODE/REV). Filters: Customer, Item, JWSO
+  Status, Pending, search. JWSO only; no SO.
+- A separate page, not a row of the Reports catalogue (ADR-191): the catalogue draws one flat
+  table, this one has three views and rows that open onto their documents.
+- **One reader:** the line figures are `loadJwsoLineRows` of ADR-333; documents are added beside
+  them. **One rule set:** `packages/shared/src/schemas/customer-jwso-status.ts` filters and counts
+  for the screen, the Excel and the print.
+- Level is the JWSO line. Cancelled and deleted documents and rework Job Cards are left out.
+  Child-part Job Cards are listed, their pieces are never added to the line.
+- **Pending means work is still owed.** A line with Balance Qty 0 has no Plan, RC or PRO pending.
+  - Not Planned: qty still to plan, so a part-planned line counts here. ADR-333 counts a line as
+    Not Planned only when it has no plan at all; the two counts can differ on part-planned lines.
+  - RC: the card of exactly the Item + Rev is missing or not approved.
+  - PRO: a plan has no live order; a Short Closed order leaves its plan pending again.
+  - JC: a Job Card on the line is not finished. Dispatch: completed more than dispatched.
+- Closed JWSO includes Dispatched. No column ▾ filters: everything that narrows the table is in
+  the filter row, so Excel and print always hold the rows on screen.
+
+### Consequences
+
+- Read only: no migration, no stored copy, always the figures of now.
+- Rollback = revert the commit.

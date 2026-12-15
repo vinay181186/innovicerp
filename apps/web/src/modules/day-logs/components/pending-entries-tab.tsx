@@ -1,6 +1,6 @@
 // "Pending Entries" tab (owner 2026-11-05), Super Admin only: one row per person with
 // a working day not entered, oldest pending date first. The server sends one row per
-// person + date (print and file keep those); this screen groups them. Search and the
+// person + date; this screen groups them. Print and file keep the dates, of the people shown. Search and the
 // ADR-200 Sort & Filter ▾ run in the browser, as on Team Day Logs. A row click opens
 // the person's calendar in a pop-up (Option D). No tile row.
 
@@ -8,7 +8,7 @@ import type { DayLogPendingRow } from '@innovic/shared';
 import { useMemo, useState } from 'react';
 import { matchesSearchTerm, normalizeSearchTerm } from '@/components/shared/search-match';
 import { fmtDate } from '@/lib/date';
-import { DataTable, type DataTableColumn } from '@/ui/data';
+import { DataTable, type DataTableColumn, useTableView } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { Banner } from '@/ui/feedback';
 import { SearchInput } from '@/ui/forms';
@@ -16,7 +16,7 @@ import { PageState } from '@/ui/layout';
 import { useDayLogAccess, usePendingEntries } from '../api';
 import { pendingTable } from '../lib/export';
 import { errText } from '../lib/format';
-import { printPendingEntries } from '../lib/print-day-log';
+import { filterWords, printPendingEntries } from '../lib/print-day-log';
 import { PendingCalendar } from './pending-calendar';
 import { PrintExportTools } from './print-export-tools';
 import '../day-log-sheet.css';
@@ -115,6 +115,7 @@ export function PendingEntriesTab(): React.JSX.Element {
   const allowed = Boolean(access.data?.canSeePending);
   const query = usePendingEntries(allowed);
   const [term, setTerm] = useState('');
+  const view = useTableView<Row>();
   const [openUser, setOpenUser] = useState<string | null>(null);
   const data = query.data;
   const all = useMemo<Row[]>(() => byPerson(data?.rows ?? []), [data?.rows]);
@@ -140,6 +141,11 @@ export function PendingEntriesTab(): React.JSX.Element {
         ),
       )
     : all;
+  // Read at the click: every entry of the people on screen, in the server's order.
+  const shownEntries = (): DayLogPendingRow[] => {
+    const people = new Set((view.current?.rows ?? rows).map((r) => r.userId));
+    return data.rows.filter((r) => people.has(r.userId));
+  };
 
   return (
     <div>
@@ -160,10 +166,20 @@ export function PendingEntriesTab(): React.JSX.Element {
         {query.isFetching ? <span className="text3">⟳ Updating…</span> : null}
         <span style={{ flex: 1 }} />
         <PrintExportTools
-          table={pendingTable(data.rows)}
+          table={() => pendingTable(shownEntries())}
+          disabled={data.rows.length === 0}
+          printsTable
+          filter={() => filterWords(term, view.current?.filterText)}
           fileName={`pending-entries-${data.today}`}
           sheetName="Pending Entries"
-          onPrint={(company) => printPendingEntries(data, company)}
+          onPrint={(company) =>
+            printPendingEntries(
+              data.today,
+              shownEntries(),
+              filterWords(term, view.current?.filterText),
+              company,
+            )
+          }
         />
       </div>
       {query.isError ? <Banner tone="error">{errText(query.error)}</Banner> : null}
@@ -171,6 +187,7 @@ export function PendingEntriesTab(): React.JSX.Element {
         tableKey={TABLE_KEYS.dayLogPendingPeople}
         columns={COLUMNS}
         rows={rows}
+        viewRef={view}
         rowKey={(r) => r.userId}
         empty={needle ? 'No entries match.' : 'No pending entries.'}
         onRowClick={(r) => setOpenUser(r.userId)}

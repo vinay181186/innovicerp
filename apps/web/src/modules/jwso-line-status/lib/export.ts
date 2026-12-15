@@ -10,13 +10,27 @@ import {
   type JwsoLineHead,
   type JwsoLineStatusDay,
   type JwsoPctRow,
+  QTY_DECIMALS,
+  type TableLayout,
 } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
+import { type ExcelCell, type ExcelSheet, postExportLog, writeWorkbook } from '@/lib/excel-export';
 import { buildDocCompany } from '@/lib/print/company';
 import { esc } from '@/lib/print/doc-print';
-import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-print';
+import {
+  openSheetHtmlWindow,
+  SHEET_LANDSCAPE_STYLE,
+  sheetLetterheadHtml,
+} from '@/lib/print/sheet-print';
 import { fmtQty } from '@/lib/qty-format';
-import type { DataTableColumn } from '@/ui/data';
+import { visibleColumnIds } from '@/lib/use-table-layout';
+import {
+  type DataTableColumn,
+  type ExportColumn,
+  exportCell,
+  exportLayoutInputs,
+  selectExportColumns,
+} from '@/ui/data';
 import { cellText } from '@/ui/data/sort-filter/cell-text';
 import type { LineRange } from './days';
 
@@ -128,56 +142,152 @@ export function printDays(
   return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
 }
 
-/** One day's lines as shown (stage / search / sort applied), with the Total row. */
-export function printDay<T>(
-  date: string,
-  sub: string,
-  columns: readonly DataTableColumn<T>[],
-  rows: readonly T[],
+/* ---------- one day's lines: exactly what the table shows (ADR-336) ---------- */
+
+/** What the day page's buttons write: the rows on screen, in the columns the
+ *  user has on (Columns ▾), with the filters in words. */
+export interface DayLinesShown<T> {
+  date: string;
+  /** "36 of 173 lines · Customer: SMS India Private Limited". */
+  sub: string;
+  columns: ExportColumn<T>[];
+  rows: readonly T[];
+  /** Text of a column whose sort value is not what the sheet shows
+   *  (Item Code as CODE/REV), by column id. */
+  textOf: Readonly<Record<string, (r: T) => string>>;
+}
+
+/** The columns on screen, in their order — the rule of every list Export. */
+export function shownColumns<T>(
+  columns: DataTableColumn<T>[],
+  defaultHidden: string[],
+  saved: TableLayout | null | undefined,
+): ExportColumn<T>[] {
+  const { ids, defaults } = exportLayoutInputs(columns, defaultHidden);
+  return selectExportColumns(columns, visibleColumnIds(saved, ids, defaults));
+}
+
+const LINES_STYLE = `
+  table.doc{table-layout:fixed;font-size:7.5pt}
+  table.doc > tbody > tr > td{padding:.8mm 1mm;overflow-wrap:anywhere}
+  table.doc > tbody > tr.hd > td{font-family:var(--f-label);font-weight:700;background:var(--paper-band)}
+  table.doc > tbody > tr.sub > td{border:0;padding:1.5mm 0;font-size:9pt}
+  table.doc > tbody > tr.tot > td{font-weight:700}
+  table.doc .ctr{text-align:center;font-variant-numeric:tabular-nums}
+  ${SHEET_LANDSCAPE_STYLE}
+`;
+
+/** Longest text a column is widened for; longer words wrap inside the cell. */
+const MAX_CHARS = 24;
+const longestWord = (t: string): number => Math.max(0, ...t.split(/\s+/).map((w) => w.length));
+
+/** The sheet as HTML: A4 on its side, headings and "Page 1 of 3" on every page. */
+export function dayLinesHtml<T>(
+  d: DayLinesShown<T>,
   company: Company | null | undefined,
-  /** Printed text of a column whose sort value is not what the sheet shows
-   *  (Created On as a date, Item Code as CODE/REV), by column id. */
-  textOf: Readonly<Record<string, (r: T) => string>> = {},
-): boolean {
-  const label = (c: DataTableColumn<T>): string =>
-    c.label ?? (typeof c.header === 'string' ? c.header : '');
+  now: Date = new Date(),
+): string {
+  const cols = d.columns;
   // ADR-280: the one alignment rule, as on screen.
-  const ctr = (c: DataTableColumn<T>) =>
-    columnAlign({
-      heading: label(c),
-      numeric: c.kind === 'num',
-      fixed: c.kind === 'badge' || c.kind === 'date',
-    }) !== 'left';
-  const text = (c: DataTableColumn<T>, r: T, i: number): string => {
-    const own = c.id ? textOf[c.id] : undefined;
-    return own ? own(r) : (cellText(c, r, i) ?? '');
-  };
-  const head = `<tr>${columns
-    .map((c) => `<th${ctr(c) ? ' class="ctr"' : ''}>${esc(label(c))}</th>`)
-    .join('')}</tr>`;
-  const body = rows
-    .map(
-      (r, i) =>
-        `<tr>${columns
-          .map((c) => `<td${ctr(c) ? ' class="ctr"' : ''}>${esc(text(c, r, i))}</td>`)
-          .join('')}</tr>`,
-    )
-    .join('');
-  const tot =
-    rows.length > 0
-      ? `<tr class="tot">${columns
-          .map((c, i) => {
-            const t = i === 0 ? 'Total' : typeof c.total === 'function' ? c.total([...rows]) : '';
-            return `<td${ctr(c) ? ' class="ctr"' : ''}>${esc(String(t ?? ''))}</td>`;
-          })
-          .join('')}</tr>`
-      : '';
-  const html = sheet(
-    company,
-    dayTitle(date),
-    sub,
-    `<table class="jls"><tbody>${head}${body}${tot}</tbody></table>`,
+  const ctr = cols.map(
+    ({ col, header }) =>
+      columnAlign({
+        heading: header,
+        numeric: col.kind === 'num',
+        fixed: col.kind === 'badge' || col.kind === 'date',
+      }) !== 'left',
   );
-  const name = `${REPORT_TITLE} ${date}`;
-  return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
+  const cell = (tag: string, i: number): string => `<td${ctr[i] ? ' class="ctr"' : ''}>${tag}</td>`;
+  const body = d.rows.map((r, ri) =>
+    cols.map((c) => {
+      const own = d.textOf[c.id]?.(r);
+      if (own !== undefined) return own;
+      // A qty as on screen: never 1.1999999999999997, and grouped like the Total.
+      const v = c.col.kind === 'num' ? c.col.exportValue?.(r) : undefined;
+      return typeof v === 'number' ? fmtQty(v, '0') : (cellText(c.col, r, ri) ?? '');
+    }),
+  );
+  // Fixed widths from the text, so every page of a long list lines up.
+  const chars = cols.map(
+    (c, i) =>
+      2 +
+      Math.max(
+        longestWord(c.header) + 1,
+        i === 0 ? 'Total'.length + 1 : 0,
+        ...body.map((b) => Math.min(MAX_CHARS, (b[i] ?? '').length)),
+      ),
+  );
+  const all = chars.reduce((a, b) => a + b, 0);
+  const grid = chars.map((n) => `<col style="width:${((n / all) * 100).toFixed(2)}%">`).join('');
+  const head = `<tr class="hd" data-head-for="cols" data-keep-next>${cols
+    .map((c, i) => cell(esc(c.header), i))
+    .join('')}</tr>`;
+  const rows = body
+    .map((b) => `<tr data-carry-head="cols">${b.map((t, i) => cell(esc(t), i)).join('')}</tr>`)
+    .join('');
+  const total = `<tr class="tot" data-carry-head="cols">${cols
+    .map(({ col }, i) => {
+      const t = i === 0 ? 'Total' : typeof col.total === 'function' ? col.total([...d.rows]) : '';
+      return cell(esc(String(t ?? '')), i);
+    })
+    .join('')}</tr>`;
+  const n = cols.length;
+  const letterhead = sheetLetterheadHtml({
+    name: buildDocCompany(company).name,
+    title: dayTitle(d.date),
+  });
+  const foot = `${REPORT_TITLE} · Printed ${fmtDateTime(now.toISOString())} · Innovic ERP`;
+  return `<article class="sheet" data-landscape data-page-foot="${esc(foot)}">
+    <table class="doc">
+      <colgroup>${grid}</colgroup>
+      <thead><tr><th class="lh" colspan="${n}">${letterhead}</th></tr></thead>
+      <tfoot><tr><td class="pgfoot" colspan="${n}"><div></div></td></tr></tfoot>
+      <tbody><tr class="sub" data-keep-next><td colspan="${n}">${esc(d.sub)}</td></tr>${head}${rows}${total}</tbody>
+    </table>
+  </article>`;
+}
+
+/** Opens the day's lines in the Preview box. False when it could not open. */
+export function printDay<T>(d: DayLinesShown<T>, company: Company | null | undefined): boolean {
+  const name = `${REPORT_TITLE} ${d.date}`;
+  return openSheetHtmlWindow(name, dayLinesHtml(d, company), LINES_STYLE, undefined, name);
+}
+
+/** 2.3 − 1.1 is 1.2, not 1.1999999999999997. */
+const roundQty = (n: number): number => Number(n.toFixed(QTY_DECIMALS));
+
+/** The same rows and columns as one Excel sheet, with the Total row. */
+export function dayLinesSheet<T>(d: DayLinesShown<T>): ExcelSheet {
+  const rows = d.rows.map((r, i) =>
+    d.columns.map((c): ExcelCell => {
+      const own = d.textOf[c.id]?.(r);
+      if (own === undefined) {
+        const v = exportCell(c, r, i);
+        return typeof v === 'number' ? roundQty(v) : v;
+      }
+      return own === '—' ? null : own; // an empty cell, not a dash
+    }),
+  );
+  const total = d.columns.map((c, i): ExcelCell => {
+    if (i === 0) return 'Total';
+    if (typeof c.col.total !== 'function') return null;
+    return roundQty(rows.reduce((n, r) => n + (typeof r[i] === 'number' ? r[i] : 0), 0));
+  });
+  return {
+    name: 'JWSO lines',
+    title: [dayTitle(d.date), d.sub],
+    header: d.columns.map((c) => c.header),
+    rows: [...rows, total],
+  };
+}
+
+/** Saves the Excel file. False when the user cancelled Save As. */
+export async function exportDayExcel<T>(d: DayLinesShown<T>): Promise<boolean> {
+  if ((await writeWorkbook(`JWSO lines ${d.date}`, [dayLinesSheet(d)])) === null) return false;
+  void postExportLog({
+    listTitle: REPORT_TITLE,
+    rowCount: d.rows.length,
+    filterSummary: `${fmtDate(d.date)} · ${d.sub}`.slice(0, 500),
+  });
+  return true;
 }

@@ -5,7 +5,7 @@
 // status / PDF / column filters. Item Code (a link), PDF (✓ / ✕) and the
 // Drawing Rev Status badge are components → plain values.
 // Fix List: one unpaged read; the sheet is the open tab's rows after the
-// search box. RC No. (a link), the RC Status badge and the SO No. link → plain.
+// search box and the ▾ filters (ADR-336). RC No. (a link), the RC Status badge and the SO No. link → plain.
 
 import {
   type DrawingRegisterRow,
@@ -17,7 +17,7 @@ import {
   ROUTE_CARD_APPROVAL_LABEL,
   type RevReleaseStatus,
 } from '@innovic/shared';
-import type { DataTableColumn, ListExportSpec } from '@/ui/data';
+import type { DataTableColumn, ListExportSpec, TableViewRef } from '@/ui/data';
 import { fetchDrawingRegisterPage } from '../api';
 
 type Ev<T> = Record<string, (r: T) => string | number | null>;
@@ -91,12 +91,14 @@ export const withFixLineExportValues = (
     drawing: (r) => (r.hasDrawing ? 'Yes' : 'No'),
   });
 
-/** The open Fix List tab as one sheet: the rows the user sees after the search. */
+/** The open Fix List tab as one sheet: the rows the user sees after the search
+ *  and the ▾ filters. */
 export function fixListExportSpec<T extends FixListRouteCard | FixListLine | FixListStock>(a: {
   tabLabel: string;
   tableKey: string;
   columns: DataTableColumn<T>[];
   rows: T[];
+  viewRef: TableViewRef<T>;
   rowKey: (r: T) => string;
   search: string;
 }): ListExportSpec<T> {
@@ -106,6 +108,7 @@ export function fixListExportSpec<T extends FixListRouteCard | FixListLine | Fix
     tableKey: a.tableKey,
     columns: a.columns,
     rows: a.rows,
+    viewRef: a.viewRef,
     rowKey: a.rowKey,
     filterSummary: [`Tab: ${a.tabLabel}`, term ? `search "${term}"` : null]
       .filter((w): w is string => w !== null)

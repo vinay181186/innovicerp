@@ -90,6 +90,7 @@ export interface JcProgress {
 
 /** One counted JC as the progress fold needs it. */
 export interface JcFact {
+  jcId: string;
   lineId: string;
   ownItem: boolean;
   orderQty: number;

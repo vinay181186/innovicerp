@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BLANK,
   applySortFilter,
+  asExclusion,
   detectType,
   distinctValues,
   matches,
@@ -11,6 +12,7 @@ import {
   parseNum,
   presetRange,
   sanitizeState,
+  type ColumnFilter,
   type SfColumn,
 } from './filter-model';
 
@@ -154,5 +156,30 @@ describe('review fixes', () => {
     });
     expect(Object.keys(s.filters)).toEqual(['c']);
     expect(s.filters.c).toEqual({ kind: 'date', op: 'between', from: undefined, to: '2026-09-01' });
+  });
+});
+
+// ADR-336: a filter kept across days must not hide a value it never saw.
+describe('asExclusion', () => {
+  const offered = ['SMS', 'A', 'B', 'C'];
+  const tick = (values: string[]): ColumnFilter => ({ kind: 'values', values });
+
+  it('few left out → "all but": a new value shows, the left-out one does not', () => {
+    const f = asExclusion(tick(['A', 'B', 'C']), offered);
+    expect(matches(f, 'NEW', '2026-12-15')).toBe(true);
+    expect(matches(f, 'SMS', '2026-12-15')).toBe(false);
+    expect(sanitizeState({ sort: null, filters: { c: f } }).filters.c).toEqual(f);
+  });
+
+  it('few ticked → "only these": a new value stays out', () => {
+    const f = asExclusion(tick(['SMS']), offered);
+    expect(f).toEqual(tick(['SMS']));
+    expect(matches(f, 'NEW', '2026-12-15')).toBe(false);
+  });
+
+  it('keeps a value left out earlier that today does not offer', () => {
+    expect(asExclusion(tick(['A', 'B', 'C']), offered, ['OLD'])).toMatchObject({
+      not: ['SMS', 'OLD'],
+    });
   });
 });

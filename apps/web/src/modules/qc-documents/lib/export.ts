@@ -7,7 +7,7 @@
 // plain words. No money on either tab.
 
 import type { ListQcDocumentsQuery, QcDocument, SoQcLine } from '@innovic/shared';
-import type { DataTableColumn, ListExportSpec } from '@/ui/data';
+import type { DataTableColumn, ListExportSpec, TableViewRef } from '@/ui/data';
 import { fetchQcDocumentsPage } from '../api';
 
 export interface QcRegisterExportArgs {
@@ -80,6 +80,7 @@ export function soStatusExportSpec(a: {
   defaultHidden: string[];
   soCode: string;
   rows: SoQcLine[];
+  viewRef: TableViewRef<SoQcLine>;
 }): ListExportSpec<SoQcLine> {
   return {
     fileName: 'QC Documents SO Status',
@@ -87,6 +88,7 @@ export function soStatusExportSpec(a: {
     columns: a.columns,
     defaultHidden: a.defaultHidden,
     rows: a.rows,
+    viewRef: a.viewRef,
     rowKey: (l) => l.soLineId,
     filterSummary: `SO ${a.soCode}`,
   };

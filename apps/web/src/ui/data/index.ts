@@ -31,3 +31,5 @@ export * from './row-menu-link';
 export * from './lead-columns';
 // ADR-310 — the shared list Export (button + hook + spec type).
 export * from './list-export';
+// ADR-336 — what a table shows, for the Print / Export buttons outside it.
+export * from './table-view';

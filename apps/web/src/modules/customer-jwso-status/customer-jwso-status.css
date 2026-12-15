@@ -1,0 +1,112 @@
+/* Customer JWSO Status (ADR-337). Theme tokens only. The filter row and the
+   count beside the title reuse so-jwso-status.css (sjs-*). */
+
+/* The band above the headings, each block its own theme colour. */
+.innovic-table thead tr.dt-head-groups th.cjs-band {
+  color: var(--bg2);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding-top: var(--sp-0);
+  padding-bottom: var(--sp-0);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band + th.cjs-band {
+  border-left: 2px solid var(--bg2);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-lead {
+  background: var(--blue2);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-plan {
+  background: var(--blue);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-rc {
+  background: var(--purple2);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-pro {
+  background: var(--teal2);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-jc {
+  background: var(--dept-production);
+}
+.innovic-table thead tr.dt-head-groups th.cjs-band-qty {
+  background: var(--text3);
+}
+
+/* First column of a block: a rule down the table. */
+.innovic-table th.cjs-grp,
+.innovic-table td.cjs-grp {
+  border-left: 2px solid var(--border2);
+}
+
+.cjs-red {
+  color: var(--red2);
+  font-weight: 700;
+}
+
+/* A Customer-wise cell that opens its JWSOs (a button drawn as the value). */
+.cjs-go {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+}
+
+/* Title · Expand All · search, on the table's own strip. */
+.cjs-panel .dt-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.cjs-title {
+  margin-right: auto;
+}
+
+/* Both heading rows (two blocks say "Pending") and the Total row stay in view. */
+.cjs-panel .tbl-wrap > .dt-fit > thead {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+}
+.cjs-panel .tbl-wrap > .dt-fit > tfoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 7;
+}
+.cjs-panel .tbl-wrap > .dt-fit > tfoot > tr > td {
+  background: var(--bg4);
+  font-weight: 700;
+}
+
+/* 21 columns at 1440 px: narrow cells, and no idle sort arrow (the sorted
+   heading keeps its arrow). The table's hidden ruler copy must match. */
+.cjs-panel .dt-fit > * > tr > :is(th, td),
+.cjs-panel .dt-measure-inner > .innovic-table > * > tr > :is(th, td) {
+  padding-left: var(--sp-1);
+  padding-right: var(--sp-1);
+}
+.cjs-panel th [role='button'] > [style*='opacity: 0.3'] {
+  display: none;
+}
+
+/* An opened row and its lines. */
+.innovic-table.tbl-grid tbody tr.cjs-open {
+  --row-bg: var(--blue3);
+  background: var(--row-bg);
+}
+.cjs-sub {
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+}
+.cjs-sub .innovic-table.tbl-compact :is(th, td) {
+  padding-left: var(--sp-1);
+  padding-right: var(--sp-1);
+}
+.cjs-sub .innovic-table tr.cjs-line:not(:first-child) > td {
+  border-top: 1px solid var(--border3);
+}
+.cjs-sub td.cjs-name {
+  max-width: var(--field-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

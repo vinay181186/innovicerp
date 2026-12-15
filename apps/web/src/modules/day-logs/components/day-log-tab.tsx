@@ -171,7 +171,8 @@ export function DayLogTab({
           </button>
         ) : null}
         <PrintExportTools
-          table={dayTable(day)}
+          table={() => dayTable(day)}
+          disabled={day.entries.length === 0}
           fileName={`day-log-${fileSlug(day.userName)}-${day.date}`}
           sheetName="Day Log"
           onPrint={(company) => printDayLog(day, company)}

@@ -210,14 +210,14 @@ describe('buildJwsoLineStatusWorkbook', () => {
 describe('foldJcProgress (§26.2 level: own item only adds qty)', () => {
   it('a child-part JC counts and starts the line but adds no qty', () => {
     const m = foldJcProgress([
-      { lineId: 'L1', ownItem: true, orderQty: 5, doneQty: 7, started: false },
-      { lineId: 'L1', ownItem: false, orderQty: 40, doneQty: 40, started: true },
+      { jcId: 'J1', lineId: 'L1', ownItem: true, orderQty: 5, doneQty: 7, started: false },
+      { jcId: 'J2', lineId: 'L1', ownItem: false, orderQty: 40, doneQty: 40, started: true },
     ]);
     expect(m.get('L1')).toEqual({ count: 2, qty: 5, started: true, completed: 5 });
   });
   it('only child-part JCs: counted, started, zero qty', () => {
     const m = foldJcProgress([
-      { lineId: 'L2', ownItem: false, orderQty: 12, doneQty: 3, started: true },
+      { jcId: 'J3', lineId: 'L2', ownItem: false, orderQty: 12, doneQty: 3, started: true },
     ]);
     expect(m.get('L2')).toEqual({ count: 1, qty: 0, started: true, completed: 0 });
   });

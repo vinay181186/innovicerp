@@ -7,10 +7,19 @@ This folder is the **git copy** of the agent-loop locks. The PC runs its own cop
 | ---------------------------- | ------------------------------------------------------------ |
 | `hooks/erp-agent-guard.mjs`  | `~/.claude/hooks/erp-agent-guard.mjs`                        |
 | `hooks/check-loop-block.mjs` | `~/.claude/hooks/check-loop-block.mjs`                       |
+| `hooks/work-savepoint.mjs`   | `~/.claude/hooks/work-savepoint.mjs` (WIP save-points)       |
+| `tools/folder-report.mjs`    | `~/.claude/hooks/folder-report.mjs` (task "Innovic ERP Folder Report", 7:15 PM) |
 | `settings-hooks.json`        | the `"hooks"` part of `~/.claude/settings.json`              |
 | `CLAUDE-owner-rule.md`       | the task-card / LOOP part of `~/.claude/CLAUDE.md`           |
 | `tests/guardtest.mjs`        | — (144 checks)                                               |
+| `tests/savepoint.test.mjs`   | — work-savepoint, sandbox repos (35 checks)                  |
+| `tests/folder-report.test.mjs` | — folder-report, sandbox repos (32 checks)                 |
 | `docs/*.pdf`                 | reading guides (`make_flow_pdf.py` builds the full-flow PDF) |
+
+Work-folder rules (save-points, 7:15 PM report, 30-day archive) are the section
+"Work folders" of `~/.claude/CLAUDE.md`; plan `Release-Speed/PLAN-work-folder-hygiene.md`.
+The save-point hook pushes to `wip/<folder>` on GitHub (switched on 14-Dec-2026); add `--local` to
+the Stop / SessionEnd commands to save on this PC only.
 
 The agent rules themselves are in `.claude/agents/` (STEP 0b, `_house-rules.md`).
 

@@ -17,6 +17,7 @@ import { buildDocCompany } from '@/lib/print/company';
 import { fmtQty } from '@/lib/qty-format';
 import { esc } from '@/lib/print/doc-print';
 import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-print';
+import type { TableView } from '@/ui/data';
 import {
   type DayRow,
   type DaysRange,
@@ -25,7 +26,6 @@ import {
   figureText,
   figureValue,
   sourceNote,
-  showsKind,
   sumFigure,
   weekdayShort,
 } from './days';
@@ -76,13 +76,41 @@ export async function exportDaysExcel(rows: readonly DayRow[], range: DaysRange)
   return true;
 }
 
+/** One day table as on screen (ADR-336): its ▾ filtered rows, in order. */
+export interface ShownOrders {
+  rows: readonly OrderStatusRow[];
+  /** The server's total; null while a filter leaves rows out (rows are summed). */
+  total: OrderStatusSummary | null;
+  filterText: string;
+}
+
+/** The tables on screen; null = Show hides that kind. */
+export interface DayTables {
+  so: ShownOrders | null;
+  jwso: ShownOrders | null;
+}
+
+/** `view` is null when the table is not drawn: then the page's own rows. */
+export function shownOrders(
+  view: TableView<OrderStatusRow> | null,
+  rows: readonly OrderStatusRow[],
+  total: OrderStatusSummary | null,
+): ShownOrders {
+  if (!view) return { rows, total, filterText: '' };
+  return {
+    rows: view.rows,
+    total: view.filtered ? null : total,
+    filterText: view.filterText,
+  };
+}
+
 function orderSheet(
   name: string,
   noHead: string,
-  rows: readonly OrderStatusRow[],
-  total: OrderStatusSummary | null,
-  title: string[],
+  { rows, total, filterText }: ShownOrders,
+  dayLines: string[],
 ) {
+  const title = filterText ? [...dayLines, filterText] : dayLines;
   const body: ExcelCell[][] = rows.map((r, i) => [i + 1, r.orderCode, ...figCells(r)]);
   if (rows.length > 0) {
     const sums = ORDER_STATUS_FIGURE_KEYS.map((k) =>
@@ -95,20 +123,27 @@ function orderSheet(
 
 /** One day → sheets "SO wise summary" and "JWSO wise summary" (only the one
  *  Show picks). */
-export async function exportDayExcel(d: SoJwsoStatusDayDetail, show: ShowKind): Promise<boolean> {
+export async function exportDayExcel(
+  d: SoJwsoStatusDayDetail,
+  show: ShowKind,
+  { so, jwso }: DayTables,
+): Promise<boolean> {
   const title = [dayTitle(d.date), sourceLine(d)];
-  const so = showsKind(show, 'SO');
-  const jw = showsKind(show, 'JWSO');
   const saved = await writeWorkbook(`${REPORT_TITLE} ${d.date}`, [
-    ...(so ? [orderSheet('SO wise summary', 'SO No.', d.soRows, d.soTotal, title)] : []),
-    ...(jw ? [orderSheet('JWSO wise summary', 'JWSO No.', d.jwsoRows, d.jwsoTotal, title)] : []),
+    ...(so ? [orderSheet('SO wise summary', 'SO No.', so, title)] : []),
+    ...(jwso ? [orderSheet('JWSO wise summary', 'JWSO No.', jwso, title)] : []),
   ]);
   if (!saved) return false;
+  const words = [
+    `${fmtDate(d.date)} · ${sourceNote(d)}${showText(show)}`,
+    so?.filterText ? `SO table: ${so.filterText}` : '',
+    jwso?.filterText ? `JWSO table: ${jwso.filterText}` : '',
+  ];
   void postExportLog({
     listTitle: REPORT_TITLE,
-    rowCount: so ? d.soRows.length : 0,
-    lineCount: jw ? d.jwsoRows.length : 0,
-    filterSummary: `${fmtDate(d.date)} · ${sourceNote(d)}${showText(show)}`,
+    rowCount: so?.rows.length ?? 0,
+    lineCount: jwso?.rows.length ?? 0,
+    filterSummary: words.filter(Boolean).join(' · ').slice(0, 500),
   });
   return true;
 }
@@ -182,13 +217,12 @@ function orderTable(
   kind: 'SO' | 'JWSO',
   heading: string,
   noHead: string,
-  rows: readonly OrderStatusRow[],
-  total: OrderStatusSummary | null,
+  { rows, total, filterText }: ShownOrders,
 ): string {
   const body = rows
     .map((r, i) => `<tr><td class="ctr">${i + 1}</td><td>${esc(r.orderCode)}</td>${numTds(r)}</tr>`)
     .join('');
-  // The server's total; summed from the rows only if it did not send one.
+  // The server's total; summed from the rows when filtered or not sent.
   const tot =
     rows.length > 0
       ? `<tr class="tot"><td colspan="2">Total</td>${ORDER_STATUS_FIGURE_KEYS.map(
@@ -196,7 +230,8 @@ function orderTable(
             `<td class="ctr">${esc(total ? figureText(total, k) : fmtQty(sumFigure(rows, (x) => x, k)))}</td>`,
         ).join('')}</tr>`
       : '';
-  return `<h3 class="sjs-h">${esc(`${heading} · ${rows.length} ${kind}${rows.length === 1 ? '' : 's'}`)}</h3>
+  const count = `${rows.length} ${kind}${rows.length === 1 ? '' : 's'}`;
+  return `<h3 class="sjs-h">${esc([heading, count, filterText].filter(Boolean).join(' · '))}</h3>
     <table class="sjs"><tbody>${headRow(['Sr No', noHead])}${body}${tot}</tbody></table>`;
 }
 
@@ -205,17 +240,14 @@ export function printDay(
   d: SoJwsoStatusDayDetail,
   company: Company | null | undefined,
   show: ShowKind,
+  { so, jwso }: DayTables,
 ): boolean {
   const html = sheet(
     company,
     dayTitle(d.date),
     `${sourceLine(d)}${showText(show)}`,
-    (showsKind(show, 'SO')
-      ? orderTable('SO', 'SO wise summary', 'SO No.', d.soRows, d.soTotal)
-      : '') +
-      (showsKind(show, 'JWSO')
-        ? orderTable('JWSO', 'JWSO wise summary', 'JWSO No.', d.jwsoRows, d.jwsoTotal)
-        : ''),
+    (so ? orderTable('SO', 'SO wise summary', 'SO No.', so) : '') +
+      (jwso ? orderTable('JWSO', 'JWSO wise summary', 'JWSO No.', jwso) : ''),
   );
   const name = `${REPORT_TITLE} ${d.date}`;
   return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
