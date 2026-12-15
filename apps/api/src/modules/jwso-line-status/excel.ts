@@ -24,7 +24,7 @@ import {
 import ExcelJS from 'exceljs';
 import { daysFromRows } from './day-rules';
 
-const DATE_FMT = 'dd-mm-yyyy';
+export const DATE_FMT = 'dd-mm-yyyy';
 const PCT_FMT = '0.0%';
 const TABLE_STYLE = 'TableStyleMedium2';
 const DATA_BAR_COLOR = 'FF5B9BD5';
@@ -47,14 +47,14 @@ const RC_LABEL: Record<JwsoRcState, string | null> = {
 };
 
 /** A YYYY-MM-DD day as a real Excel date (UTC midnight, no time drift). */
-const xlDate = (d: string): Date => new Date(`${d}T00:00:00Z`);
+export const xlDate = (d: string): Date => new Date(`${d}T00:00:00Z`);
 
-type Cell = string | number | Date | null;
+export type Cell = string | number | Date | null;
 
 const colWidth = (h: string): number => Math.max(10, Math.min(32, h.length + 4));
 
 /** One header row at A1 + rows as an Excel Table; freeze B2. */
-function dataSheet(
+export function dataSheet(
   wb: ExcelJS.Workbook,
   name: string,
   tableName: string,
