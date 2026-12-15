@@ -149,9 +149,10 @@ export function cjsNotPlannedQty(l: CustomerJwsoLine): number {
   return owes(l) ? lineQty(l).notPlannedQty : 0;
 }
 
-/** Every plan's card is approved (ADR-333 rule); no plan → the line's own card. */
+/** Every plan's card is approved, as its row shows; no plan → the line's own card. */
 export function cjsRcApproved(l: CustomerJwsoLine): boolean {
-  return l.rcState === 'none' ? l.lineRc?.status === 'approved' : l.rcState === 'ready';
+  if (l.plans.length === 0) return l.lineRc?.status === 'approved';
+  return l.plans.every((p) => p.rc?.status === 'approved');
 }
 
 /** A plan with no live order (a short-closed one gives its pieces back), or an

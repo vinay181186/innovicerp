@@ -106,6 +106,12 @@ describe('customer JWSO status', () => {
     expect(cjsDocRows(l).map((r) => r.planQty)).toEqual([60, null]);
   });
 
+  it('one plan with no card keeps the line RC pending', () => {
+    const l = line({ plans: [plan(30), { ...plan(30), rc: null }], rcState: 'ready' });
+    expect(cjsIsPending(l, 'rc')).toBe(true);
+    expect(summariseCustomerJwso([l])).toMatchObject({ rcPending: 1, rcApproved: 0 });
+  });
+
   it('a short-closed order leaves its plan pending again', () => {
     const l = line({ plans: [plan(60, work('short_closed', 'closed'))] });
     expect(cjsIsPending(l, 'pro')).toBe(true);
