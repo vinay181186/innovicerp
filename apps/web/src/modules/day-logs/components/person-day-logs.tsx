@@ -16,14 +16,15 @@
 // (Option I). A blank day: "Not entered" and the replies on the day itself.
 // Print (ADR-288, owner 2026-11-07), read again at the click: a Super Admin gets the
 // History PDF of this date; anyone else the same layout without the edit history,
-// which only a Super Admin may read.
+// which only a Super Admin may read. Print is always the whole day; CSV / Excel
+// hold the entries shown after the search and the ▾ filters (ADR-336).
 
 import type { DayLogPersonDay, DayLogPersonDayEntry } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { matchesSearchTerm, normalizeSearchTerm } from '@/components/shared/search-match';
-import { DataTable, type DataTableColumn } from '@/ui/data';
+import { DataTable, type DataTableColumn, useTableView } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { Banner } from '@/ui/feedback';
 import { Input } from '@/ui/forms';
@@ -209,6 +210,7 @@ export function PersonDayLogs({
   const query = usePersonDay(userId, date);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [term, setTerm] = useState('');
+  const view = useTableView<Entry>();
   const p = query.data;
   if (!p) {
     return query.isError ? (
@@ -268,7 +270,8 @@ export function PersonDayLogs({
         {p.notEntered ? <span className="badge b-orange">Not entered</span> : null}
         <span style={{ flex: 1 }} />
         <PrintExportTools
-          table={personDayTable(p)}
+          table={() => personDayTable(p, view.current?.rows ?? shown)}
+          disabled={p.entries.length === 0}
           fileName={`day-log-${fileSlug(p.userName)}-${p.date}`}
           sheetName="Day Log"
           onPrint={() => printPerson(qc, p)}
@@ -291,6 +294,7 @@ export function PersonDayLogs({
         wrapClassName="dl-fit"
         columns={cols}
         rows={shown}
+        viewRef={view}
         empty={needle ? 'No entries match.' : `Nothing logged on ${fmtDate(p.date)}.`}
         wholeRowClick
         onRowClick={(r) => toggle(r.id)}

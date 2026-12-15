@@ -8,7 +8,8 @@ import type {
   DayLogDetail,
   DayLogPendingRow,
   DayLogPersonDay,
-  TeamDayLogResponse,
+  DayLogPersonDayEntry,
+  TeamDayLogRow,
 } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
 import { downloadCsv, rowsToCsv } from '@/modules/reports/lib/csv';
@@ -63,8 +64,11 @@ export function dayTable(day: DayLogDetail): ExportTable {
 
 /** Team Day Logs › a person, one day: Sr No · Log Date · Log Time · Start Time ·
  *  Stop Time · Working Hours · (Super Admin: Entry Rev No · Entry Rev Date · Entry
- *  Rev Time ·) SO / JWSO · Working On. */
-export function personDayTable(p: DayLogPersonDay): ExportTable {
+ *  Rev Time ·) SO / JWSO · Working On. `entries` = the ones shown, in order. */
+export function personDayTable(
+  p: DayLogPersonDay,
+  entries: readonly DayLogPersonDayEntry[],
+): ExportTable {
   const rev = p.isSuperAdmin
     ? [
         { key: 'entry_rev_no', label: 'Entry Rev No' },
@@ -74,7 +78,7 @@ export function personDayTable(p: DayLogPersonDay): ExportTable {
     : [];
   const revAt = DAY_COLUMNS.findIndex((c) => c.key === 'order_code');
   const columns = [...DAY_COLUMNS.slice(0, revAt), ...rev, ...DAY_COLUMNS.slice(revAt)];
-  const rows = sortEntries(p.entries).map((e) => {
+  const rows = entries.map((e) => {
     const at = e.entryRevNo ? istStamp(e.entryRevisedAt) : null;
     return {
       sr_no: String(e.srNo),
@@ -103,10 +107,10 @@ export const TEAM_COLUMNS = [
   { key: 'entries', label: 'Entries' },
 ];
 
-export function teamTable(team: TeamDayLogResponse): ExportTable {
+export function teamTable(rows: readonly TeamDayLogRow[]): ExportTable {
   return {
     columns: TEAM_COLUMNS,
-    rows: team.rows.map((r) => ({
+    rows: rows.map((r) => ({
       user: r.userName,
       first_start: r.firstStart ? fmt12(r.firstStart) : '',
       last_stop: r.lastStop ? fmt12(r.lastStop) : '',
@@ -122,7 +126,7 @@ export function replyStateText(r: DayLogPendingRow): string {
   return r.unseenCount > 0 ? 'Replied · Not seen' : 'Replied · Seen';
 }
 
-/** Pending Entries: the tab's columns, in the server's order (oldest first). */
+/** Pending Entries: one row per person + date, in the server's order (oldest first). */
 export function pendingTable(rows: readonly DayLogPendingRow[]): ExportTable {
   return {
     columns: [
