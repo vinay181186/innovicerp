@@ -5,7 +5,6 @@
 import {
   type CjsDocRow,
   type CustomerJwsoLine,
-  ROUTE_CARD_APPROVAL_LABEL,
   cjsDocRows,
   cjsItemLabel,
   cjsNotPlannedQty,
@@ -15,6 +14,7 @@ import { Link } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { fmtQty } from '@/lib/qty-format';
 import { twoLineHead } from '@/modules/jwso-line-status/components/columns';
+import { RcApprovalBadge } from '@/modules/route-cards/components/rc-approval-badge';
 import { Badge, StatusBadge } from '@/ui/core';
 import { DataTable, type DataTableColumn, type DataTableColumnKind } from '@/ui/data';
 import { PENDING_TEXT, jcCompletedText, proIsPending } from '../lib/groups';
@@ -99,9 +99,7 @@ const DOCS: Col[] = [
   col('RC Status', 'badge', ({ d: { rc, rcRepeat } }) => {
     if (rcRepeat) return '';
     if (!rc) return pending;
-    return (
-      <StatusBadge kind="doc" status={rc.status} label={ROUTE_CARD_APPROVAL_LABEL[rc.status]} />
-    );
+    return <RcApprovalBadge status={rc.status} />;
   }),
   noCol('PRO No.', ({ pro }) =>
     pro ? (
