@@ -1,6 +1,7 @@
-// SO / JWSO status by day (ADR-325) — Excel and print. Both write exactly what
-// the screen shows: the server's figures, "—" / an empty cell where no copy was
-// saved (never 0). Print is the Innovic Sheet (sheet-print.ts), as Day Log.
+// SO / JWSO status by day (ADR-325) — print, and the words Excel (excel.ts)
+// shares with it. Print writes exactly what the screen shows: the server's
+// figures, "—" where no copy was saved (never 0), on the Innovic Sheet
+// (sheet-print.ts), as Day Log.
 
 import {
   type Company,
@@ -12,7 +13,6 @@ import {
   ORDER_STATUS_FIGURE_LABELS,
 } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
-import { type ExcelCell, postExportLog, writeWorkbook } from '@/lib/excel-export';
 import { buildDocCompany } from '@/lib/print/company';
 import { fmtQty } from '@/lib/qty-format';
 import { esc } from '@/lib/print/doc-print';
@@ -20,11 +20,11 @@ import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-prin
 import type { TableView } from '@/ui/data';
 import {
   type DayRow,
+  type DaysMode,
   type DaysRange,
   type ShowKind,
   dateWithDay,
   figureText,
-  figureValue,
   sourceNote,
   sumFigure,
   weekdayShort,
@@ -34,46 +34,19 @@ export const REPORT_TITLE = 'SO / JWSO Status';
 const FIG_HEADS = ORDER_STATUS_FIGURE_KEYS.map((k) => ORDER_STATUS_FIGURE_LABELS[k]);
 
 /** " · SO only" / " · JWSO only" — nothing when both are shown. */
-function showText(show: ShowKind): string {
+export function showText(show: ShowKind): string {
   return show === 'all' ? '' : ` · ${show} only`;
 }
 
+export const daysModeText = (mode: DaysMode): string =>
+  mode === 'weekEnd' ? 'Week end only' : 'Every day';
+
 export function rangeText(r: DaysRange): string {
-  return `${fmtDate(r.from)} to ${fmtDate(r.to)} · ${r.mode === 'weekEnd' ? 'Week end only' : 'Every day'}${showText(r.show)}`;
+  return `${fmtDate(r.from)} to ${fmtDate(r.to)} · ${daysModeText(r.mode)}${showText(r.show)}`;
 }
 
 export function dayTitle(date: string): string {
   return `SO / JWSO status on ${weekdayShort(date)} ${fmtDate(date)}`;
-}
-
-const figCells = (f: OrderStatusFigures | null): ExcelCell[] =>
-  ORDER_STATUS_FIGURE_KEYS.map((k) => figureValue(f, k));
-
-/* ---------- Excel ---------- */
-
-/** The days list → one sheet "SO JWSO by day". False when the user cancelled. */
-export async function exportDaysExcel(rows: readonly DayRow[], range: DaysRange): Promise<boolean> {
-  const data: ExcelCell[][] = rows.map((r) => [
-    dateWithDay(r.date),
-    r.kind,
-    r.summary?.orders ?? null,
-    ...figCells(r.summary),
-  ]);
-  const saved = await writeWorkbook(REPORT_TITLE, [
-    {
-      name: 'SO JWSO by day',
-      title: [REPORT_TITLE, rangeText(range)],
-      header: ['Date', 'Type', 'Orders', ...FIG_HEADS],
-      rows: data,
-    },
-  ]);
-  if (!saved) return false;
-  void postExportLog({
-    listTitle: REPORT_TITLE,
-    rowCount: data.length,
-    filterSummary: rangeText(range),
-  });
-  return true;
 }
 
 /** One day table as on screen (ADR-336): its ▾ filtered rows, in order. */
@@ -102,50 +75,6 @@ export function shownOrders(
     total: view.filtered ? null : total,
     filterText: view.filterText,
   };
-}
-
-function orderSheet(
-  name: string,
-  noHead: string,
-  { rows, total, filterText }: ShownOrders,
-  dayLines: string[],
-) {
-  const title = filterText ? [...dayLines, filterText] : dayLines;
-  const body: ExcelCell[][] = rows.map((r, i) => [i + 1, r.orderCode, ...figCells(r)]);
-  if (rows.length > 0) {
-    const sums = ORDER_STATUS_FIGURE_KEYS.map((k) =>
-      total ? total[k] : sumFigure(rows, (x) => x, k),
-    );
-    body.push(['Total', null, ...sums]);
-  }
-  return { name, title, header: ['Sr No', noHead, ...FIG_HEADS], rows: body };
-}
-
-/** One day → sheets "SO wise summary" and "JWSO wise summary" (only the one
- *  Show picks). */
-export async function exportDayExcel(
-  d: SoJwsoStatusDayDetail,
-  show: ShowKind,
-  { so, jwso }: DayTables,
-): Promise<boolean> {
-  const title = [dayTitle(d.date), sourceLine(d)];
-  const saved = await writeWorkbook(`${REPORT_TITLE} ${d.date}`, [
-    ...(so ? [orderSheet('SO wise summary', 'SO No.', so, title)] : []),
-    ...(jwso ? [orderSheet('JWSO wise summary', 'JWSO No.', jwso, title)] : []),
-  ]);
-  if (!saved) return false;
-  const words = [
-    `${fmtDate(d.date)} · ${sourceNote(d)}${showText(show)}`,
-    so?.filterText ? `SO table: ${so.filterText}` : '',
-    jwso?.filterText ? `JWSO table: ${jwso.filterText}` : '',
-  ];
-  void postExportLog({
-    listTitle: REPORT_TITLE,
-    rowCount: so?.rows.length ?? 0,
-    lineCount: jwso?.rows.length ?? 0,
-    filterSummary: words.filter(Boolean).join(' · ').slice(0, 500),
-  });
-  return true;
 }
 
 /** "Live" or "Saved at 11:50 PM". */
