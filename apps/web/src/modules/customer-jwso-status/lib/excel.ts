@@ -8,6 +8,7 @@ import {
   type TableLayout,
   summariseCustomerJwso,
 } from '@innovic/shared';
+import { fmtDateTime } from '@/lib/date';
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import type { DataTableHeadGroup } from '@/ui/data/data-table-types';
 import type { LookTable } from '@/ui/data/excel-look';
@@ -39,6 +40,8 @@ export function customerJwsoLook(input: {
   layout: TableLayout | null | undefined;
   filter: CustomerJwsoFilter;
   names: PickedNames;
+  /** When the figures on screen were read: the page may have been open for hours. */
+  readAt: string;
 }): LookTable<CjsGroup, LineDocRow> {
   const { view, groups } = input;
   const lines = groups.flatMap((g) => g.lines);
@@ -55,7 +58,7 @@ export function customerJwsoLook(input: {
     title: CUSTOMER_JWSO_STATUS_TITLE,
     facts: [
       { label: 'View', value: VIEW_LABELS[view] },
-      ...printFilters(input.filter, input.names),
+      ...printFilters(input.filter, input.names, fmtDateTime(input.readAt)),
       { label: '', value: countText(view, groups.length, lines.length) },
     ],
     columns: shown.map((i) => all[i]!),

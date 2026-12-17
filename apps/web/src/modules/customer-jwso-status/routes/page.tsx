@@ -178,6 +178,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
         layout: readLayout(TABLE[view].key),
         filter,
         names,
+        readAt: new Date(q.dataUpdatedAt).toISOString(),
       });
       const saved = await exportLook(CUSTOMER_JWSO_STATUS_TITLE, [lookSheet(look)]);
       if (saved === null) return; // Save box cancelled: no file, no log.

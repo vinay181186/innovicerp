@@ -76,6 +76,7 @@ const look = (lines: CustomerJwsoLine[], over: Partial<Input> = {}) => {
     layout: undefined,
     filter: { status: 'all', pending: 'all' },
     names: {},
+    readAt: '2026-12-17T04:50:00.000Z',
     ...over,
   });
 };
@@ -141,6 +142,10 @@ describe('Excel of Customer JWSO Status', () => {
     const ws = await sheetOf(look([bare], { view: 'jwso' }));
     const at = idsOf('jwso').indexOf('created_on') + 1;
     expect(ws.getCell(6, at).value).toEqual(new Date('2026-12-09T00:00:00Z'));
+  });
+
+  it('says when the figures were read, not when the file was made', () => {
+    expect(look([bare]).facts).toContainEqual({ label: 'As on', value: '17-12-2026 10:20 AM' });
   });
 
   it('follows the hidden and moved columns', async () => {
