@@ -1,7 +1,6 @@
-// Customer JWSO Status (ADR-337) — the read routes.
+// Customer JWSO Status (ADR-337) — the read.
 //
-//   getRows(user)           → every live JWSO line with its documents.
-//   getExport(user, filter) → the lines of the chosen filter, for the Excel.
+//   getRows(user) → every live JWSO line with its documents.
 //
 // Figures: the ADR-333 reader (jwso-line-status/figures.ts). Filter and counts:
 // the shared functions (§26.3).
@@ -13,8 +12,6 @@ import {
   CUSTOMER_JWSO_STATUS_FORM,
   CUSTOMER_JWSO_STATUS_TITLE,
   effectiveFormPerms,
-  filterCustomerJwsoLines,
-  type CustomerJwsoFilter,
   type CustomerJwsoLine,
   type CustomerJwsoStatusResponse,
 } from '@innovic/shared';
@@ -23,7 +20,6 @@ import { AuthorizationError } from '../../lib/errors';
 import { getMyAccess } from '../access-control/service';
 import { loadJwsoLineRowsWithJcs } from '../jwso-line-status/figures';
 import { foldJwsoDocuments, loadJwsoDocuments } from './documents';
-import { filterInWords } from './excel';
 
 function requireCompany(user: AuthContext): string {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -50,12 +46,4 @@ async function loadLines(user: AuthContext): Promise<CustomerJwsoLine[]> {
 
 export async function getRows(user: AuthContext): Promise<CustomerJwsoStatusResponse> {
   return { rows: await loadLines(user) };
-}
-
-export async function getExport(
-  user: AuthContext,
-  filter: CustomerJwsoFilter,
-): Promise<{ rows: CustomerJwsoLine[]; filterWords: string }> {
-  const all = await loadLines(user);
-  return { rows: filterCustomerJwsoLines(all, filter), filterWords: filterInWords(all, filter) };
 }

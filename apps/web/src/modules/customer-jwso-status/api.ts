@@ -2,14 +2,9 @@
 // line once; the page filters and counts with the shared functions only.
 // Refresh: 'on-open' (refresh-policy.ts) + the page's Refresh button.
 
-import type {
-  CustomerJwsoFilter,
-  CustomerJwsoLine,
-  CustomerJwsoStatusResponse,
-} from '@innovic/shared';
+import type { CustomerJwsoLine, CustomerJwsoStatusResponse } from '@innovic/shared';
 import { useQuery } from '@tanstack/react-query';
-import { apiDownload, apiFetch } from '@/lib/api';
-import { todayIst } from '@/lib/date';
+import { apiFetch } from '@/lib/api';
 
 export const customerJwsoStatusKeys = {
   all: ['customer-jwso-status'] as const,
@@ -32,21 +27,4 @@ export function useCustomerJwsoLines() {
     queryFn: async () =>
       safeLines(await apiFetch<CustomerJwsoStatusResponse>('/customer-jwso-status')),
   });
-}
-
-/** The server-built workbook of the lines the filters leave. The server logs it (ADR-310). */
-export function downloadCustomerJwsoExcel(f: CustomerJwsoFilter): Promise<void> {
-  const q = new URLSearchParams();
-  if (f.customer) q.set('customer', f.customer);
-  if (f.item) q.set('item', f.item);
-  if (f.status !== 'all') q.set('status', f.status);
-  if (f.pending !== 'all') q.set('pending', f.pending);
-  const search = f.search?.trim();
-  if (search) q.set('search', search);
-  const qs = q.toString();
-  return apiDownload(
-    `/customer-jwso-status/export.xlsx${qs ? `?${qs}` : ''}`,
-    {},
-    `Customer JWSO Status ${todayIst()}.xlsx`,
-  );
 }

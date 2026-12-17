@@ -19,23 +19,27 @@ import { createRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
+import { postExportLog } from '@/lib/excel-export';
 import { usePersistentState } from '@/lib/use-persistent-state';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
 import { useMyCompany } from '@/modules/settings/api';
 import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
 import '@/modules/so-jwso-status/so-jwso-status.css';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon } from '@/ui/core';
-import { DataTable, Panel, useClientSort } from '@/ui/data';
+import { DataTable, Panel, type TableViewRef, useClientSort, useTableView } from '@/ui/data';
+import { exportLook, lookSheet } from '@/ui/data/excel-look';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
 import { SearchInput, SearchableSelect } from '@/ui/forms';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { downloadCustomerJwsoExcel, useCustomerJwsoLines } from '../api';
+import { useCustomerJwsoLines } from '../api';
 import { type CjsDrill, GROUP_SORT, groupBand, groupColumns } from '../components/group-columns';
 import { LineDocuments } from '../components/line-documents';
 import '../customer-jwso-status.css';
-import { printCustomerJwso } from '../lib/export';
+import { customerJwsoLook } from '../lib/excel';
+import { printCustomerJwso, printFilters } from '../lib/export';
 import {
   CJS_VIEWS,
   type CjsGroup,
@@ -95,6 +99,8 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
   );
   const [exporting, setExporting] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  const shown = useTableView<CjsGroup>();
+  const readLayout = useTableLayoutReader();
 
   const view = s.view ?? 'jwso';
   const filter = useMemo<CustomerJwsoFilter>(
@@ -158,16 +164,33 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
     set({ ...to, view: 'jwso', customer: g.key }, false);
   };
 
+  const names = { customer: customer?.name, item: item?.code ?? item?.name };
   const onPrint = (): void => {
-    const names = { customer: customer?.name, item: item?.code ?? item?.name };
     if (!printCustomerJwso(lines, filter, names, company)) toast.error('Allow popups to print.');
   };
   const onExcel = async (): Promise<void> => {
     setExporting(true);
     try {
-      await downloadCustomerJwsoExcel(filter);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+      const look = customerJwsoLook({
+        view,
+        groups: shown.current?.rows ?? groupLines(view, lines),
+        open: new Set(open),
+        layout: readLayout(TABLE[view].key),
+        filter,
+        names,
+      });
+      const saved = await exportLook(CUSTOMER_JWSO_STATUS_TITLE, [lookSheet(look)]);
+      if (saved === null) return; // Save box cancelled: no file, no log.
+      void postExportLog({
+        listTitle: CUSTOMER_JWSO_STATUS_TITLE,
+        rowCount: lines.length,
+        filterSummary: [{ label: 'View', value: VIEW_LABELS[view] }, ...printFilters(filter, names)]
+          .map((f) => `${f.label} ${f.value}`)
+          .join(' · ')
+          .slice(0, 500),
+      });
+    } catch {
+      toast.error('Could not make the Excel file. Try again.');
     } finally {
       setExporting(false);
     }
@@ -279,6 +302,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
             // Each view has its own saved columns and starts unsorted; so does Clear filters.
             key={`${view}-${resetKey}`}
             view={view}
+            viewRef={shown}
             lines={lines}
             loading={q.isLoading}
             emptyText={all.length === 0 ? 'No JWSOs.' : 'No lines match.'}
@@ -296,6 +320,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
 
 function GroupTable({
   view,
+  viewRef,
   lines,
   loading,
   emptyText,
@@ -306,6 +331,7 @@ function GroupTable({
   onSearch,
 }: {
   view: CjsView;
+  viewRef: TableViewRef<CjsGroup>;
   lines: CustomerJwsoLine[];
   loading: boolean;
   emptyText: string;
@@ -364,6 +390,7 @@ function GroupTable({
         headGroups={band}
         {...sort}
         sortFilter={false}
+        viewRef={viewRef}
         spreadSpare
         loading={loading}
         emptyText={emptyText}

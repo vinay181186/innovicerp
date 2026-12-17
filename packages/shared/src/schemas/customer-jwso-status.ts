@@ -98,7 +98,6 @@ export const CJS_PENDING_LABELS: Record<CjsPendingChoice, string> = {
   dispatch: 'Dispatch',
 };
 
-// GET /customer-jwso-status/export.xlsx?customer&item&status&pending&search
 export const customerJwsoFilterSchema = z.object({
   customer: z.string().max(200).optional(),
   item: z.string().max(200).optional(),
