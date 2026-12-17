@@ -137,7 +137,11 @@ export interface PickedNames {
 }
 
 /** Every filter of the page, "All" when it is off. */
-export function printFilters(f: CustomerJwsoFilter, names: PickedNames): ReportFilter[] {
+export function printFilters(
+  f: CustomerJwsoFilter,
+  names: PickedNames,
+  asOn = fmtDate(todayIst()),
+): ReportFilter[] {
   const term = f.search?.trim();
   const jwso = { all: 'All', open: 'Open', closed: 'Closed' }[f.status];
   return [
@@ -146,7 +150,7 @@ export function printFilters(f: CustomerJwsoFilter, names: PickedNames): ReportF
     { label: 'JWSO Status', value: jwso },
     { label: 'Pending', value: CJS_PENDING_LABELS[f.pending] },
     ...(term ? [{ label: 'Search', value: term }] : []),
-    { label: 'As on', value: fmtDate(todayIst()) },
+    { label: 'As on', value: asOn },
   ];
 }
 

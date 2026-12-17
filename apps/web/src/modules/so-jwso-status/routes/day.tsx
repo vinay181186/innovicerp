@@ -10,6 +10,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { addDaysLocal, todayIst } from '@/lib/date';
 import { usePersistentState } from '@/lib/use-persistent-state';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
 import { useMyCompany } from '@/modules/settings/api';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon } from '@/ui/core';
@@ -29,14 +30,8 @@ import {
   type ShowKind,
   showsKind,
 } from '../lib/days';
-import {
-  type DayTables,
-  dayTitle,
-  exportDayExcel,
-  printDay,
-  shownOrders,
-  sourceLine,
-} from '../lib/export';
+import { exportDayExcel } from '../lib/excel';
+import { type DayTables, dayTitle, printDay, shownOrders, sourceLine } from '../lib/export';
 import '../so-jwso-status.css';
 
 /** `from` is the kept range's From date, or `home` when the day was opened
@@ -95,6 +90,7 @@ function SoJwsoDayPage(): React.JSX.Element {
   const { data: company } = useMyCompany();
   const q = useSoJwsoDay(date);
   const [exporting, setExporting] = useState(false);
+  const readLayout = useTableLayoutReader();
   const rootRef = useRef<HTMLDivElement>(null);
   const headTop = useBandHeight(rootRef);
   const soColumns = useMemo(() => orderColumns('SO No.'), []);
@@ -145,9 +141,12 @@ function SoJwsoDayPage(): React.JSX.Element {
     if (!d || !tables) return;
     setExporting(true);
     try {
-      await exportDayExcel(d, show, tables);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+      await exportDayExcel(d, show, tables, {
+        so: readLayout(TABLE_KEYS.soJwsoDaySo),
+        jwso: readLayout(TABLE_KEYS.soJwsoDayJwso),
+      });
+    } catch {
+      toast.error('Could not make the Excel file. Try again.');
     } finally {
       setExporting(false);
     }

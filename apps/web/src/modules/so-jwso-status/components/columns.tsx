@@ -43,7 +43,7 @@ export function daysColumns(): DataTableColumn<DayRow>[] {
         r.first ? (
           <>
             {dateWithDay(r.date)}
-            {r.live ? <span className="sjs-live">Live</span> : null}
+            {r.live ? <span className="sjs-live"> Live</span> : null}
           </>
         ) : (
           ''
