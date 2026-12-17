@@ -5,6 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { countText, customerOptions, groupLines, itemOptions } from './groups';
 import { PRINT_COLUMNS, customerJwsoSheet, printLine, printTotal } from './export';
 import type { ReportLine } from '@/lib/print/report-sheet';
+import ExcelJS from 'exceljs';
+import { cellLook } from '@/ui/data/excel-cell-look';
+import { addLookSheet, fitSpans } from '@/ui/data/excel-look';
+import { groupColumns } from '../components/group-columns';
+import { customerJwsoLook } from './excel';
 
 const rc = { id: 'rc', code: 'IN-RC-00091', status: 'approved' as const };
 
@@ -211,5 +216,168 @@ describe('print', () => {
     expect(s.filters[0]?.main).toBe(true);
     expect(s.sections[0]?.parts.map((p) => [p.title, p.total])).toEqual([[undefined, undefined]]);
     expect(s.sections[0]?.total?.label).toBe('Total');
+  });
+});
+
+/** Every main column id of the two views used below. */
+const groupBandIds = [
+  ...new Set(
+    (['customer', 'item'] as const).flatMap((v) =>
+      groupColumns(v, summariseCustomerJwso([]), () => undefined).map((c) => c.id!),
+    ),
+  ),
+];
+
+describe('Excel looks like the screen (ADR-339)', () => {
+  const withPlan = line({
+    jwId: 'd',
+    plans: [
+      plan('PLN-1', 20, [
+        { code: 'JC-1', status: 'qc_pending', done: 5 },
+        { code: 'JC-2', status: 'open', done: 0 },
+      ]),
+    ],
+  });
+  const look = (
+    over: Partial<Parameters<typeof customerJwsoLook>[0]> = {},
+    lines = [...LINES, withPlan],
+  ) => {
+    const view = over.view ?? 'item';
+    return customerJwsoLook({
+      view,
+      groups: groupLines(view, lines),
+      open: new Set(),
+      layout: undefined,
+      filter: { status: 'all', pending: 'all' },
+      names: {},
+      ...over,
+    });
+  };
+  const sheetOf = async (l: ReturnType<typeof look>) => {
+    const wb = new ExcelJS.Workbook();
+    addLookSheet(wb, l);
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    return back.worksheets[0]!;
+  };
+  const values = (ws: ExcelJS.Worksheet, r: number): unknown[] => {
+    const out: unknown[] = [];
+    ws.getRow(r).eachCell((c) => out.push(c.isMerged && c.master !== c ? undefined : c.value));
+    return out.filter((v) => v !== undefined);
+  };
+
+  it('has the headings, the figures and the Total of the view', async () => {
+    const ws = await sheetOf(look());
+    expect(ws.name).toBe('Item-wise');
+    expect(values(ws, 4)).toEqual([
+      'ITEM',
+      'PLAN',
+      'ROUTE CARD',
+      'PRODUCTION ORDER',
+      'JOB CARD',
+      'QTY',
+    ]);
+    expect(values(ws, 5).slice(0, 8)).toEqual([
+      'SR NO',
+      'ITEM CODE',
+      'ITEM NAME',
+      'JWSOS',
+      'LINES',
+      'ORDER QTY',
+      'NOT PLANNED',
+      'PLANNED',
+    ]);
+    expect(values(ws, 6).slice(0, 6)).toEqual([1, 'SMS-4402/A', 'Bearing Housing', 4, 4, 240]);
+    const total = values(ws, ws.rowCount);
+    const sum = summariseCustomerJwso([...LINES, withPlan]);
+    expect(total.slice(1, 6)).toEqual(['Total', '', sum.jwso, sum.lines, sum.orderQty]);
+    expect(total.at(-2)).toBe(sum.balanceQty);
+  });
+
+  it('puts the documents under their row, closed unless the row is open on screen', async () => {
+    const l = look({ view: 'jwso', open: new Set(['d']) }, [LINES[3]!, withPlan]);
+    const ws = await sheetOf(l);
+    // 6 = JWSO c, 7-8 its closed detail, 9 = JWSO d, 10 headings, 11-12 its two Job Cards.
+    expect([6, 7, 8, 9, 10, 11, 12].map((r) => ws.getRow(r).hidden)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(values(ws, 10)).toContain('PRO NO.');
+    expect(values(ws, 11)).toEqual(expect.arrayContaining(['PLN-1', 'PRO-JC-1', 'QC PENDING']));
+    // The line's own facts stand once.
+    expect(values(ws, 11)[0]).toBe('10');
+    expect(values(ws, 12)[0]).toBe('');
+    expect(ws.getCell('C6').value).toEqual(new Date('2026-12-09T00:00:00Z'));
+  });
+
+  it('follows the hidden and moved columns of the user', async () => {
+    const ids = ['sr_no', 'customer', 'orderQty', 'lines'];
+    const rest = groupBandIds.filter((id) => !ids.includes(id));
+    const layout = {
+      tableKey: 'x',
+      updatedAt: null,
+      columns: [...ids, ...rest].map((columnKey, position) => ({
+        columnKey,
+        position,
+        pinned: position === 0,
+        hidden: rest.includes(columnKey),
+      })),
+    };
+    const ws = await sheetOf(look({ view: 'customer', layout }));
+    expect(values(ws, 5)).toEqual(['SR NO', 'CUSTOMER', 'ORDER QTY', 'LINES']);
+    expect(values(ws, 4)).toEqual(['CUSTOMER']);
+    expect(ws.getRow(7).outlineLevel ?? 0).toBe(0);
+  });
+
+  it('survives more detail columns than shown main columns, and no rows', async () => {
+    const layout = {
+      tableKey: 'x',
+      updatedAt: null,
+      columns: groupBandIds.map((columnKey, position) => ({
+        columnKey,
+        position,
+        pinned: false,
+        hidden: true,
+      })),
+    };
+    const ws = await sheetOf(look({ layout, open: new Set(['i1|A']) }));
+    expect(values(ws, 7)).toHaveLength(16);
+    const none = await sheetOf(look({}, []));
+    expect(none.getRow(6).getCell(2).value).toBe('Total');
+  });
+});
+
+describe('cell look', () => {
+  it('reads a chip, a red figure and a plain word', () => {
+    const l = customerJwsoLook({
+      view: 'jwso',
+      groups: groupLines('jwso', LINES),
+      open: new Set(),
+      layout: undefined,
+      filter: { status: 'all', pending: 'all' },
+      names: {},
+    });
+    const g = l.rows[0]!;
+    const at = (id: string) => {
+      const c = l.columns.find((x) => x.id === id)!;
+      return cellLook(c.render!(g, 0), c.className, l.classes!);
+    };
+    expect(at('jwso_status')).toMatchObject({ text: 'Open', color: '--blue', fill: '--blue3' });
+    expect(at('notPlanned')).toMatchObject({ text: '2', color: '--red2', bold: true });
+    expect(at('so_no')).toMatchObject({ text: 'IN-JW-a', color: '--blue', mono: true });
+    expect(at('client_po_no')).toEqual({ text: 'SMS/PO/2274' });
+  });
+});
+
+describe('fitSpans', () => {
+  it('gives wide details several columns and keeps same headings in line', () => {
+    const main = [5, 10, 10, 10, 12].map((width, i) => ({ width, name: `M${i}` }));
+    main[4]!.name = 'BALANCE QTY';
+    expect(fitSpans([15, 20, 10], ['A', 'B', 'BALANCE QTY'], main)).toEqual([2, 2, 1]);
   });
 });

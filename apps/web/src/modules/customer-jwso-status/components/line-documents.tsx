@@ -19,11 +19,12 @@ import { Badge, StatusBadge } from '@/ui/core';
 import { DataTable, type DataTableColumn, type DataTableColumnKind } from '@/ui/data';
 import { PENDING_TEXT, jcCompletedText, proIsPending } from '../lib/groups';
 
-interface Row {
+export interface LineDocRow {
   key: string;
   line: CustomerJwsoLine;
   d: CjsDocRow;
 }
+type Row = LineDocRow;
 type Col = DataTableColumn<Row>;
 
 const pending = <Badge tone="grey">{PENDING_TEXT}</Badge>;
@@ -136,7 +137,8 @@ const DOCS: Col[] = [
   lineCol('Dispatch Qty', 'num', (l) => fmtQty(l.returnedQty, '0')),
 ];
 
-const COLUMNS: Record<'jwso' | 'item', Col[]> = {
+/** Screen and Excel (lib/excel.ts). */
+export const LINE_DOC_COLUMNS: Record<'jwso' | 'item', Col[]> = {
   jwso: [
     POL,
     lineCol(
@@ -173,6 +175,12 @@ const COLUMNS: Record<'jwso' | 'item', Col[]> = {
   ],
 };
 
+export function lineDocRows(lines: readonly CustomerJwsoLine[]): Row[] {
+  return lines.flatMap((line) =>
+    cjsDocRows(line).map((d, i): Row => ({ key: `${line.jwLineId}-${i}`, line, d })),
+  );
+}
+
 export function LineDocuments({
   view,
   lines,
@@ -180,17 +188,11 @@ export function LineDocuments({
   view: 'jwso' | 'item';
   lines: CustomerJwsoLine[];
 }): React.JSX.Element {
-  const rows = useMemo(
-    () =>
-      lines.flatMap((line) =>
-        cjsDocRows(line).map((d, i): Row => ({ key: `${line.jwLineId}-${i}`, line, d })),
-      ),
-    [lines],
-  );
+  const rows = useMemo(() => lineDocRows(lines), [lines]);
   return (
     <div className="cjs-sub">
       <DataTable<Row>
-        columns={COLUMNS[view]}
+        columns={LINE_DOC_COLUMNS[view]}
         rows={rows}
         rowKey={(r) => r.key}
         rowClassName={(r) => (r.d.first ? 'cjs-line' : undefined)}

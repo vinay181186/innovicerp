@@ -83,8 +83,12 @@ export async function writeWorkbook(
     taken.add(name.toLowerCase());
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetRows(s)), name);
   }
+  return saveXlsx(fileName, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer);
+}
+
+/** Hands a finished workbook to the user. Resolves like `writeWorkbook`. */
+export async function saveXlsx(fileName: string, buffer: BlobPart): Promise<string | null> {
   const filename = exportFileName(fileName);
-  const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
   const blob = new Blob([buffer], { type: XLSX_MIME });
 
   // Chrome / Edge: the native Save-As dialog (the user picks the folder).
