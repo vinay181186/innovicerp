@@ -92,6 +92,14 @@ describe('a plain table', () => {
     expect([b.value, b.numFmt, b.font.bold ?? false]).toEqual([0, '0%', false]);
   });
 
+  it('makes a column wide enough for its heading on two lines', async () => {
+    const columns: DataTableColumn<Row>[] = [
+      { id: 'a', header: 'Party GRN Part Done', kind: 'num', render: () => 1 },
+    ];
+    const ws = (await book(table({ columns }))).worksheets[0]!;
+    expect(ws.getColumn(1).width).toBeGreaterThan('PARTY GRN'.length * 1.2);
+  });
+
   it('puts several tables in one file', async () => {
     const wb = await book(table({ sheet: 'SO' }), table({ sheet: 'JWSO', rows: [] }));
     expect(wb.worksheets.map((w) => [w.name, w.rowCount])).toEqual([

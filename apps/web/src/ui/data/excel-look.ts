@@ -141,10 +141,14 @@ function room({ look, value }: Shown): number {
   return look.text.length * (look.mono ? 1.1 : 1) + 2;
 }
 
-/** Room for a column: its widest value and its heading's longest word. */
+/** Room for a column: its widest value and its heading on two lines. */
 function widthOf<R>(c: DataTableColumn<R>, cells: Shown[]): number {
   const words = heading(c).split(' ');
-  const head = Math.max(...words.map((w) => w.length * 1.2)) + 2;
+  // The row is two lines high: the split whose longer line is shortest.
+  const lines = words.map((_w, i) =>
+    Math.max(words.slice(0, i).join(' ').length, words.slice(i).join(' ').length),
+  );
+  const head = Math.min(...lines) * 1.2 + 2;
   const widest = cells.reduce((w, x) => Math.max(w, room(x)), head);
   return colKind(c) === 'text' ? Math.min(widest, MAX_TEXT_WIDTH) : widest;
 }
