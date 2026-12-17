@@ -14,6 +14,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { fmtDate, todayIst } from '@/lib/date';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
 import { useMyCompany } from '@/modules/settings/api';
 import { FilterGroup, SegButtons } from '@/modules/so-jwso-status/components/filters';
 import { QUICK_RANGES, quickRange } from '@/modules/so-jwso-status/lib/days';
@@ -24,8 +25,9 @@ import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { downloadJwsoLineExcel, useJwsoLineDays } from '../api';
+import { useJwsoLineDays } from '../api';
 import { type LineRange, TABLE_OPTIONS, headBand, headBlocks, rangeProblem } from '../lib/days';
+import { exportDaysExcel } from '../lib/excel';
 import { REPORT_TITLE, printDays } from '../lib/export';
 import '../jwso-line-status.css';
 import { dayFigureColumns, pctColumns } from './columns';
@@ -59,6 +61,7 @@ export function JwsoLineDaysView({
   const problem = rangeProblem(range);
   const q = useJwsoLineDays(range.from, range.to, problem === null);
   const [exporting, setExporting] = useState(false);
+  const readLayout = useTableLayoutReader();
   const today = q.data?.today ?? todayIst();
   const days = useMemo(() => q.data?.days ?? [], [q.data]);
   const lineCols = useMemo(() => dayFigureColumns(JWSO_LINE_WISE_HEADS, (d) => d.lineWise), []);
@@ -89,10 +92,15 @@ export function JwsoLineDaysView({
   const onExcel = async (): Promise<void> => {
     setExporting(true);
     try {
-      await downloadJwsoLineExcel(range.from, range.to);
-      // The server logs the export (ADR-310) — no second log line here.
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+      await exportDaysExcel({
+        range,
+        days,
+        pct,
+        layoutOf: readLayout,
+        readAt: latest?.date === today ? new Date(q.dataUpdatedAt).toISOString() : null,
+      });
+    } catch {
+      toast.error('Could not make the Excel file. Try again.');
     } finally {
       setExporting(false);
     }
@@ -121,8 +129,13 @@ export function JwsoLineDaysView({
           {
             label: 'Excel',
             onClick: () => void onExcel(),
-            disabled: nothing || exporting,
-            title: exporting ? 'Preparing the Excel file…' : undefined,
+            // Until a new range has loaded, the old one is still on screen.
+            disabled: nothing || exporting || q.isPlaceholderData,
+            title: exporting
+              ? 'Preparing the Excel file…'
+              : q.isPlaceholderData
+                ? 'The new dates are loading.'
+                : undefined,
           },
           { label: 'PDF', onClick: onPrint, disabled: nothing },
         ]}

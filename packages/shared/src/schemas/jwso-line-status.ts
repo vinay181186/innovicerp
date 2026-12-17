@@ -316,12 +316,3 @@ export const jwsoLineStatusDayDetailSchema = z.object({
   rows: z.array(jwsoLineRowSchema),
 });
 export type JwsoLineStatusDayDetail = z.infer<typeof jwsoLineStatusDayDetailSchema>;
-
-// GET /jwso-line-status/export.xlsx?from&to  → the 5-sheet workbook (server, exceljs)
-export const JWSO_LINE_STATUS_EXCEL_SHEETS = [
-  'Line-wise',
-  'Qty-wise',
-  '% Summary',
-  'Lines',
-  'About',
-] as const;

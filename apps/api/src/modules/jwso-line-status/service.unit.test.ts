@@ -1,14 +1,8 @@
 // ADR-333 — the pure rules behind /jwso-line-status/* and the Excel file.
 // No database: run with `npx vitest run src/modules/jwso-line-status/service.unit.test.ts`.
-import {
-  JWSO_LINE_STATUS_EXCEL_SHEETS,
-  summariseJwsoLines,
-  type JwsoLineRow,
-} from '@innovic/shared';
-import ExcelJS from 'exceljs';
+import { summariseJwsoLines, type JwsoLineRow } from '@innovic/shared';
 import { describe, expect, it } from 'vitest';
 import { brokenChecks, daysFromRows, foldJcProgress, rangeProblem, rcStateOf } from './day-rules';
-import { buildJwsoLineStatusWorkbook, lineCells } from './excel';
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
@@ -140,70 +134,6 @@ describe('daysFromRows', () => {
     expect(days[1]!.lineWise.lines).toBe(mixed.length);
     expect(days[1]!.lineWise.jwso).toBe(2);
     expect(days[0]!.lineWise.notPlanned).toBe(2);
-  });
-});
-
-describe('lineCells', () => {
-  it('blank (null) for missing values, labels for states, caps at order qty', () => {
-    const c = lineCells('2026-12-05', mixed[6]!);
-    expect((c[2] as Date).toISOString().slice(0, 10)).toBe('2026-12-01'); // IST day of Created On
-    expect(c[3]).toBe('E2E Creator');
-    expect(c[5]).toBe('20'); // POL, not our line no
-    expect(c[6]).toBe(1);
-    expect(c[15]).toBe('Not Done');
-    expect(c[16]).toBe('RC Ready');
-    expect(c[21]).toBe(2.5); // completed capped at order
-    expect(c[22]).toBe(0); // balance
-    expect(c[23]).toBe('Fully Completed');
-    const u = lineCells('2026-12-05', mixed[0]!);
-    expect(u[11]).toBeNull();
-    expect(u[16]).toBeNull();
-    expect(u).not.toContain('—');
-  });
-});
-
-describe('buildJwsoLineStatusWorkbook', () => {
-  it('5 sheets in order, header at A1, real dates, % as fraction, no weekday names', async () => {
-    const byDay = new Map([
-      ['2026-12-04', mixed.slice(0, 3)],
-      ['2026-12-05', mixed],
-    ]);
-    const { buffer, lineRows, dayCount } = await buildJwsoLineStatusWorkbook(
-      '2026-12-01',
-      '2026-12-05',
-      byDay,
-    );
-    expect(dayCount).toBe(2);
-    expect(lineRows).toBe(3 + mixed.length);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual([...JWSO_LINE_STATUS_EXCEL_SHEETS]);
-    const lw = wb.getWorksheet('Line-wise')!;
-    expect(lw.getCell('A1').value).toBe('Date');
-    expect(lw.getCell('B1').value).toBe('JWSO');
-    expect(lw.getCell('A2').value).toBeInstanceOf(Date);
-    expect((lw.getCell('A2').value as Date).toISOString().slice(0, 10)).toBe('2026-12-04'); // oldest first
-    const qw = wb.getWorksheet('Qty-wise')!;
-    const pctCol = (qw.getRow(1).values as unknown[]).indexOf('% Completed');
-    const pct = qw.getCell(3, pctCol).value as number;
-    expect(pct).toBeGreaterThan(0);
-    expect(pct).toBeLessThanOrEqual(1);
-    const ps = wb.getWorksheet('% Summary')!;
-    expect(ps.getCell('A1').value).toBe('As on');
-    expect(ps.getCell('A3').value).toBe('Lines Head');
-    expect(ps.getCell('A4').value).toBe('Total Lines');
-    expect(ps.getCell('C4').value).toBe(1);
-    expect(ps.getCell('E3').value).toBe('Qty Head');
-    const li = wb.getWorksheet('Lines')!;
-    expect(li.getCell('H1').value).toBe('Item Code');
-    expect(li.getCell('H2').value).toBe('00123');
-    expect(li.getCell('C1').value).toBe('JWSO Created On');
-    expect(li.getCell('F1').value).toBe('POL');
-    expect(li.getCell('D1').value).toBe('JWSO Created By');
-    const text: string[] = [];
-    for (const ws of wb.worksheets)
-      ws.eachRow((r) => r.eachCell((c) => text.push(String(c.value ?? ''))));
-    expect(text.join(' ')).not.toMatch(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/);
   });
 });
 

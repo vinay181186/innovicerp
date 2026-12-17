@@ -1,12 +1,17 @@
 // ADR-339: the Excel of the JWSO lines page is the table on screen.
-import type { JwsoLineRow, TableLayout } from '@innovic/shared';
+import {
+  type JwsoLineRow,
+  type TableLayout,
+  pctSummary,
+  summariseJwsoLines,
+} from '@innovic/shared';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { nodeLook } from '@/ui/data/excel-cell-look';
 import { lookSheet } from '@/ui/data/excel-look';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { headBand } from './days';
-import { type DayLook, dayLook } from './excel';
+import { type DayLook, type DaysLook, dayLook, daysLooks } from './excel';
 
 const row = (over: Partial<JwsoLineRow>): JwsoLineRow => ({
   jwId: 'a',
@@ -97,5 +102,59 @@ describe('Excel of one day of JWSO lines', () => {
     expect(l.columns.map((c) => c.id)).toEqual(all);
     expect(l.band?.map((b) => b?.label).slice(5)).toEqual(['ORDER', 'PRODUCTION', 'ORDER']);
     expect((await sheetOf(l)).getCell(6, 7).value).toBe(60);
+  });
+});
+
+describe('Excel of the days page', () => {
+  const days = ['2026-12-17', '2026-12-16'].map((date) => ({
+    date,
+    ...summariseJwsoLines([row({ completedQty: 15, planCount: 1, planQty: 60 })]),
+  }));
+  const sheets = async (range: Partial<DaysLook['range']>, over: Partial<DaysLook> = {}) => {
+    const wb = new ExcelJS.Workbook();
+    const draw = daysLooks({
+      range: { from: '2026-12-03', to: '2026-12-17', table: 'line', summary: false, ...range },
+      days,
+      pct: { date: days[0]!.date, ...pctSummary(days[0]!) },
+      layoutOf: () => undefined,
+      readAt: null,
+      ...over,
+    });
+    for (const d of draw) d(wb);
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    return back.worksheets;
+  };
+
+  it('has one sheet per table picked, newest day first in bold, no Total row', async () => {
+    expect((await sheets({})).map((w) => w.name)).toEqual(['Line-wise']);
+    expect((await sheets({ table: 'qty' })).map((w) => w.name)).toEqual(['Qty-wise']);
+    const both = await sheets({ table: 'both' });
+    expect(both.map((w) => w.name)).toEqual(['Line-wise', 'Qty-wise']);
+    const ws = both[0]!;
+    expect(ws.rowCount).toBe(7);
+    expect([ws.getCell('B6').value, ws.getCell('B7').value]).toEqual([
+      new Date('2026-12-17T00:00:00Z'),
+      new Date('2026-12-16T00:00:00Z'),
+    ]);
+    expect([ws.getCell('C6').font.bold, ws.getCell('C7').font.bold ?? false]).toEqual([
+      true,
+      false,
+    ]);
+    expect(ws.getCell('C4').value).toBe('ORDER');
+  });
+
+  it('has the two % panels when % Summary is on', async () => {
+    const [lines, qty] = await sheets({ summary: true });
+    expect([lines!.name, qty!.name]).toEqual(['% Summary Lines', '% Summary Qty']);
+    expect([lines!.getCell('A4').value, lines!.getCell('C4').value]).toEqual([
+      'LINES HEAD',
+      '% OF TOTAL LINES',
+    ]);
+    const rows = pctSummary(days[0]!).qty;
+    expect(rows.map((_r, i) => qty!.getCell(i + 5, 1).value)).toEqual(rows.map((r) => r.label));
+    expect(rows.map((_r, i) => qty!.getCell(i + 5, 3).value)).toEqual(
+      rows.map((r) => Number((Number(r.pct.toFixed(1)) / 100).toFixed(6))),
+    );
   });
 });

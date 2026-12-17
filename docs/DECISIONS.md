@@ -17321,8 +17321,9 @@ The owner wants the file to be the table he sees: same columns, order, colours a
 - The server file `GET /customer-jwso-status/export.xlsx` is removed; the page logs the EXPORT
   itself (ADR-310).
 - A list that is exported, edited and imported back keeps the plain file (`writeWorkbook`).
-- Also on JWSO Line / Qty Status, the one-day page (owner 17-12-2026). Its days page keeps the
-  owner's 5-sheet file (ADR-333).
+- Also on JWSO Line / Qty Status (owner 17-12-2026): the one-day page, and the days page — one
+  sheet per table picked, or the two % Summary panels. Its 5-sheet server file (ADR-333), with the
+  Lines and About sheets, and `GET /jwso-line-status/export.xlsx` are removed.
 
 ### Consequences
 

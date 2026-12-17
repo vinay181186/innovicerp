@@ -38,6 +38,8 @@ export interface LookTable<T, D> {
   rows: T[];
   /** Null = this row does not open. */
   detail?: ((row: T) => LookDetail<D>) | null | undefined;
+  /** A row in bold (the newest day, a total row). */
+  strong?: ((row: T, index: number) => boolean) | undefined;
   /** A dark line under this row (the last row of a day). */
   endsGroup?: ((row: T) => boolean) | undefined;
   /** The looks of the screen's own cell classes. */
@@ -84,12 +86,18 @@ function alignOf<R>(c: DataTableColumn<R>): 'left' | 'center' | 'right' {
   });
 }
 
+const PERCENT = /^-?\d+(\.\d+)?%$/;
+
 /** A number, a date or the words shown. */
 function valueOf<R>(c: DataTableColumn<R>, row: R, look: CellLook): string | number | Date {
   const kind = colKind(c);
   const text = look.text.trim();
   if (kind === 'num' && /^-?[\d,]*\.?\d+$/.test(text)) return Number(text.replace(/,/g, ''));
+  // "41.5%" is a number too: 0.415 shown as a percentage.
+  if (PERCENT.test(text)) return Number((Number(text.slice(0, -1)) / 100).toFixed(6));
   if (kind === 'date') {
+    const shown = /^(\d\d)-(\d\d)-(\d{4})$/.exec(text);
+    if (shown) return new Date(`${shown[3]}-${shown[2]}-${shown[1]}T00:00:00Z`);
     const raw = c.filterValue?.(row);
     // Excel keeps no time zone: the India day, written as that day.
     if (typeof raw === 'string' && raw) return new Date(`${sfTodayIst(new Date(raw))}T00:00:00Z`);
@@ -98,7 +106,8 @@ function valueOf<R>(c: DataTableColumn<R>, row: R, look: CellLook): string | num
 }
 
 /** 1,25,000.5 — Indian commas, and only the decimals the number has. */
-function numberFormat(n: number): string {
+function numberFormat(n: number, text: string): string {
+  if (PERCENT.test(text)) return text.replace(/^-/, '').replace(/^\d+/, '0').replace(/\d/g, '0');
   const dec = String(n).split('.')[1]?.length ?? 0;
   const tail = dec > 0 ? `.${'0'.repeat(dec)}` : '';
   return `[>=10000000]##\\,##\\,##\\,##0${tail};[>=100000]##\\,##\\,##0${tail};#,##0${tail}`;
@@ -186,7 +195,13 @@ export function addLookSheet<T, D>(wb: Workbook, t: LookTable<T, D>): Worksheet 
   const ruled = (c: { className?: string | undefined }): boolean =>
     !!t.ruleClass && (c.className ?? '').split(' ').includes(t.ruleClass);
 
-  const body = t.rows.map((r, i) => cols.map((c) => shownCell(c, r, i, own)));
+  const body = t.rows.map((r, i) => {
+    const strong = t.strong?.(r, i) === true;
+    return cols.map((c) => {
+      const x = shownCell(c, r, i, own);
+      return strong ? { ...x, look: { ...x.look, bold: true } } : x;
+    });
+  });
   const hasTotal = cols.some((c) => c.total !== undefined);
   const total = cols.map((c): Shown => {
     const node = (typeof c.total === 'function' ? c.total(t.rows) : c.total) as ReactNode;
@@ -268,7 +283,7 @@ export function addLookSheet<T, D>(wb: Workbook, t: LookTable<T, D>): Worksheet 
           .filter((run) => run.text !== '')
           .map((run) => ({ text: run.text, font: font({ ...x.look, ...run }) })),
       };
-    if (typeof x.value === 'number') cell.numFmt = numberFormat(x.value);
+    if (typeof x.value === 'number') cell.numFmt = numberFormat(x.value, x.look.text.trim());
     if (x.value instanceof Date) cell.numFmt = DATE_FORMAT;
     cell.font = font(x.look, chip ? 9 : 10);
     const fill = x.look.fill ?? back;

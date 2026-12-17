@@ -1,17 +1,27 @@
-// JWSO Line / Qty Status, one day — Excel: the lines table on screen, as it
-// looks (ADR-339). The columns and the band are the screen's own;
-// ui/data/excel-look.ts draws them.
+// JWSO Line / Qty Status — Excel: the table(s) on screen, as they look
+// (ADR-339): the day tables or the % Summary, and one day's lines. The columns
+// and the band are the screen's own; ui/data/excel-look.ts draws them.
 
-import type { JwsoLineRow, TableLayout } from '@innovic/shared';
+import {
+  JWSO_LINE_WISE_HEADS,
+  JWSO_QTY_WISE_HEADS,
+  type JwsoLineRow,
+  type JwsoLineStatusDay,
+  type JwsoPctRow,
+  type TableLayout,
+} from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
 import { postExportLog } from '@/lib/excel-export';
 import type { ReportFilter } from '@/lib/print/report-sheet';
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import type { DataTableColumn } from '@/ui/data';
 import type { DataTableHeadGroup } from '@/ui/data/data-table-types';
-import { type LookTable, exportLook, lookSheet } from '@/ui/data/excel-look';
+import { type LookSheet, type LookTable, exportLook, lookSheet } from '@/ui/data/excel-look';
 import { exportLayoutInputs } from '@/ui/data/list-export';
-import { REPORT_TITLE, dayTitle } from './export';
+import { TABLE_KEYS } from '@/ui/data/table-keys';
+import { dayFigureColumns, pctColumns } from '../components/columns';
+import { type LineRange, TABLE_OPTIONS, headBand, headBlocks } from './days';
+import { REPORT_TITLE, dayTitle, rangeText } from './export';
 
 /** The band colours of jwso-line-status.css. */
 const BAND_COLOR: Record<string, string> = {
@@ -24,6 +34,138 @@ const BAND_COLOR: Record<string, string> = {
 const bandColor = (g: DataTableHeadGroup): string =>
   (g.className ?? '').split(' ').flatMap((c) => BAND_COLOR[c] ?? [])[0] ?? '--blue2';
 
+const CLASSES = {
+  'jls-red': { color: '--red2', bold: true },
+  'jls-short': { color: '--orange2' },
+};
+
+/** The user's saved Columns ▾ of a table. */
+type Layout = TableLayout | null | undefined;
+
+/** The columns on screen in the user's order, each under its band. The table
+ *  itself draws the blue link of the column that opens the row: named here. */
+function shownTable<T>(
+  columns: DataTableColumn<T>[],
+  band: readonly DataTableHeadGroup[],
+  layout: Layout,
+  defaultHidden: string[] = [],
+): Pick<LookTable<T, never>, 'columns' | 'band' | 'classes' | 'ruleClass'> {
+  const bands = band.flatMap((g) => {
+    const one = { label: typeof g.label === 'string' ? g.label : '', color: bandColor(g) };
+    return Array.from({ length: g.span }, () => one);
+  });
+  const { ids, defaults } = exportLayoutInputs(columns, defaultHidden);
+  const shown = visibleColumnIds(layout, ids, defaults).map((id) => ids.indexOf(id));
+  return {
+    columns: shown.map((i) => {
+      const c = columns[i]!;
+      return c.opensRow ? { ...c, className: `${c.className ?? ''} dt-open` } : c;
+    }),
+    band: band.length > 0 ? shown.map((i) => bands[i]) : undefined,
+    classes: CLASSES,
+    ruleClass: 'jls-grp',
+  };
+}
+
+/* ---------- The days page ---------- */
+
+export interface DaysLook {
+  range: LineRange;
+  days: JwsoLineStatusDay[];
+  /** The latest day's % Summary. */
+  pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null;
+  layoutOf: (tableKey: string) => Layout;
+  /** When today's live figures were read; null when today is not in the range. */
+  readAt: string | null;
+}
+
+/** The sheets of the days page: the table(s) picked, or the two % panels. */
+export function daysLooks(d: DaysLook): LookSheet[] {
+  const { range, pct } = d;
+  const when = [
+    { label: 'From', value: fmtDate(range.from) },
+    { label: 'To', value: fmtDate(range.to) },
+  ];
+  if (range.summary && pct) {
+    const panel = (unit: 'Lines' | 'Qty', of: string, key: string, rows: JwsoPctRow[]) =>
+      lookSheet<JwsoPctRow, never>({
+        ...shownTable(pctColumns(unit, of), [], d.layoutOf(key)),
+        sheet: `% Summary ${unit}`,
+        title: REPORT_TITLE,
+        facts: [
+          { label: '', value: `% Summary · ${unit}` },
+          { label: 'As on', value: fmtDate(pct.date) },
+        ],
+        rows,
+        strong: (r) => r.isTotal,
+      });
+    return [
+      panel('Lines', 'Total Lines', TABLE_KEYS.jwsoLinePctLines, pct.lines),
+      panel('Qty', 'Order Qty', TABLE_KEYS.jwsoLinePctQty, pct.qty),
+    ];
+  }
+  const table = (
+    name: string,
+    unit: string,
+    columns: DataTableColumn<JwsoLineStatusDay>[],
+    band: DataTableHeadGroup[],
+    key: string,
+  ) =>
+    lookSheet<JwsoLineStatusDay, never>({
+      ...shownTable(columns, band, d.layoutOf(key)),
+      sheet: name,
+      title: REPORT_TITLE,
+      facts: [
+        { label: name, value: unit },
+        ...when,
+        ...(d.readAt ? [{ label: 'As on', value: fmtDateTime(d.readAt) }] : []),
+        { label: '', value: `${d.days.length} day${d.days.length === 1 ? '' : 's'}` },
+      ],
+      rows: d.days,
+      strong: (_r, i) => i === 0, // the newest day
+      endsGroup: () => true,
+    });
+  return [
+    ...(range.table !== 'qty'
+      ? [
+          table(
+            'Line-wise',
+            'count of JWSO lines',
+            dayFigureColumns(JWSO_LINE_WISE_HEADS, (x) => x.lineWise),
+            headBand(2, headBlocks(JWSO_LINE_WISE_HEADS)),
+            TABLE_KEYS.jwsoLineWiseDays,
+          ),
+        ]
+      : []),
+    ...(range.table !== 'line'
+      ? [
+          table(
+            'Qty-wise',
+            'pieces',
+            dayFigureColumns(JWSO_QTY_WISE_HEADS, (x) => x.qtyWise),
+            headBand(2, headBlocks(JWSO_QTY_WISE_HEADS)),
+            TABLE_KEYS.jwsoQtyWiseDays,
+          ),
+        ]
+      : []),
+  ];
+}
+
+/** Saves the days page as Excel. A cancelled Save box writes no log. */
+export async function exportDaysExcel(d: DaysLook): Promise<void> {
+  const { range } = d;
+  const name = `${REPORT_TITLE} ${range.from} to ${range.to}`;
+  if ((await exportLook(name, daysLooks(d))) === null) return;
+  const table = TABLE_OPTIONS.find((o) => o.value === range.table)?.label ?? '';
+  void postExportLog({
+    listTitle: REPORT_TITLE,
+    rowCount: d.days.length,
+    filterSummary: `${rangeText(range)} · ${range.summary ? '% Summary' : table}`,
+  });
+}
+
+/* ---------- One day's lines ---------- */
+
 export interface DayLook {
   date: string;
   /** The table's columns, band and first hidden columns, as given to it. */
@@ -31,7 +173,7 @@ export interface DayLook {
   band: readonly DataTableHeadGroup[];
   defaultHidden: string[];
   /** The user's saved Columns ▾. */
-  layout: TableLayout | null | undefined;
+  layout: Layout;
   /** The rows on screen, in their order. */
   rows: JwsoLineRow[];
   filters: readonly ReportFilter[];
@@ -42,13 +184,9 @@ export interface DayLook {
 }
 
 export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
-  const bands = d.band.flatMap((g) => {
-    const band = { label: typeof g.label === 'string' ? g.label : '', color: bandColor(g) };
-    return Array.from({ length: g.span }, () => band);
-  });
-  const { ids, defaults } = exportLayoutInputs(d.columns, d.defaultHidden);
-  const shown = visibleColumnIds(d.layout, ids, defaults).map((id) => ids.indexOf(id));
+  const table = shownTable(d.columns, d.band, d.layout, d.defaultHidden);
   return {
+    ...table,
     sheet: 'JWSO lines',
     title: dayTitle(d.date),
     facts: [
@@ -57,17 +195,8 @@ export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
       { label: '', value: d.count },
     ],
     // As on screen: "Total" stands in the first column.
-    columns: shown.map((i, at) => ({
-      ...d.columns[i]!,
-      ...(at === 0 ? { total: 'Total' } : {}),
-    })),
-    band: shown.map((i) => bands[i]),
+    columns: table.columns.map((c, at) => (at === 0 ? { ...c, total: 'Total' } : c)),
     rows: d.rows,
-    classes: {
-      'jls-red': { color: '--red2', bold: true },
-      'jls-short': { color: '--orange2' },
-    },
-    ruleClass: 'jls-grp',
   };
 }
 
