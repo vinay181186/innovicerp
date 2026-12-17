@@ -8,6 +8,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { todayIst } from '@/lib/date';
 import { oneOf, usePersistentState } from '@/lib/use-persistent-state';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
 import { useMyCompany } from '@/modules/settings/api';
 import { Icon } from '@/ui/core';
 import { DataTable, Panel } from '@/ui/data';
@@ -31,7 +32,8 @@ import {
   quickRange,
   rangeProblem,
 } from '../lib/days';
-import { exportDaysExcel, printDays, REPORT_TITLE } from '../lib/export';
+import { exportDaysExcel } from '../lib/excel';
+import { printDays, REPORT_TITLE } from '../lib/export';
 import '../so-jwso-status.css';
 import { daysColumns } from './columns';
 import { FilterGroup, SegButtons } from './filters';
@@ -59,6 +61,7 @@ export function SoJwsoDaysView({
   const problem = rangeProblem(range);
   const q = useSoJwsoDays(fetchFrom(range), range.to, problem === null);
   const [exporting, setExporting] = useState(false);
+  const readLayout = useTableLayoutReader();
   const today = q.data?.today ?? todayIst();
   const { rows, dayCount } = useMemo(
     () =>
@@ -90,9 +93,9 @@ export function SoJwsoDaysView({
   const onExcel = async (): Promise<void> => {
     setExporting(true);
     try {
-      await exportDaysExcel(rows, range);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+      await exportDaysExcel(rows, range, readLayout(TABLE_KEYS.soJwsoDays));
+    } catch {
+      toast.error('Could not make the Excel file. Try again.');
     } finally {
       setExporting(false);
     }
