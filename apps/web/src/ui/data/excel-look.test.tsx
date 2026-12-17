@@ -82,6 +82,24 @@ describe('a plain table', () => {
     expect([ws.getCell('A7').value, ws.getCell('B7').value]).toEqual(['Total', 2]);
   });
 
+  it('writes a percentage as a number, and a strong row in bold', async () => {
+    const columns: DataTableColumn<Row>[] = [
+      { id: 'pct', header: '% Done', kind: 'num', render: (r) => (r.live ? '41.5%' : '0%') },
+    ];
+    const ws = (await book(table({ columns, strong: (_r, i) => i === 0 }))).worksheets[0]!;
+    const [a, b] = [ws.getCell('A5'), ws.getCell('A6')];
+    expect([a.value, a.numFmt, a.font.bold]).toEqual([0.415, '0.0%', true]);
+    expect([b.value, b.numFmt, b.font.bold ?? false]).toEqual([0, '0%', false]);
+  });
+
+  it('makes a column wide enough for its heading on two lines', async () => {
+    const columns: DataTableColumn<Row>[] = [
+      { id: 'a', header: 'Party GRN Part Done', kind: 'num', render: () => 1 },
+    ];
+    const ws = (await book(table({ columns }))).worksheets[0]!;
+    expect(ws.getColumn(1).width).toBeGreaterThan('PARTY GRN'.length * 1.2);
+  });
+
   it('puts several tables in one file', async () => {
     const wb = await book(table({ sheet: 'SO' }), table({ sheet: 'JWSO', rows: [] }));
     expect(wb.worksheets.map((w) => [w.name, w.rowCount])).toEqual([

@@ -1,4 +1,4 @@
-// ADR-336 — the day page's PDF and Excel hold the rows and columns on screen.
+// ADR-336 — the day page's PDF holds the rows and columns on screen.
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api', () => ({ api: {} }));
@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 import type { DataTableColumn } from '@/ui/data';
 import { reportSheetHtml } from '@/lib/print/report-sheet';
-import { type DayLinesShown, dayLinesReport, dayLinesSheet, shownColumns } from './export';
+import { type DayLinesShown, dayLinesReport, shownColumns } from './export';
 
 interface R {
   item: string;
@@ -48,20 +48,8 @@ const ROWS: R[] = [
 ];
 
 describe('day lines as shown', () => {
-  it('Excel: visible columns, given rows, total of those rows, blanks not dashes', () => {
-    const s = dayLinesSheet(shown(ROWS));
-    expect(s.header).toEqual(['Sr No', 'Item Code', 'Customer', 'Order Qty']);
-    expect(s.rows).toEqual([
-      [1, '149/A', 'SMS India', 3],
-      [2, null, null, 2.5],
-      ['Total', null, null, 5.5],
-    ]);
-    expect(s.title).toEqual(['JWSO lines on 15-12-2026', '2 of 173 lines · Customer: SMS <India>']);
-  });
-
   it('a fraction and a big qty read as on screen', () => {
     const d = shown([{ item: '1', customer: 'A', qty: 2.3 - 1.1 + 125000 }]);
-    expect(dayLinesSheet(d).rows[0]?.[3]).toBe(125001.2);
     expect(reportSheetHtml(dayLinesReport(d), null)).toContain('1,25,001.2<');
   });
 

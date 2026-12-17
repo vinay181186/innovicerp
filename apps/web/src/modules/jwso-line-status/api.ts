@@ -5,7 +5,7 @@
 
 import type { JwsoLineStatusDayDetail, JwsoLineStatusDaysResponse } from '@innovic/shared';
 import { useQuery } from '@tanstack/react-query';
-import { apiDownload, apiFetch } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 export const jwsoLineStatusKeys = {
   all: ['jwso-line-status'] as const,
@@ -33,13 +33,4 @@ export function useJwsoLineDay(date: string) {
     queryFn: () =>
       apiFetch<JwsoLineStatusDayDetail>(`/jwso-line-status/day/${encodeURIComponent(date)}`),
   });
-}
-
-/** The server-built workbook (Line-wise, Qty-wise, % Summary, Lines, About). */
-export function downloadJwsoLineExcel(from: string, to: string): Promise<void> {
-  return apiDownload(
-    `/jwso-line-status/export.xlsx?${new URLSearchParams({ from, to }).toString()}`,
-    {},
-    `JWSO Line Qty Status ${from} to ${to}.xlsx`,
-  );
 }

@@ -10,11 +10,9 @@ import {
   type JwsoLineHead,
   type JwsoLineStatusDay,
   type JwsoPctRow,
-  QTY_DECIMALS,
   type TableLayout,
 } from '@innovic/shared';
 import { fmtDate } from '@/lib/date';
-import { type ExcelCell, type ExcelSheet, postExportLog, writeWorkbook } from '@/lib/excel-export';
 import {
   groupInOrder,
   openReportSheet,
@@ -27,7 +25,6 @@ import { visibleColumnIds } from '@/lib/use-table-layout';
 import {
   type DataTableColumn,
   type ExportColumn,
-  exportCell,
   exportLayoutInputs,
   selectExportColumns,
 } from '@/ui/data';
@@ -271,43 +268,4 @@ export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
 /** Opens the day's lines in the Preview box. False when it could not open. */
 export function printDay<T>(d: DayLinesShown<T>, company: Company | null | undefined): boolean {
   return openReportSheet(dayLinesReport(d), company);
-}
-
-/** 2.3 − 1.1 is 1.2, not 1.1999999999999997. */
-const roundQty = (n: number): number => Number(n.toFixed(QTY_DECIMALS));
-
-/** The same rows and columns as one Excel sheet, with the Total row. */
-export function dayLinesSheet<T>(d: DayLinesShown<T>): ExcelSheet {
-  const rows = d.rows.map((r, i) =>
-    d.columns.map((c): ExcelCell => {
-      const own = d.textOf[c.id]?.(r);
-      if (own === undefined) {
-        const v = exportCell(c, r, i);
-        return typeof v === 'number' ? roundQty(v) : v;
-      }
-      return own === '—' ? null : own; // an empty cell, not a dash
-    }),
-  );
-  const total = d.columns.map((c, i): ExcelCell => {
-    if (i === 0) return 'Total';
-    if (typeof c.col.total !== 'function') return null;
-    return roundQty(rows.reduce((n, r) => n + (typeof r[i] === 'number' ? r[i] : 0), 0));
-  });
-  return {
-    name: 'JWSO lines',
-    title: [dayTitle(d.date), d.sub],
-    header: d.columns.map((c) => c.header),
-    rows: [...rows, total],
-  };
-}
-
-/** Saves the Excel file. False when the user cancelled Save As. */
-export async function exportDayExcel<T>(d: DayLinesShown<T>): Promise<boolean> {
-  if ((await writeWorkbook(`JWSO lines ${d.date}`, [dayLinesSheet(d)])) === null) return false;
-  void postExportLog({
-    listTitle: REPORT_TITLE,
-    rowCount: d.rows.length,
-    filterSummary: `${fmtDate(d.date)} · ${d.sub}`.slice(0, 500),
-  });
-  return true;
 }

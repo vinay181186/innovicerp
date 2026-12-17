@@ -2,7 +2,6 @@
 //
 //   getDays(from, to)  → Line-wise + Qty-wise figures per day, newest first.
 //   getDay(date)       → one row per JWSO line on that day.
-//   getExport(from,to) → the rows of every day in range, for the Excel file.
 //
 // Today (IST) is worked out live by figures.ts (the one reader). A past day is
 // read from jwso_line_status_snapshots (one writer: snapshot.ts, called by the
@@ -137,21 +136,4 @@ export async function getDay(user: AuthContext, date: string): Promise<JwsoLineS
         : ((await loadSavedByDay(tx, companyId, date, date)).get(date) ?? []);
     return { date, today, hasCopy: rows.length > 0, rows };
   });
-}
-
-/** Everything the Excel file needs: rows per day for the range. */
-export async function getExport(
-  user: AuthContext,
-  query: JwsoLineStatusDaysQuery,
-): Promise<{ today: string; byDay: Map<string, JwsoLineRow[]> }> {
-  const companyId = requireCompany(user);
-  const today = sfTodayIst();
-  const problem = rangeProblem(query.from, query.to, today);
-  if (problem) throw new ValidationError(problem);
-  await requireView(user);
-
-  return withUserContext(user, async (tx) => ({
-    today,
-    byDay: await rowsByDay(tx, companyId, query.from, query.to, today),
-  }));
 }
