@@ -14,7 +14,7 @@ import { safeSheetName, saveXlsx } from '@/lib/excel-export';
 
 import { cellValue, colKind } from './data-table-cells';
 import type { DataTableColumn } from './data-table-types';
-import { type CellLook, type ClassLook, cellLook, nodeLook } from './excel-cell-look';
+import { type CellLook, type ClassLook, cellLook, classStyle, nodeLook } from './excel-cell-look';
 
 export interface LookDetail<D> {
   columns: DataTableColumn<D>[];
@@ -277,7 +277,10 @@ export function addLookSheet<T, D>(wb: Workbook, t: LookTable<T, D>): Worksheet 
   };
   const writeHead = <R>(cell: Cell, c: DataTableColumn<R>, size: number): void => {
     cell.value = heading(c);
-    const color = /^var\((--[\w-]+)\)$/.exec(c.headColor ?? '')?.[1] ?? '--blue2';
+    const color =
+      /^var\((--[\w-]+)\)$/.exec(c.headColor ?? '')?.[1] ??
+      classStyle(c.headClassName, own).color ??
+      '--blue2';
     cell.font = font({ bold: true, color }, size);
     cell.fill = solid(ink('--bg4'));
     cell.alignment = { vertical: 'middle', horizontal: alignOf(c), wrapText: true };

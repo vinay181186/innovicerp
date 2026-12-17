@@ -1,0 +1,99 @@
+// ADR-339: the Excel of the JWSO lines page is the table on screen.
+import type { JwsoLineRow, TableLayout } from '@innovic/shared';
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { nodeLook } from '@/ui/data/excel-cell-look';
+import { lookSheet } from '@/ui/data/excel-look';
+import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
+import { headBand } from './days';
+import { type DayLook, dayLook } from './excel';
+
+const row = (over: Partial<JwsoLineRow>): JwsoLineRow => ({
+  jwId: 'a',
+  jwCode: 'IN-JW-1',
+  jwCreatedAt: '2026-12-09T06:00:00.000Z',
+  jwCreatedByName: null,
+  customerName: 'SMS',
+  jwLineId: 'a-1',
+  lineNo: 1,
+  clientPoLineNo: '10',
+  itemCode: 'SMS-4402',
+  drawingRev: 'A',
+  partName: 'Bearing Housing',
+  orderQty: 60,
+  planNos: null,
+  planCount: 0,
+  planQty: 0,
+  rmReceivedQty: 0,
+  rmStatus: 'not_done',
+  rcState: 'none',
+  proNos: null,
+  jcNos: null,
+  jcCount: 0,
+  jcQty: 0,
+  jcStarted: false,
+  completedQty: 0,
+  returnedQty: 0,
+  ...over,
+});
+const columns = lineColumns();
+const look = (over: Partial<DayLook> = {}) =>
+  dayLook({
+    date: '2026-12-17',
+    columns,
+    band: headBand(0, LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS),
+    defaultHidden: ['plan_nos', 'created_by'],
+    layout: undefined,
+    rows: [row({}), row({ jwLineId: 'a-2', orderQty: 2.5, clientPoLineNo: null, partName: null })],
+    filters: [{ label: 'Stage', value: 'All' }],
+    count: '2 of 3 lines',
+    readAt: '2026-12-17T06:00:00.000Z',
+    ...over,
+  });
+async function sheetOf(l: ReturnType<typeof look>): Promise<ExcelJS.Worksheet> {
+  const wb = new ExcelJS.Workbook();
+  lookSheet(l)(wb);
+  const back = new ExcelJS.Workbook();
+  await back.xlsx.load(await wb.xlsx.writeBuffer());
+  return back.worksheets[0]!;
+}
+const at = (l: ReturnType<typeof look>, id: string): number =>
+  l.columns.findIndex((c) => c.id === id) + 1;
+
+describe('Excel of one day of JWSO lines', () => {
+  it('has the band, the headings, the Total and the orange short heads', async () => {
+    const l = look();
+    const ws = await sheetOf(l);
+    expect(l.columns.map((c, i) => ws.getCell(5, i + 1).value)).toEqual(
+      l.columns.map((c) => nodeLook(c.header).text.trim().toUpperCase()),
+    );
+    expect(ws.getCell(4, 1).value).toBe('ORDER');
+    expect(ws.getCell(4, at(l, 'rm_status')).master.value).toBe('CUSTOMER RM');
+    expect([ws.getCell(8, 1).value, ws.getCell(8, at(l, 'order_qty')).value]).toEqual([
+      'Total',
+      62.5,
+    ]);
+    expect(l.classes?.['jls-short']).toEqual({ color: '--orange2' });
+    expect(l.columns[at(l, 'balance_qty') - 1]?.headClassName).toContain('jls-short');
+    expect(ws.getCell(6, at(l, 'stage')).value).toBe('NOT PLANNED');
+    expect(l.facts.at(-2)).toEqual({ label: 'As on', value: '17-12-2026 11:30 AM' });
+  });
+
+  it('follows the moved and hidden columns, each under its own band', async () => {
+    const order = ['sr_no', 'so_no', 'created_on', 'client_po_line_no', 'item_code', 'item_name'];
+    const all = [...order, 'balance_qty', 'customer'];
+    const rest = columns.map((c) => c.id!).filter((id) => !all.includes(id));
+    const layout = {
+      columns: [...all, ...rest].map((columnKey, position) => ({
+        columnKey,
+        position,
+        pinned: false,
+        hidden: rest.includes(columnKey),
+      })),
+    } as unknown as TableLayout;
+    const l = look({ layout });
+    expect(l.columns.map((c) => c.id)).toEqual(all);
+    expect(l.band?.map((b) => b?.label).slice(5)).toEqual(['ORDER', 'PRODUCTION', 'ORDER']);
+    expect((await sheetOf(l)).getCell(6, 7).value).toBe(60);
+  });
+});

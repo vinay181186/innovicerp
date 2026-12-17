@@ -30,13 +30,8 @@ import { ActionMenu, PageState } from '@/ui/layout';
 import { useJwsoLineDay } from '../api';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { TABLE_CHOICES, headBand } from '../lib/days';
-import {
-  type DayLinesShown,
-  dayTitle,
-  exportDayExcel,
-  printDay,
-  shownColumns,
-} from '../lib/export';
+import { exportDayExcel } from '../lib/excel';
+import { type DayLinesShown, dayTitle, printDay, shownColumns } from '../lib/export';
 import '../jwso-line-status.css';
 
 type StageChoice = 'all' | JwsoLineStage;
@@ -211,9 +206,22 @@ function JwsoLineDayPage(): React.JSX.Element {
     if (!lines) return;
     setExporting(true);
     try {
-      await exportDayExcel(lines);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not make the Excel file.');
+      await exportDayExcel(
+        {
+          date,
+          columns,
+          band: LINE_BAND,
+          defaultHidden: DAY_OVERFLOW,
+          layout: readLayout(TABLE_KEYS.jwsoLineDay),
+          rows: [...lines.rows],
+          filters: lines.print.filters,
+          count: lines.print.count,
+          readAt: new Date(q.dataUpdatedAt).toISOString(),
+        },
+        lines.sub,
+      );
+    } catch {
+      toast.error('Could not make the Excel file. Try again.');
     } finally {
       setExporting(false);
     }

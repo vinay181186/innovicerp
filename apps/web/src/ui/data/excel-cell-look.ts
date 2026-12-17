@@ -29,12 +29,15 @@ const CLASS_LOOK: Record<string, Style> = {
   'b-green': { color: '--green2', fill: '--green3' },
   'b-amber': { color: '--amber2', fill: '--amber3' },
   'b-blue': { color: '--blue', fill: '--blue3' },
+  'b-orange': { color: '--orange2', fill: '--orange3' },
+  'b-purple': { color: '--purple2', fill: '--purple3' },
+  'b-teal': { color: '--teal2', fill: '--teal3' },
   'b-red': { color: '--red2', fill: '--red3' },
 };
 
 export type ClassLook = Readonly<Record<string, Style>>;
 
-function classStyle(className: unknown, own: ClassLook): Style {
+export function classStyle(className: unknown, own: ClassLook): Style {
   const out: Style = {};
   if (typeof className === 'string')
     for (const c of className.split(/\s+/)) Object.assign(out, CLASS_LOOK[c], own[c]);
