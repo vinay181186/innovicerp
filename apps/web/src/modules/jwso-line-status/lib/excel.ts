@@ -37,8 +37,8 @@ export interface DayLook {
   filters: readonly ReportFilter[];
   /** "36 of 173 lines". */
   count: string;
-  /** When the figures on screen were read. */
-  readAt: string;
+  /** When today's live figures were read; null on a past day (a saved copy). */
+  readAt: string | null;
 }
 
 export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
@@ -53,7 +53,7 @@ export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
     title: dayTitle(d.date),
     facts: [
       ...d.filters,
-      { label: 'As on', value: fmtDateTime(d.readAt) },
+      ...(d.readAt ? [{ label: 'As on', value: fmtDateTime(d.readAt) }] : []),
       { label: '', value: d.count },
     ],
     // As on screen: "Total" stands in the first column.

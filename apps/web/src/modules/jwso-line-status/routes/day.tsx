@@ -216,7 +216,7 @@ function JwsoLineDayPage(): React.JSX.Element {
           rows: [...lines.rows],
           filters: lines.print.filters,
           count: lines.print.count,
-          readAt: new Date(q.dataUpdatedAt).toISOString(),
+          readAt: date === today ? new Date(q.dataUpdatedAt).toISOString() : null,
         },
         lines.sub,
       );

@@ -77,6 +77,8 @@ describe('Excel of one day of JWSO lines', () => {
     expect(l.columns[at(l, 'balance_qty') - 1]?.headClassName).toContain('jls-short');
     expect(ws.getCell(6, at(l, 'stage')).value).toBe('NOT PLANNED');
     expect(l.facts.at(-2)).toEqual({ label: 'As on', value: '17-12-2026 11:30 AM' });
+    // A past day holds saved figures: no time of today on them.
+    expect(look({ readAt: null }).facts.map((f) => f.label)).not.toContain('As on');
   });
 
   it('follows the moved and hidden columns, each under its own band', async () => {
