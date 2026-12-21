@@ -15,6 +15,7 @@ import type { PartyGrnQcRow } from '@innovic/shared';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { QC_OPEN_SQL, QC_PENDING_QTY_SQL } from '../party-grn/qc-state';
+import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { PGRN_CLIENT_PO_NO } from './register-facts';
 import { tsOrNull } from './sql';
 
@@ -79,7 +80,7 @@ const PGRN_COMMON = sql`
   ${PM_CODE} AS "partyMaterialCode",
   pgl.received_qty AS "receivedQty", pgl.accepted_qty AS "acceptedQty",
   pgl.rejected_qty AS "rejectedQty", pgl.reject_reason AS "rejectReason",
-  pgl.qc_remarks AS "qcRemarks",
+  pgl.qc_remarks AS "qcRemarks", ${openQcHoldsSql('party_grn_line', sql`pgl.id`)} AS "qcHolds",
   COALESCE(u.full_name, u.email) AS "qcByName", ${PGRN_CREATED_AT} AS "createdAt",
   ${PGRN_CREATED_BY_NAME} AS "createdByName"`;
 
@@ -140,6 +141,7 @@ export function toPgrnRow(r: Raw): PartyGrnQcRow {
     partyMaterialCode: s(r['partyMaterialCode']),
     receivedQty: Number(r['receivedQty'] ?? 0),
     pendingQty: Number(r['pendingQty'] ?? 0),
+    qcHolds: toQcHolds(r['qcHolds']),
     acceptedQty: Number(r['acceptedQty'] ?? 0),
     rejectedQty: Number(r['rejectedQty'] ?? 0),
     rejectReason: s(r['rejectReason']),

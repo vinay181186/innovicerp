@@ -53,6 +53,7 @@ function pgrnAsPending(r: PartyGrnQcRow): IncomingQcPendingRow {
     itemName: `Customer RM ${pgrnMaterialOf(r)}`,
     receivedQty: r.receivedQty,
     pendingQty: r.pendingQty,
+    qcHolds: r.qcHolds,
     waitDays: r.waitDays,
     createdByName: r.createdByName,
   };

@@ -14,26 +14,31 @@
 // holding qc_incoming · entry. The server checks the same permission. The QC
 // Call Register opens it too, for one Party GRN line (`onlyLineId`): the popup
 // then lists and posts that line alone.
+//
+// QC HOLD (ADR-340) — the third decision: Hold Qty + Hold Reason keep pieces
+// back, undecided. They stay in QC Pending, so a line can take at most
+// QC Pending − its open QC Hold, and that is what Accepted prefills to.
 
-import type { PartyGrnListItem, PartyGrnQcInput } from '@innovic/shared';
+import { type PartyGrnListItem, type PartyGrnQcInput } from '@innovic/shared';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, useToast } from '@/ui/feedback';
 import { useSaveKey } from '@/lib/use-save-key';
+import {
+  ALL_ON_QC_HOLD,
+  HOLD_ONLY_KEEPS_NO_REMARKS,
+  openQcHolds,
+  overQcLimitText,
+} from '@/modules/qc-holds/lib/qc-hold-rules';
 import { usePartyGrnDetail, useQcPartyGrn } from '../api';
 import { qcPendingQtyOf } from '../lib/qc-state';
-
-/** `seed` = the QC Pending the row was prefilled with (isPristine compares to it). */
-type QcEntry = {
-  accepted: string;
-  rejected: string;
-  reason: string;
-  qcRemarks: string;
-  seed: string;
-};
-
-const isPristine = (e: QcEntry): boolean =>
-  e.accepted === e.seed && e.rejected === '0' && e.reason === '' && e.qcRemarks === '';
+import {
+  inspectableOf,
+  isPristine,
+  newEntry,
+  PartyGrnQcLineRow,
+  type QcEntry,
+} from './party-grn-qc-line-row';
 
 /** The GRN header facts the popup shows — a list row carries them, and the
  *  QC Call Register builds the same shape off its Party GRN row. */
@@ -78,40 +83,42 @@ export function PartyGrnQcModal({
   // after a re-render, so a fast double-click could send two requests.
   const inFlight = useRef(false);
 
-  // Default (owner D2): the whole QC Pending is accepted. Seeded once the lines
-  // arrive; a refetch that moves QC Pending re-seeds only rows nobody typed in.
+  // Every waiting piece on every listed line is held: nothing can be saved.
+  const allLinesHeld = pending.length > 0 && pending.every((l) => inspectableOf(l) <= 0);
+
+  // Default (owner D2): everything that can be inspected is accepted. Seeded
+  // once the lines arrive; a refetch that moves it re-seeds only rows nobody
+  // typed in.
   useEffect(() => {
     if (pending.length === 0) return;
     setEntries((prev) => {
       const next = { ...prev };
       for (const l of pending) {
-        const seed = String(qcPendingQtyOf(l));
+        const seed = String(inspectableOf(l));
         const cur = next[l.id];
-        if (!cur || (cur.seed !== seed && isPristine(cur)))
-          next[l.id] = { accepted: seed, rejected: '0', reason: '', qcRemarks: '', seed };
+        if (!cur || (cur.seed !== seed && isPristine(cur))) next[l.id] = newEntry(seed);
       }
       return next;
     });
   }, [pending]);
 
-  const setEntry = (id: string, patch: Partial<QcEntry>): void => {
-    setEntries((prev) => {
-      const cur = prev[id] ?? { accepted: '', rejected: '0', reason: '', qcRemarks: '', seed: '' };
-      return { ...prev, [id]: { ...cur, ...patch } };
-    });
-  };
+  const changeEntry = (id: string, change: (e: QcEntry) => QcEntry): void =>
+    setEntries((prev) => ({ ...prev, [id]: change(prev[id] ?? newEntry('')) }));
 
   const onSave = (): void => {
     setErr(null);
     const lines: PartyGrnQcInput['lines'] = [];
     for (const l of pending) {
+      // All on QC Hold: its boxes are switched off, so the line is skipped.
+      if (inspectableOf(l) <= 0) continue;
       const e = entries[l.id];
       const accRaw = e?.accepted.trim() ?? '';
       const rejRaw = e?.rejected.trim() ?? '';
-      // Part QC: a line left at 0 / 0 (or cleared) is skipped — inspect
+      const holdRaw = e?.hold.trim() ?? '';
+      // Part QC: a line left at 0 / 0 / 0 (or cleared) is skipped — inspect
       // line 1 now and line 2 later. Only an all-skipped save is refused.
       const zeroOrBlank = (v: string): boolean => v === '' || Number(v) === 0;
-      if (zeroOrBlank(accRaw) && zeroOrBlank(rejRaw)) continue;
+      if (zeroOrBlank(accRaw) && zeroOrBlank(rejRaw) && zeroOrBlank(holdRaw)) continue;
       // A blank box is not a 0 — Number('') would quietly read it as one.
       if (accRaw === '' || rejRaw === '') {
         setErr(`Line ${l.lineNo}: Enter Accepted and Deviated (0 if none).`);
@@ -119,25 +126,33 @@ export function PartyGrnQcModal({
       }
       const accepted = Number(accRaw);
       const rejected = Number(rejRaw);
-      if (!Number.isInteger(accepted) || !Number.isInteger(rejected)) {
-        setErr(`Line ${l.lineNo}: Accepted and Deviated — whole numbers only.`);
+      const held = Number(holdRaw);
+      if (![accepted, rejected, held].every(Number.isInteger)) {
+        setErr(`Line ${l.lineNo}: Accepted, Deviated and Hold Qty — whole numbers only.`);
         return;
       }
-      if (accepted < 0 || rejected < 0) {
-        setErr(`Line ${l.lineNo}: Accepted and Deviated cannot be negative.`);
+      if (accepted < 0 || rejected < 0 || held < 0) {
+        setErr(`Line ${l.lineNo}: Accepted, Deviated and Hold Qty cannot be negative.`);
         return;
       }
-      const qcPending = qcPendingQtyOf(l);
-      if (accepted + rejected > qcPending) {
-        setErr(
-          `Line ${l.lineNo}: Accepted + Deviated (${accepted + rejected}) cannot be more than QC Pending (${qcPending}).`,
-        );
+      const total = accepted + rejected + held;
+      if (total > inspectableOf(l)) {
+        setErr(`Line ${l.lineNo}: ${overQcLimitText(total, qcPendingQtyOf(l), openQcHolds(l))}`);
         return;
       }
       const reason = e?.reason.trim() ?? '';
+      const holdReason = e?.holdReason.trim() ?? '';
       const qcRemarks = e?.qcRemarks.trim() ?? '';
       if (rejected > 0 && !reason) {
         setErr(`Line ${l.lineNo}: give a deviation reason — ${rejected} deviated.`);
+        return;
+      }
+      if (held > 0 && !holdReason) {
+        setErr(`Line ${l.lineNo}: Hold Reason is required — ${held} on hold.`);
+        return;
+      }
+      if (accepted + rejected === 0 && qcRemarks) {
+        setErr(`Line ${l.lineNo}: ${HOLD_ONLY_KEEPS_NO_REMARKS}`);
         return;
       }
       lines.push({
@@ -145,6 +160,7 @@ export function PartyGrnQcModal({
         acceptedQty: accepted,
         rejectedQty: rejected,
         ...(rejected > 0 ? { rejectReason: reason } : {}),
+        ...(held > 0 ? { holdQty: held, holdReason } : {}),
         // QC Remarks — any line, deviated or not; sent only when typed.
         ...(qcRemarks ? { qcRemarks } : {}),
       });
@@ -153,10 +169,11 @@ export function PartyGrnQcModal({
       setErr(
         pending.length === 0
           ? 'No QC Pending lines yet.'
-          : 'Enter the Accepted and/or Deviated qty.',
+          : 'Enter the Accepted, Deviated and/or Hold Qty.',
       );
       return;
     }
+    const holdOnly = lines.every((l) => l.acceptedQty + l.rejectedQty === 0);
     if (inFlight.current) return;
     inFlight.current = true;
     qcMut.mutate(
@@ -166,7 +183,7 @@ export function PartyGrnQcModal({
           inFlight.current = false;
         },
         onSuccess: () => {
-          toast.ok(`Incoming QC on ${row.code} saved`);
+          toast.ok(holdOnly ? 'QC Hold saved' : `Incoming QC on ${row.code} saved`);
           onClose();
         },
         onError: (e) =>
@@ -179,7 +196,7 @@ export function PartyGrnQcModal({
     <Modal
       title={<>Incoming QC — {row.code}</>}
       onClose={onClose}
-      maxWidth="min(1100px, 96vw)"
+      maxWidth="min(1360px, 96vw)"
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
@@ -188,8 +205,14 @@ export function PartyGrnQcModal({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={qcMut.isPending || pending.length === 0}
-            title={pending.length === 0 ? 'No line has QC Pending' : undefined}
+            disabled={qcMut.isPending || pending.length === 0 || allLinesHeld}
+            title={
+              pending.length === 0
+                ? 'No line has QC Pending'
+                : allLinesHeld
+                  ? ALL_ON_QC_HOLD
+                  : undefined
+            }
             onClick={onSave}
           >
             {qcMut.isPending ? (
@@ -238,87 +261,20 @@ export function PartyGrnQcModal({
                 </th>
                 <th className="th-num">Deviated Qty</th>
                 <th>Deviation Reason</th>
+                <th className="th-num">Hold Qty</th>
+                <th>Hold Reason</th>
                 <th>QC Remarks</th>
               </tr>
             </thead>
             <tbody>
-              {pending.map((l) => {
-                const e = entries[l.id];
-                const rejectedNum = Number(e?.rejected || '0');
-                const qcPending = qcPendingQtyOf(l);
-                return (
-                  <tr key={l.id}>
-                    <td className="td-ctr mono">{l.lineNo}</td>
-                    <td title={l.rmItemName ?? l.partyMaterialName ?? ''}>
-                      <span className="mono fw-700" style={{ color: 'var(--text)' }}>
-                        {l.rmItemCode ?? l.partyMaterialCodeText}
-                      </span>
-                    </td>
-                    <td className="td-num mono fw-700">{l.receivedQty}</td>
-                    <td
-                      className="td-num mono"
-                      title={`Accepted ${l.acceptedQty} / Deviated ${l.rejectedQty}`}
-                    >
-                      <span style={{ color: 'var(--green2)' }}>{l.acceptedQty}</span>
-                      {' / '}
-                      <span style={{ color: l.rejectedQty > 0 ? 'var(--red2)' : 'var(--text3)' }}>
-                        {l.rejectedQty}
-                      </span>
-                    </td>
-                    <td className="td-num mono fw-700">{qcPending}</td>
-                    <td className="td-num">
-                      <input
-                        type="number"
-                        min={0}
-                        step={1}
-                        className="innovic-input"
-                        aria-label={`Accepted Qty, line ${l.lineNo}`}
-                        value={e?.accepted ?? ''}
-                        // Deviated is never auto-filled: Accepted 6 on a 60 line
-                        // sends 6 + 0 and leaves 54 pending.
-                        onChange={(ev) => setEntry(l.id, { accepted: ev.target.value })}
-                        style={{ maxWidth: '12ch' }}
-                      />
-                    </td>
-                    <td className="td-num">
-                      <input
-                        type="number"
-                        min={0}
-                        step={1}
-                        className="innovic-input"
-                        aria-label={`Deviated Qty, line ${l.lineNo}`}
-                        value={e?.rejected ?? '0'}
-                        onChange={(ev) => setEntry(l.id, { rejected: ev.target.value })}
-                        style={{ maxWidth: '12ch' }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        className="innovic-input"
-                        aria-label={`Deviation Reason, line ${l.lineNo}`}
-                        autoComplete="off"
-                        disabled={!(rejectedNum > 0)}
-                        placeholder={rejectedNum > 0 ? 'Required' : ''}
-                        value={e?.reason ?? ''}
-                        onChange={(ev) => setEntry(l.id, { reason: ev.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        className="innovic-input"
-                        aria-label={`QC Remarks, line ${l.lineNo}`}
-                        autoComplete="off"
-                        maxLength={2000}
-                        placeholder="Observations…"
-                        value={e?.qcRemarks ?? ''}
-                        onChange={(ev) => setEntry(l.id, { qcRemarks: ev.target.value })}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
+              {pending.map((l) => (
+                <PartyGrnQcLineRow
+                  key={l.id}
+                  line={l}
+                  entry={entries[l.id]}
+                  onChange={(change) => changeEntry(l.id, change)}
+                />
+              ))}
             </tbody>
           </table>
         </div>

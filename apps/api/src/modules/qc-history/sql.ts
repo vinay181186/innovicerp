@@ -7,6 +7,7 @@
 import { type SQL, sql } from 'drizzle-orm';
 import type { QcHistoryLogRow, QcHistoryPendingRow, QcRegisterStageFilter } from '@innovic/shared';
 import { createdByNameSql } from '../../lib/created-by-sql';
+import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { likeEscape } from '../../lib/list-query';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
@@ -111,6 +112,7 @@ export const PENDING_SELECT = sql`
   jo.operation, jc.order_qty AS "orderQty",
   vos.completed_qty AS "completed", vos.qc_accepted_qty AS "qcAccepted",
   vos.qc_rejected_qty AS "qcRejected", vos.qc_pending AS "qcPending",
+  ${openQcHoldsSql('jc_op', sql`vos.jc_op_id`)} AS "qcHolds",
   ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo", jo.qc_call_date AS "qcCallDate",
   ${PEND_SINCE} AS "pendSince", qa.inspector_name AS "assignedTo",
   jo.created_at AS "createdAt", ${createdByNameSql(sql`jo.created_by`)} AS "createdByName"`;
@@ -204,6 +206,7 @@ export function toPendingRow(r: Raw, today: string): QcHistoryPendingRow {
     qcAccepted: Number(r['qcAccepted'] ?? 0),
     qcRejected: Number(r['qcRejected'] ?? 0),
     qcPending: Number(r['qcPending'] ?? 0),
+    qcHolds: toQcHolds(r['qcHolds']),
     pendSince,
     overdue: pendSince !== null && pendSince < today,
     clientPoLineNo: s(r['clientPoLineNo']),

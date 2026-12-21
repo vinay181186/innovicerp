@@ -22,9 +22,12 @@
 // Vendor / Customer the customer; Operation reads "Party GRN". It files under the
 // Incoming stage. Whole pieces only.
 
-import type { PartyGrnQcRow, QcRegisterPendingItem } from '@innovic/shared';
+import { type PartyGrnQcRow, type QcRegisterPendingItem, opSrNo } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
 import { fmtDate, todayIst } from '@/lib/date';
+import { QcPendingWithHold } from '@/modules/qc-holds/components/qc-hold-badge';
+import type { QcHoldReleaseTarget } from '@/modules/qc-holds/components/release-qc-hold-dialog';
+import { openQcHolds } from '@/modules/qc-holds/lib/qc-hold-rules';
 import { createdByColumn, leadColumns, type DataTableColumn } from '@/ui/data';
 import { factColumns } from './qc-call-fact-columns';
 import { operationColumn, stageColumn, qcPartyText } from './qc-call-operation';
@@ -54,6 +57,17 @@ export function pgrnMaterialOf(row: PartyGrnQcRow): string {
   const code = row.rmItemCode ?? row.partyMaterialCode;
   if (!code) return row.rmItemName ?? '—';
   return row.rmItemName ? `${code} · ${row.rmItemName}` : code;
+}
+
+/** What Release QC Hold (ADR-340) opens on: the call's open holds and its name. */
+export function pendingHoldTarget(vm: PendingVM): QcHoldReleaseTarget {
+  const what =
+    vm.kind === 'op'
+      ? `${vm.row.jcCode} · Op ${opSrNo(vm.row.opSeq)} ${vm.row.operation}`
+      : vm.kind === 'pgrn'
+        ? `${vm.row.partyGrnNo} · ${pgrnMaterialOf(vm.row)}`
+        : `${vm.row.grnNo} · ${vm.row.itemCode ?? vm.row.itemName ?? '—'}`;
+  return { holds: openQcHolds(vm.row), what };
 }
 
 function qcPending(vm: PendingVM): number {
@@ -188,7 +202,9 @@ export function pendingColumns(firstRowNo: number): DataTableColumn<PendingVM>[]
       align: 'right',
       nowrap: true,
       className: 'mono fw-700',
-      render: (vm) => qcPending(vm),
+      // ADR-340 — held pieces are part of QC Pending; the badge says how many.
+      render: (vm) => <QcPendingWithHold qty={qcPending(vm)} holds={openQcHolds(vm.row)} />,
+      filterValue: (vm) => qcPending(vm),
     },
     {
       id: 'days_waiting',

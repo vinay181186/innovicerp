@@ -51,6 +51,7 @@ import { lockDocSeries } from '../../lib/doc-series-lock';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { assertMakeItemHasRev } from '../../lib/drawing-rev-strict';
 import { readOpHolds } from '../../lib/jc-op-hold';
+import { assertJobCardQcHoldsFit } from '../qc-holds/service';
 import { assertRevReleasedForWork } from '../../lib/item-revision';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
 import { assertProductionOrderNotShortClosed } from '../../lib/production-order-stop';
@@ -3749,6 +3750,11 @@ export async function updateJobCardTx(
     // silently reporting success on a save that wrote no header.
     throw new ConflictError('This Job Card could not be saved — reload the page and try again.');
   }
+
+  // 4b. ADR-340 — an op with pieces on QC Hold stays, with at least those pieces
+  //     QC Pending (routing and JC Qty are both written by now; every op row is
+  //     locked by the updates above).
+  await assertJobCardQcHoldsFit(tx, companyId, id);
 
   // 5. QC docs — register any new ones (dedup by storage path). Removal of an
   //    existing doc is done via the file_registry/SO-Documents delete UI.
