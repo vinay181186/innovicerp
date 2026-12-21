@@ -1,9 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { STORAGE_STATE } from './e2e/constants';
 
-// Run the e2e flow against the DEPLOYED Cloudflare Pages frontend (CORS-allowed
-// by the prod API; the custom domain erp.innovic.in does not resolve from every
-// network, and localhost:5173 is CORS-blocked by the prod API). Credentials come
+// Run the e2e flow against the deployed TEST site (ADR-343); localhost:5173 is
+// CORS-blocked by its API. Credentials come
 // from apps/web/.env.e2e (E2E_EMAIL / E2E_PASSWORD).
 try {
   process.loadEnvFile(new URL('.env.e2e', import.meta.url));
@@ -11,7 +10,7 @@ try {
   // creds may come from the shell env instead
 }
 
-const BASE_URL = 'https://innovic-erp.pages.dev';
+const BASE_URL = 'https://test.innovicerp.com';
 
 export default defineConfig({
   testDir: './e2e',

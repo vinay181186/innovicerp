@@ -4,7 +4,7 @@ description: "Debugging agent for ONE reported Innovic ERP bug: pins the exact c
 tools: Read, Grep, Glob, Bash, Edit, Write, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=ece5c315677c5a2a6edfcd5311fefdf2a45edf06 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
+<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py bug-tracer --install. Do not edit by hand: edit agents/bug-tracer/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | BUG | CONTROL FIXED | EXECUTION PATH | ROOT CAUSE | WHY IT HAPPENED | FIX | VALIDATION | REGRESSION CHECK | FOLLOW-UPS | COULD NOT DO -->
 
@@ -72,14 +72,16 @@ There are two stacks:
 |                                  | database                  | deployed from |
 | -------------------------------- | ------------------------- | ------------- |
 | **production** — innovicerp.com  | the live one, real orders | `main`        |
-| **test** — innovic-erp.pages.dev | separate, safe to write   | `test`        |
+| **test** — test.innovicerp.com | separate, safe to write   | `test`        |
 
 `.env.local` at the repo root points at **PRODUCTION**. Anything you run locally
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
 `release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
-credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`.
+credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
@@ -792,7 +794,7 @@ Moved here from the erp-test agent. Applies to every session and agent that test
 
 ### Where the tests run
 
-- Only against the deployed TEST site (https://innovic-erp.pages.dev, `test` branch, its own database). A local dev server cannot load data: the live API sends no CORS header for localhost (checked 2026-09-01). The localhost `playwright.config.ts` is only for the credential-free boot check.
+- Only against the deployed TEST site (https://test.innovicerp.com, `test` branch, its own database; updated by `deploy-test.sh`, §19). A local dev server cannot load data: the live API sends no CORS header for localhost (checked 2026-09-01). The localhost `playwright.config.ts` is only for the credential-free boot check.
 - A spec that loads data is named `flow-<thing>.spec.ts`; `playwright.pages.config.ts` runs only `flow-*.spec.ts`.
 - Login comes from `auth.setup.ts` (E2E_EMAIL / E2E_PASSWORD from `apps/web/.env.e2e` or the shell). Never write your own login.
 - Run only your own spec, by name. Never the whole suite — 30+ specs all write to the database.

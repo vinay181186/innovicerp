@@ -52,3 +52,40 @@ export function productionOrderShortClosedQty(order: {
   if (order.status !== 'closed' && order.status !== 'short_closed') return 0;
   return Math.max(0, order.orderQty - (order.creditedQty ?? 0));
 }
+
+/** ADR-342 — `JC Finish Status`: how much of the PRO Qty the Job Card has
+ *  finished, by QTY only. Not the JC Status, which is about the operations. */
+export const JC_FINISH_STATUSES = ['not_finished', 'partly_finished', 'fully_finished'] as const;
+export type JcFinishStatus = (typeof JC_FINISH_STATUSES)[number];
+
+export const JC_FINISH_STATUS_LABEL: Record<JcFinishStatus, string> = {
+  not_finished: 'Not Finished',
+  partly_finished: 'Partly Finished',
+  fully_finished: 'Fully Finished',
+};
+
+/** 0 finished → Not; below the PRO Qty → Partly; the PRO Qty or more → Fully.
+ *  Worked out, never stored. The SQL twin is `proJcFinishStatusSql` in
+ *  apps/api/src/modules/production-orders — change both together. */
+export function productionOrderJcFinishStatus(order: {
+  orderQty: number;
+  jcFinishedQty: number;
+}): JcFinishStatus {
+  if (order.jcFinishedQty <= 0) return 'not_finished';
+  return order.jcFinishedQty >= order.orderQty ? 'fully_finished' : 'partly_finished';
+}
+
+/** ADR-342 — `Available to Close`: finished on the Job Card and not yet put
+ *  into stock (JC Finished Qty − Stock Received). 0 once the order is Closed,
+ *  Short Closed or Cancelled: nothing more may be closed on it. The SQL twin is
+ *  `proAvailableToCloseSql` in apps/api/src/modules/production-orders — change
+ *  both together. */
+export function productionOrderAvailableToClose(order: {
+  status: ProductionOrderStatus;
+  cancelledAt: string | null;
+  jcFinishedQty: number;
+  creditedQty: number | null;
+}): number {
+  if (order.cancelledAt || order.status === 'closed' || order.status === 'short_closed') return 0;
+  return Math.max(0, order.jcFinishedQty - (order.creditedQty ?? 0));
+}

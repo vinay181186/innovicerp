@@ -38,14 +38,16 @@ There are two stacks:
 |                                  | database                  | deployed from |
 | -------------------------------- | ------------------------- | ------------- |
 | **production** — innovicerp.com  | the live one, real orders | `main`        |
-| **test** — innovic-erp.pages.dev | separate, safe to write   | `test`        |
+| **test** — test.innovicerp.com | separate, safe to write   | `test`        |
 
 `.env.local` at the repo root points at **PRODUCTION**. Anything you run locally
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
 `release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
-credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`.
+credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 

@@ -12,6 +12,7 @@ import { ConflictError, ValidationError } from '../../lib/errors';
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
 import type { CancelHandler } from '../cancel-requests/registry';
+import { openQcHoldBlockers } from '../qc-holds/service';
 import { cancelLineOf, commonBlockers, lockLine, mustLock } from './line-cancel-common';
 import { isQcUntouched, qcUntouchedCond } from './qc-state';
 
@@ -36,6 +37,7 @@ async function removeLineBlockers(
       reason: `QC is recorded on Ln ${l.lineNo} — Reverse QC first`,
     });
   }
+  out.push(...(await openQcHoldBlockers(tx, companyId, { kind: 'party_grn_line', ids: [l.id] })));
   const live = (await tx.execute(sql`
     SELECT count(*)::int AS n FROM public.party_grn_lines
      WHERE party_grn_id = ${l.partyGrnId}::uuid AND deleted_at IS NULL

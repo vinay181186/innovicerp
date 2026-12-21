@@ -21,6 +21,12 @@ import {
   dayLogOrderSchema,
   dayLogOwnReplySchema,
 } from './day-log';
+import {
+  dayLogFileSchema,
+  dayLogFilesInputSchema,
+  DAY_LOG_FILES_MAX,
+  dayLogRemovedFileSchema,
+} from './day-log-file';
 
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -29,6 +35,9 @@ const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** PATCH /day-logs/entries/:id/work — the owner's direct Working On edit. */
 export const updateDayLogWorkInputSchema = z.object({
   description: z.string().trim().min(1, 'Write what you worked on').max(2000),
+  /** ADR-341 — files to add / take off in the same save; a save may change files only. */
+  addFiles: dayLogFilesInputSchema.optional(),
+  removeFileIds: z.array(z.string().uuid()).max(DAY_LOG_FILES_MAX).optional(),
   /** §20.4 — the entry's updatedAt as loaded. */
   updatedAt: z.string(),
 });
@@ -105,6 +114,8 @@ export const dayLogPersonDayEntrySchema = z.object({
   minutes: z.number().int(),
   order: dayLogOrderSchema.nullable(),
   description: z.string(),
+  /** ADR-341 — the files on Working On, oldest first (everyone who sees the entry). */
+  files: z.array(dayLogFileSchema),
   /** Entry Rev No — Super Admin only (null for anyone else). */
   entryRevNo: z.number().int().nonnegative().nullable(),
   /** When the latest Entry Rev was saved; null at Entry Rev 0 or not Super Admin. */
@@ -248,6 +259,8 @@ export const dayLogHistoryEntrySchema = dayLogPersonDayEntrySchema.extend({
   kind: z.enum(DAY_LOG_ENTRY_KINDS),
   /** An old edit still waiting for approval, else null. */
   pending: dayLogEntrySchema.shape.pending,
+  /** ADR-341 — files taken off the entry, oldest first. */
+  removedFiles: z.array(dayLogRemovedFileSchema),
   /** The IST date it was first saved, when later than the date it is for; else null. */
   savedLaterOn: z.string().nullable(),
 });

@@ -2,6 +2,7 @@
 
 import type { DayLogHistory, DayLogHistoryDay, DayLogHistoryEntry } from '@innovic/shared';
 import { dayLogHistoryHtml } from './print-day-log-history';
+import type { PrintPictures } from './print-files';
 
 const NOW = new Date('2026-11-06T10:42:00Z');
 const REPLY_ID = '00000000-0000-4000-8000-000000000009';
@@ -30,6 +31,8 @@ export function entry(over: Partial<DayLogHistoryEntry> = {}): DayLogHistoryEntr
       },
     ],
     replies: [],
+    files: [],
+    removedFiles: [],
     pending: null,
     savedLaterOn: null,
     ...over,
@@ -108,7 +111,8 @@ export const reply = (
   canEdit: true,
 });
 
-export const build = (h: DayLogHistory): string => dayLogHistoryHtml(h, null, NOW);
+export const build = (h: DayLogHistory, pictures?: PrintPictures): string =>
+  dayLogHistoryHtml(h, null, NOW, pictures);
 
 /** A range PDF over the fixture's dates, from/to as given. */
 export const rangeHtml = (days: DayLogHistoryDay[], from: string, to: string): string =>

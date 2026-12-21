@@ -61,13 +61,20 @@ export async function downloadHtmlPdf(html: string, fileName: string): Promise<v
     const doc = frame.contentDocument;
     if (!doc?.body) throw new Error('Could not prepare the document. Try again.');
     await doc.fonts?.ready;
-    // ADR-336: a data-landscape sheet is A4 on its side.
-    const wide = doc.querySelector('.sheet[data-landscape]') !== null;
+    // ADR-336: a data-landscape sheet is A4 on its side (ADR-342: a print-window
+    // register too, which marks its title).
+    const wide = doc.querySelector('[data-landscape]') !== null;
     const PAGE_W = wide ? A4_LONG : A4_SHORT;
     const PAGE_H = wide ? A4_SHORT : A4_LONG;
     if (wide) {
       frame.style.width = `${A4_LONG}mm`;
       frame.style.height = `${A4_SHORT}mm`;
+      // A register whose table is wider than the paper: lay the whole document
+      // out that wide, so the letterhead and the table shrink together.
+      const need = doc.documentElement.scrollWidth;
+      if (!doc.querySelector('.sheet') && need > frame.clientWidth) {
+        frame.style.width = `${need}px`;
+      }
     }
 
     // The sheet paginator split the rows into one `.page` per sheet of paper

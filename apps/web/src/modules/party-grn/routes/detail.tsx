@@ -23,6 +23,12 @@ import { useHistoryTab } from '@/components/shared/document-history';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { CancelPendingBanner } from '@/modules/cancel-requests/components/cancel-pending-banner';
+import {
+  type QcHoldReleaseTarget,
+  ReleaseQcHoldDialog,
+  releaseQcHoldItem,
+} from '@/modules/qc-holds/components/release-qc-hold-dialog';
+import { openQcHolds } from '@/modules/qc-holds/lib/qc-hold-rules';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { DataTable, Panel } from '@/ui/data';
 import { Banner } from '@/ui/feedback';
@@ -63,6 +69,8 @@ function PartyGrnDetailPage(): React.JSX.Element {
     kind: PartyGrnLineUndo;
     line: PartyGrnLine;
   } | null>(null);
+  // ADR-340 — the line whose Release QC Hold dialog is open.
+  const [releaseHold, setReleaseHold] = useState<QcHoldReleaseTarget | null>(null);
   // The 60 s poll pauses while the Edit / QC popup is open (they read the same
   // query), so a refresh never re-seeds a form under the user's typing — as on
   // the list, where the popups open with no poll on this key.
@@ -111,6 +119,9 @@ function PartyGrnDetailPage(): React.JSX.Element {
   // (Party GRN Edit tick); none on a cancelled GRN. The server re-checks.
   const canReverseQc = !cancelled && qcPerms.edit;
   const canRemoveLine = !cancelled && perms.edit;
+  // ADR-340 — Release QC Hold (Incoming QC Entry tick), where a line has a hold.
+  const canReleaseHold =
+    !cancelled && qcPerms.entry && lines.some((l) => openQcHolds(l).length > 0);
   const liveLineCount = lines.filter((l) => l.deletedAt == null).length;
 
   return (
@@ -252,16 +263,22 @@ function PartyGrnDetailPage(): React.JSX.Element {
           rows={lines}
           rowKey={(l) => l.id}
           emptyText="No lines on this Party GRN."
-          {...(canReverseQc || canRemoveLine
+          {...(canReverseQc || canRemoveLine || canReleaseHold
             ? {
                 rowMenuLabel: (l: PartyGrnLine) => `Actions for Ln ${l.lineNo}`,
-                rowMenu: (l: PartyGrnLine) =>
-                  partyGrnLineMenu(l, {
+                rowMenu: (l: PartyGrnLine) => [
+                  releaseQcHoldItem(
+                    { holds: openQcHolds(l), what: `${g.code} Ln ${l.lineNo}` },
+                    canReleaseHold && l.deletedAt == null,
+                    setReleaseHold,
+                  ),
+                  ...partyGrnLineMenu(l, {
                     canReverseQc,
                     canRemoveLine,
                     liveLineCount,
                     open: (kind, line) => setLineUndo({ kind, line }),
                   }),
+                ],
               }
             : {})}
         />
@@ -280,6 +297,9 @@ function PartyGrnDetailPage(): React.JSX.Element {
           docCode={g.code}
           onClose={() => setCancelOpen(false)}
         />
+      ) : null}
+      {releaseHold ? (
+        <ReleaseQcHoldDialog target={releaseHold} onClose={() => setReleaseHold(null)} />
       ) : null}
       {lineUndo ? (
         <CancelDocDialog

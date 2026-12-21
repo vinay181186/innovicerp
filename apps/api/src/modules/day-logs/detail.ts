@@ -30,6 +30,7 @@ export function toEntry(l: DayLine, nowMin?: number, withReplies = false): DayLo
     updatedAt: l.updatedAt,
     loggedAt: l.loggedAt,
     replies: withReplies ? (l.replies ?? []) : [],
+    files: l.files ?? [],
     pending: l.pending,
     rejectReason: l.rejectReason,
   };

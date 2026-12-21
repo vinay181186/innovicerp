@@ -80,7 +80,13 @@ export function SheetDraftRow({
           fill
         />
       </div>
-      <WorkBox value={d.desc} onChange={(desc) => onChange({ desc })} disabled={saving} />
+      <WorkBox
+        value={d.desc}
+        onChange={(desc) => onChange({ desc })}
+        picked={d.files}
+        onPicked={(files) => onChange({ files })}
+        disabled={saving}
+      />
       <span className="dl-c dl-act">
         <button
           type="button"

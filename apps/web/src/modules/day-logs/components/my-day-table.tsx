@@ -19,6 +19,7 @@ import type { DayQuery } from '../api';
 import { fmtDate } from '@/lib/date';
 import { sortEntries } from '../lib/sheet';
 import { EntryExpand, entryAreaId, type EntryMode } from './entry-expand';
+import { FilesMark } from './entry-files';
 import { EntrySearch } from './entry-search';
 import { logColumns } from './log-columns';
 
@@ -95,6 +96,7 @@ const COLUMNS: DataTableColumn<Row>[] = [
         {r.replies.some((x) => x.unread) ? (
           <span title="New reply — open the entry to read it">🔔 </span>
         ) : null}
+        <FilesMark files={r.files} />
         {r.description}
       </>
     ),
@@ -123,9 +125,20 @@ export function MyDayTable({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(line ? [line] : []));
   const [modes, setModes] = useState<Record<string, EntryMode>>({});
   const [term, setTerm] = useState('');
+  /** Entries whose Edit Working on is saving: kept open and in the list. */
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const markBusy = (id: string, on: boolean): void =>
+    setBusy((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const needle = normalizeSearchTerm(term);
   const shown = needle
-    ? rows.filter((r) => matchesSearchTerm([r.description, r.order?.code], needle))
+    ? rows.filter(
+        (r) => busy.has(r.id) || matchesSearchTerm([r.description, r.order?.code], needle),
+      )
     : rows;
   const lineFound = Boolean(line && rows.some((r) => r.id === line));
 
@@ -141,6 +154,7 @@ export function MyDayTable({
   }, [line, lineFound]);
 
   const toggle = (id: string): void => {
+    if (busy.has(id)) return;
     setOpen((s) => {
       const next = new Set(s);
       if (next.has(id)) next.delete(id);
@@ -150,6 +164,7 @@ export function MyDayTable({
     setModes((m) => ({ ...m, [id]: 'view' }));
   };
   const openIn = (id: string, mode: EntryMode): void => {
+    if (busy.has(id)) return;
     setOpen((s) => new Set([...s, id]));
     setModes((m) => ({ ...m, [id]: mode }));
   };
@@ -182,6 +197,7 @@ export function MyDayTable({
               isOwner={day.isOwner}
               nowMin={nowMin}
               onMode={(m) => setMode(r.id, m)}
+              onBusy={(on) => markBusy(r.id, on)}
               onTimesSent={() => setMode(r.id, 'view')}
             />
           ) : null
@@ -194,6 +210,7 @@ export function MyDayTable({
             icon: 'pencil',
             // Old Break / Others rows cannot be edited (server rule).
             hidden: !canWrite || r.kind !== 'work',
+            disabledReason: busy.has(r.id) ? 'Saving…' : undefined,
             onSelect: () => openIn(r.id, 'work'),
           },
           {
@@ -201,7 +218,11 @@ export function MyDayTable({
             label: 'Edit times / SO',
             icon: 'pencil',
             hidden: !canWrite || r.kind !== 'work',
-            disabledReason: r.pending ? 'Waiting for approval' : undefined,
+            disabledReason: busy.has(r.id)
+              ? 'Saving…'
+              : r.pending
+                ? 'Waiting for approval'
+                : undefined,
             onSelect: () => openIn(r.id, 'times'),
           },
         ]}

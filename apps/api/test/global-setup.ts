@@ -54,7 +54,7 @@
 // ---------------------------------------------------------------------------
 
 import postgres from 'postgres';
-import { PROJECT_REFS } from '../src/db/db-target';
+import { PROJECT_REFS, VPS_TUNNEL_PORTS } from '../src/db/db-target';
 
 /** Refuse any database this suite must not delete from. Throws — vitest aborts
  *  the whole run and prints the reason, which is what we want: a test run that
@@ -84,11 +84,14 @@ function assertSafeTestDatabase(url: string): void {
   if (url.includes(PROJECT_REFS.TEST)) return;
 
   let host: string;
+  let port: string;
   try {
-    host = new URL(url).hostname;
+    ({ hostname: host, port } = new URL(url));
   } catch {
     refuse('DATABASE_URL is not a valid URL.');
   }
+  // The live database is also a "localhost" address through its tunnel (ADR-334).
+  if (port === VPS_TUNNEL_PORTS.PROD) refuse('DATABASE_URL is the PRODUCTION tunnel port.');
   if (['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)) return;
   refuse(`DATABASE_URL host "${host}" is neither the TEST project nor this machine.`);
 }

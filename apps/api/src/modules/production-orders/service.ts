@@ -58,6 +58,8 @@
 import {
   ActivityAction,
   PRODUCTION_ORDER_STATUS_LABEL,
+  productionOrderAvailableToClose,
+  productionOrderJcFinishStatus,
   productionOrderShortClosedQty,
 } from '@innovic/shared';
 import type {
@@ -97,6 +99,7 @@ import {
   type RelatedRow,
 } from '../../lib/traceability';
 import { PRO_ITEM_CODE_SQL, PRO_ITEM_NAME_SQL, productionOrderSfColumns } from './sf-columns';
+import { lastOpFinishedQtySql } from './close-progress';
 import {
   buildCloseHistory,
   needsZeroCreditFinishShortRow,
@@ -135,6 +138,7 @@ import { planIsMlAssembly } from '../../lib/ml-assembly';
 import { assertJwLineOpenForWork, lockJwLine } from '../../lib/jw-line-state';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { assertNoOpenQcHolds } from '../qc-holds/service';
 import { recordRouteCardOutcome } from '../job-cards/route-card-outcome';
 import { buildJobCardFromOps, type JcBuildOp } from '../plans/service';
 import type {
@@ -220,20 +224,6 @@ const JC_COMPUTED_STATUS_SQL = sql<string>`COALESCE((
   SELECT s.computed_status FROM public.v_jc_status s
   WHERE s.job_card_id = ${productionOrders.jobCardId}
 ), 'no_ops')`;
-
-/** Output of a JC's LAST live op — the SAME expression job-cards/service.ts
- *  uses for `lastOpCompletedQty`: qc_accepted_qty for a QC / qc_required op,
- *  completed_qty otherwise. `jcId` is any SQL expression yielding the JC's id.
- *  This is the number Close credits. */
-function lastOpFinishedQtySql(jcId: SQL): SQL<number> {
-  return sql<number>`COALESCE((
-  SELECT CASE WHEN vos.op_type = 'qc' OR vos.qc_required
-              THEN vos.qc_accepted_qty ELSE vos.completed_qty END
-  FROM public.v_jc_op_status vos
-  WHERE vos.job_card_id = ${jcId}
-  ORDER BY vos.op_seq DESC LIMIT 1
-), 0)::int`;
-}
 
 const JC_FINISHED_QTY_SQL = lastOpFinishedQtySql(sql`${productionOrders.jobCardId}`);
 
@@ -550,6 +540,7 @@ const poColumns = {
 type PoRow = Awaited<ReturnType<typeof baseQuery>>[number];
 
 function toListItem(r: PoRow): ProductionOrderListItem {
+  const jcFinishedQty = Number(r.jcFinishedQty ?? 0);
   return {
     id: r.id,
     companyId: r.companyId,
@@ -598,7 +589,7 @@ function toListItem(r: PoRow): ProductionOrderListItem {
     jcComputedStatus: r.jcExists
       ? (r.jcComputedStatus as ProductionOrderListItem['jcComputedStatus'])
       : null,
-    jcFinishedQty: Number(r.jcFinishedQty ?? 0),
+    jcFinishedQty,
     jcClosedAt: toIso(r.jcClosedAt),
     partyName: r.partyName ?? null,
     rawMaterialGradeText: r.rawMaterialGradeText ?? null,
@@ -612,6 +603,14 @@ function toListItem(r: PoRow): ProductionOrderListItem {
     shortClosedQty: productionOrderShortClosedQty({
       status: r.status as ProductionOrderListItem['status'],
       orderQty: r.orderQty,
+      creditedQty: r.creditedQty,
+    }),
+    // ADR-342 — the shared functions again (SQL twins: ./close-progress.ts).
+    jcFinishStatus: productionOrderJcFinishStatus({ orderQty: r.orderQty, jcFinishedQty }),
+    availableToClose: productionOrderAvailableToClose({
+      status: r.status as ProductionOrderListItem['status'],
+      cancelledAt: toIso(r.cancelledAt),
+      jcFinishedQty,
       creditedQty: r.creditedQty,
     }),
   };
@@ -659,18 +658,18 @@ function toDetail(
   const reason = item.cancelledAt
     ? `${item.code} is Cancelled.`
     : closeBlockedReason({ ...item, jcSettledWithLosses, creditedQty: credited });
-  const availableToClose = Math.max(0, item.jcFinishedQty - credited);
   // A stopped order (closed, incl. Finish Short, or short_closed) has nothing
   // left to close: its unmade pieces are lost and go back to the plan Pending
   // (ADR-179 credited + lost = order; ADR-184 a stopped order covers only
-  // what it credited). Only an order still open shows order minus credited.
-  const stopped = item.status === 'closed' || item.status === 'short_closed';
+  // what it credited). A Cancelled order neither. Only an order still open
+  // shows order minus credited.
+  const stopped =
+    item.status === 'closed' || item.status === 'short_closed' || item.cancelledAt !== null;
   const remainingQty = stopped ? 0 : Math.max(0, item.orderQty - credited);
   return {
     ...item,
     canClose: reason === null,
     closeBlockedReason: reason,
-    availableToClose,
     remainingQty,
     closes,
     ...planFacts,
@@ -1945,7 +1944,7 @@ export async function closeProductionOrder(
       // Does NOT require the JC to be complete.
       if (available <= 0) {
         throw new ValidationError(
-          `All ${snap.finishedQty} Completed pieces on JC No. ${current.jcCodeText} are already closed.`,
+          `All ${snap.finishedQty} finished pieces on JC No. ${current.jcCodeText} are already closed.`,
         );
       }
       creditNow = input.qty === undefined ? available : input.qty;
@@ -1965,6 +1964,9 @@ export async function closeProductionOrder(
     const lostQty: number | null = input.finish
       ? Math.max(0, current.orderQty - newCredited)
       : null;
+
+    // Fully closing also closes the Job Card; a partial close leaves both open.
+    if (finalStatus === 'closed') await assertNoQcHoldsOnOrder(tx, companyId, current, 'closed');
 
     // A unique store-ledger ref per close: the PO code + the close sequence.
     const priorCloses =
@@ -2555,6 +2557,24 @@ function jobCardDescendantsCte(rootJobCardId: string): SQL {
     )`;
 }
 
+/** ADR-340 — refuse to end an order while pieces on its Job Card (or a rework /
+ *  repair card under it) are on QC Hold. The caller holds the order's row lock,
+ *  which placing a hold shares (lockOrderOpenForQcHold), so a hold saved in the
+ *  same second is either seen here or refused there. */
+async function assertNoQcHoldsOnOrder(
+  tx: DbTransaction,
+  companyId: string,
+  po: { code: string; jobCardId: string },
+  verb: string,
+): Promise<void> {
+  const cards = (await tx.execute(sql`
+    ${jobCardDescendantsCte(po.jobCardId)}
+    SELECT jc_tree.id FROM jc_tree
+  `)) as unknown as Array<{ id: string }>;
+  const jobCardIds = cards.map((c) => c.id);
+  await assertNoOpenQcHolds(tx, companyId, { jobCardIds }, `${po.code} cannot be ${verb}`);
+}
+
 /** ADR-184 — the short-close reason must say something. The shared zod schema
  *  only asks for a non-blank string (frozen contract), so the rule lives here:
  *  at least 10 characters after trim, and at least one letter (".........." or
@@ -2676,6 +2696,7 @@ export async function shortCloseProductionOrderTx(
       `${po.code} is fully received into stock (${credited} of ${po.orderQty}) — nothing is short.`,
     );
   }
+  await assertNoQcHoldsOnOrder(tx, companyId, po, 'short closed');
   // Short Closed Qty before and after, by the shared rule (ADR-233).
   const shortBefore = productionOrderShortClosedQty({
     status: po.status as ProductionOrderStatus,

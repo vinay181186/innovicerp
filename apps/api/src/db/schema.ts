@@ -7514,6 +7514,49 @@ export const dailyReportLineReplies = pgTable(
   ],
 ).enableRLS();
 
+// ─── Day Log: files on an entry (0277, ADR-341). Read and written by the API
+// only (deny-all SELECT for client roles, not in Realtime); the objects sit in
+// the private bucket 'day-log-files'.
+export const dailyReportLineFiles = pgTable(
+  'daily_report_line_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    lineId: uuid('line_id')
+      .notNull()
+      .references(() => dailyReportLines.id),
+    // Never leaves the API.
+    storagePath: text('storage_path').notNull(),
+    fileName: text('file_name').notNull(),
+    fileSize: integer('file_size').notNull(),
+    fileType: text('file_type'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by')
+      .notNull()
+      .references(() => users.id),
+    // Taken off the entry: hidden, kept for the Super Admin's History.
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    check('dl_files_size_chk', sql`${t.fileSize} > 0`),
+    // Unique outright: a stored file belongs to one entry only, removed or not.
+    uniqueIndex('dl_files_storage_path_uq').on(t.storagePath),
+    index('dl_files_company_line_idx').on(t.companyId, t.lineId),
+    pgPolicy('dl_files_no_client_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`false`,
+    }),
+  ],
+).enableRLS();
+
 // A Super Admin's reply on a person's BLANK day (0239, Pending Entries): on the
 // day header, no line to hang it on. API only, like the line replies above.
 export const dailyReportDayReplies = pgTable(
@@ -9920,6 +9963,69 @@ export const jwsoLineStatusSnapshots = pgTable(
       to: 'authenticated',
       using: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
       withCheck: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
+    }),
+  ],
+).enableRLS();
+
+// ADR-340 (0276) — QC Hold: pieces of one Party GRN line, GRN line or QC
+// operation held at inspection. Held at / by = created_at / created_by; open =
+// released_at IS NULL. Written and read only by modules/qc-holds/service.ts.
+export const qcHolds = pgTable(
+  'qc_holds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    partyGrnLineId: uuid('party_grn_line_id').references(() => partyGrnLines.id, {
+      onDelete: 'cascade',
+    }),
+    goodsReceiptNoteLineId: uuid('goods_receipt_note_line_id').references(
+      () => goodsReceiptNoteLines.id,
+      { onDelete: 'cascade' },
+    ),
+    jcOpId: uuid('jc_op_id').references(() => jcOps.id, { onDelete: 'cascade' }),
+    holdQty: stockQty('hold_qty').notNull(),
+    holdReason: text('hold_reason').notNull(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    releasedBy: uuid('released_by').references((): AnyPgColumn => users.id),
+    releaseNote: text('release_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by')
+      .notNull()
+      .references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      'qc_holds_one_target_check',
+      sql`num_nonnulls(${t.partyGrnLineId}, ${t.goodsReceiptNoteLineId}, ${t.jcOpId}) = 1`,
+    ),
+    check('qc_holds_hold_qty_check', sql`${t.holdQty} > 0`),
+    check('qc_holds_hold_reason_check', sql`btrim(${t.holdReason}) <> ''`),
+    check(
+      'qc_holds_release_check',
+      sql`num_nonnulls(${t.releasedAt}, ${t.releasedBy}, ${t.releaseNote}) IN (0, 3)
+        AND (${t.releaseNote} IS NULL OR btrim(${t.releaseNote}) <> '')`,
+    ),
+    index('qc_holds_party_grn_line_open_idx')
+      .on(t.partyGrnLineId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_grn_line_open_idx')
+      .on(t.goodsReceiptNoteLineId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_jc_op_open_idx')
+      .on(t.jcOpId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_company_idx').on(t.companyId, t.createdAt.desc()),
+    pgPolicy('qc_holds_company_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id()`,
     }),
   ],
 ).enableRLS();

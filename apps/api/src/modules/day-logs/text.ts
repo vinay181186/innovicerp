@@ -4,6 +4,9 @@
 // save; ADR-256: one history for every field, entry-write.ts revisionAfter).
 // The owner is never told revisions exist, and
 // NOTHING about this edit is written to activity_log (readable by every user).
+// ADR-341: the same save may add / take off files (files.ts). A save that
+// changes files only adds NO Entry Rev, but still moves the line's updated_at
+// (§20.4) and the day header (live screens refresh).
 // Also here: the owner marking an entry's replies seen.
 //
 // §20: the day header lock (lockEntryDay) serialises every write on the day,
@@ -11,12 +14,26 @@
 // the unique (line_id, entry_rev_no) index is the backstop. The text UPDATE is
 // conditional on the updatedAt the screen loaded (§20.4).
 
-import { DAY_LOG_ENTRY_REF, type DayLogDetail, type UpdateDayLogWorkInput } from '@innovic/shared';
+import {
+  DAY_LOG_ENTRY_REF,
+  DAY_LOG_FILES_MAX,
+  DAY_LOG_FILES_MAX_TEXT,
+  type DayLogDetail,
+  type UpdateDayLogWorkInput,
+} from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import type { AuthContext } from '../../db/with-user-context';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { assertCanWrite, resolveAccess, viewerOf } from './access';
 import { REV_COLS, returning, revisionAfter, writeLines } from './entry-write';
+import {
+  type FileOwner,
+  checkNewFiles,
+  filesChanged,
+  insertFiles,
+  readUploads,
+  removeFiles,
+} from './files';
 import { dayTx, lockEntryDay, requireHeader } from './lock';
 import { type DayLogClock, istClock } from './rules';
 import { readSnapshot } from './snapshot';
@@ -50,7 +67,19 @@ export async function updateWork(
     }
     const text = input.description.trim();
     if (!text) throw new ValidationError('Write what you worked on');
-    if (text === self.description) throw new ValidationError('Nothing changed');
+    const textChanged = text !== self.description;
+    const who: FileOwner = { companyId, userId: user.id };
+    const live = self.files ?? [];
+    const toAdd = input.addFiles ?? [];
+    const toRemove = [...new Set(input.removeFileIds ?? [])];
+    if (!textChanged && toAdd.length === 0 && toRemove.length === 0) {
+      throw new ValidationError('Nothing changed');
+    }
+    if (toRemove.some((id) => !live.some((f) => f.id === id))) throw filesChanged();
+    const newFiles = checkNewFiles(toAdd, await readUploads(tx, toAdd), who, new Set());
+    if (live.length - toRemove.length + newFiles.length > DAY_LOG_FILES_MAX) {
+      throw new ValidationError(DAY_LOG_FILES_MAX_TEXT);
+    }
     // §20.4 — only over what was loaded. A waiting Start / Stop / SO edit
     // keeps carrying the live text (approval never copies it — ADR-255).
     const [w] = await writeLines(
@@ -65,20 +94,27 @@ export async function updateWork(
       WHERE id = ${entryId}::uuid AND deleted_at IS NULL
         AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', ${input.updatedAt}::timestamptz)
       RETURNING ${returning(h)}, ${REV_COLS}`,
-      revisionAfter(user.id, {
-        description: self.description,
-        fromTime: self.fromTime,
-        toTime: self.toTime,
-        order: self.order,
-      }),
+      // ADR-341 — files alone are not an Entry Rev.
+      textChanged
+        ? revisionAfter(user.id, {
+            description: self.description,
+            fromTime: self.fromTime,
+            toTime: self.toTime,
+            order: self.order,
+          })
+        : undefined,
     );
     if (!w) throw new ConflictError('This entry was changed — reload and redo your change');
+    await removeFiles(tx, who, entryId, toRemove);
+    const added = await insertFiles(tx, who, [{ lineId: entryId, files: newFiles }]);
+    const files = [...live.filter((f) => !toRemove.includes(f.id)), ...(added.get(entryId) ?? [])];
     // No activity_log row (ADR-255).
     const lines = snap.lines.map((l) =>
       l.id === entryId
         ? {
             ...l,
             description: text,
+            files,
             updatedAt: w.updatedAt,
             pending: l.pending ? { ...l.pending, description: text } : null,
           }

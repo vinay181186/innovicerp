@@ -90,6 +90,14 @@ describe('actionHref (ADR-312)', () => {
     );
   });
 
+  it('prod_pro_close opens that exact PRO, even for admin (one plan, several PROs)', () => {
+    const r = { id: PR, x1: PLAN, x2: 'PLN-1' };
+    const d = def('prod_pro_close');
+    expect(d.actionHref).toBeUndefined();
+    expect(href('prod_pro_close', dash({}, true), r)).toBe(`/production-orders/${PR}`);
+    expect(d.refHref?.(raw(r))).toBe(def('prod_due_week').refHref?.(raw(r)));
+  });
+
   it('rows lacking what the step needs keep docHref', () => {
     const admin = dash({}, true);
     const keep = (key: string, over: Parameters<typeof raw>[0]) =>
@@ -298,6 +306,7 @@ describe('check page search (ADR-312)', () => {
   it("finds the check's Reference column from refCode", () => {
     expect(page.refColumn(def('sales_overdue'))).toBe('x1');
     expect(page.refColumn(def('prod_due_week'))).toBe('x2');
+    expect(page.refColumn(def('prod_pro_close'))).toBe('x2');
     expect(page.refColumn(def('prod_ops_ready'))).toBe('x3');
     expect(page.refColumn(def('qc_final'))).toBe('kind');
     expect(page.refColumn(def('pur_pr_pending'))).toBeNull();

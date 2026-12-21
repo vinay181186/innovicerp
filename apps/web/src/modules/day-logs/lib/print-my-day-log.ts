@@ -2,8 +2,9 @@
 // the Job Card print: My Day Log's Print, and Team Day Logs › a person › Print for
 // anyone but a Super Admin (who gets the History PDF of that date). The letterhead,
 // the name bar and the Day Log and Work columns sit in the <thead>, which the
-// paginator repeats on every page. The entry columns and rows are `dayTable`'s, so
-// the print and the CSV / Excel agree.
+// paginator repeats on every page. The entry columns and rows are
+// `dayPrintTable`'s, which the CSV / Excel use too, so they agree. An entry's files
+// are rows of their own under it (ADR-341, print-files.ts).
 
 import type { Company, DayLogDetail } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
@@ -11,8 +12,9 @@ import { fmtDate } from '@/lib/date';
 import { buildDocCompany } from '@/lib/print/company';
 import { esc } from '@/lib/print/doc-print';
 import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-print';
-import { DAY_CENTRE_KEYS, dayTable } from './export';
+import { DAY_CENTRE_KEYS, dayPrintTable } from './export';
 import { fmtStamp } from './format';
+import { fileRows, FILES_STYLE, NO_PICTURES, type PrintPictures } from './print-files';
 import { cellsOn, GRID, kindPrefix, td, tr } from './print-history-cells';
 import { column, field, HEADER_STYLE, nameAndColumns } from './print-history-header';
 import { sortEntries } from './sheet';
@@ -38,6 +40,7 @@ const STYLE = `
   .signs > div{padding:1.6mm 1.6mm 11mm}
   .signs .jsn{display:block;text-transform:none;letter-spacing:0;font-size:9pt;font-weight:400}
   ${HEADER_STYLE}
+  ${FILES_STYLE}
 `;
 
 const timeOf = (t: string | null): string => (t ? fmt12(t) : '');
@@ -49,9 +52,10 @@ export function myDayLogHtml(
   day: DayLogDetail,
   company: Company | null | undefined,
   now: Date = new Date(),
+  pictures: PrintPictures = NO_PICTURES,
 ): string {
   const s = day.summary;
-  const t = dayTable(day);
+  const t = dayPrintTable(day);
   const printed = fmtStamp(now.toISOString());
   const header = nameAndColumns({ person: day.userName, dept: day.deptLabel, printed }, [
     column('Day Log', '20mm', [
@@ -74,7 +78,7 @@ export function myDayLogHtml(
     ),
     { cls: 'hd', keepNext: true, headFor: ENTRIES_KEY },
   );
-  // dayTable sorts the same way, so a row and its entry share an index.
+  // dayPrintTable sorts the same way, so a row and its entry share an index.
   const entries = sortEntries(day.entries);
   const rows = t.rows.map((r, i) => {
     const kind = entries[i]?.kind ?? 'work';
@@ -84,12 +88,18 @@ export function myDayLogHtml(
       if (c.key === 'order_code') return [value, 'b'];
       return [value, isCentred(c.key) ? 'c' : ''];
     });
-    return tr(cellsOn(SPANS, cells), {
+    // The sign block never lands alone on a new page.
+    const last = i === t.rows.length - 1;
+    const files = fileRows(entries[i]?.files ?? [], pictures, {
+      carry: ENTRIES_KEY,
+      keepNext: last,
+    });
+    const row = tr(cellsOn(SPANS, cells), {
       cls: kind === 'work' ? undefined : 'nw',
-      // The sign block never lands alone on a new page.
-      keepNext: i === t.rows.length - 1,
+      keepNext: last || files !== '',
       carry: ENTRIES_KEY,
     });
+    return row + files;
   });
   const signs = tr(
     td(
@@ -114,7 +124,12 @@ export function myDayLogHtml(
 export const dayLogFileName = (userName: string, date: string): string =>
   `Day Log ${userName} ${date}`;
 
-export function printDayLog(day: DayLogDetail, company: Company | null | undefined): boolean {
+export function printDayLog(
+  day: DayLogDetail,
+  company: Company | null | undefined,
+  pictures: PrintPictures,
+): boolean {
   const fileName = dayLogFileName(day.userName, day.date);
-  return openSheetHtmlWindow('Day Log', myDayLogHtml(day, company), STYLE, undefined, fileName);
+  const html = myDayLogHtml(day, company, new Date(), pictures);
+  return openSheetHtmlWindow('Day Log', html, STYLE, undefined, fileName);
 }

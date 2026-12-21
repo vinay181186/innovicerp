@@ -85,6 +85,8 @@ export async function wipeOwnerDays(): Promise<void> {
     WITH a AS (DELETE FROM public.daily_report_line_revisions WHERE line_id IN (${days})),
          b AS (DELETE FROM public.daily_report_line_replies WHERE line_id IN (${days})),
          c AS (DELETE FROM public.daily_report_day_replies WHERE daily_report_id IN (${headers})),
+         e AS (DELETE FROM public.daily_report_line_files WHERE line_id IN (${days})),
+         f AS (DELETE FROM public.task_notices WHERE task_id IN (${dayTasks})),
          d AS (DELETE FROM public.task_history WHERE task_id IN (${dayTasks}))
     SELECT 1`);
   await db.execute(sql`DELETE FROM public.tasks WHERE ${taskOfDays}`);

@@ -18,6 +18,7 @@
 // so the screen shows exactly what the server will accept.
 
 import { z } from 'zod';
+import { dayLogFileSchema, dayLogFilesInputSchema } from './day-log-file';
 
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** "HH:MM", 24-hour. */
@@ -308,6 +309,8 @@ const sheetRowSchema = entryRules(
     description: entryFields.description,
     orderType: entryFields.orderType,
     orderId: entryFields.orderId,
+    /** ADR-341 — files already uploaded, saved with the row. */
+    files: dayLogFilesInputSchema.optional(),
   }),
 );
 export type DayLogSheetRow = z.infer<typeof sheetRowSchema>;
@@ -398,6 +401,8 @@ export const dayLogEntrySchema = z.object({
   loggedAt: z.string(),
   /** ADR-255 — Super Admin replies, oldest first (owner's view). */
   replies: z.array(dayLogOwnReplySchema),
+  /** ADR-341 — the files on Working On, oldest first. */
+  files: z.array(dayLogFileSchema),
   /** An edit of Start / Stop / SO waiting for approval (the row still shows
    *  its old values). Working On is edited directly (ADR-255), never here. */
   pending: z

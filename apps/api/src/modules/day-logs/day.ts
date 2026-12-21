@@ -6,6 +6,7 @@
 import {
   DAY_LOG_RULES,
   type DayLogEntryKind,
+  type DayLogFile,
   type DayLogLeaveKind,
   type DayLogOrder,
   type DayLogOwnReply,
@@ -78,6 +79,9 @@ export interface DayLine {
   /** ADR-255 — Super Admin replies, oldest first (owner's view). Read only
    *  where linesJson is asked for them (a day read); absent = none read. */
   replies?: DayLogOwnReply[];
+  /** ADR-341 — live files on Working On, oldest first. Absent only on a line
+   *  that is not stored (a batch row being judged). */
+  files?: DayLogFile[];
 }
 
 export const iso = (v: unknown): string | null =>
@@ -153,6 +157,19 @@ const repliesJson = ownRepliesJson(
   sql`rp.line_id = l.id AND rp.company_id = l.company_id AND rp.deleted_at IS NULL`,
 );
 
+/** ADR-341 — a file (alias f) as every reader gets it: json_build_object pairs.
+ *  Never the storage path. */
+export const ENTRY_FILE_FIELDS = sql`'id', f.id::text, 'fileName', f.file_name,
+  'fileSize', f.file_size, 'fileType', f.file_type, 'addedAt', ${ts('f.created_at')}`;
+
+/** ADR-341 — a line's live files, oldest first: a correlated sub-select inside
+ *  linesJson, for everyone who sees the entry (no per-line query). */
+const filesJson = sql`(
+  SELECT COALESCE(json_agg(json_build_object(${ENTRY_FILE_FIELDS})
+         ORDER BY f.created_at, f.id), '[]'::json)
+  FROM public.daily_report_line_files f
+  WHERE f.company_id = l.company_id AND f.line_id = l.id AND f.deleted_at IS NULL)`;
+
 /** Pending Entries — the replies on (user, date) itself as the OWNER sees them. */
 export const dayRepliesJson = (companyId: string, userId: string, date: string): SQL =>
   ownRepliesJson(
@@ -189,6 +206,7 @@ export const linesJson = (companyId: string, where: SQL, withReplies = false): S
            'p_desc', l.pending_description, 'p_at', ${ts('l.pending_at')},
            'p_so_id', pso.id::text, 'p_so_code', pso.code,
            'p_jw_id', pjw.id::text, 'p_jw_code', pjw.code, 'reject_reason', l.reject_reason,
+           'files', ${filesJson},
            'replies', ${withReplies ? repliesJson : sql`NULL::json`})
          ORDER BY l.daily_report_id, l.from_time NULLS LAST, l.line_no), '[]'::json)
   FROM public.daily_report_lines l
@@ -231,6 +249,7 @@ export function toLine(r: Record<string, unknown>): DayLine {
         }
       : null,
     rejectReason: (r['reject_reason'] as string | null) ?? null,
+    files: (r['files'] as DayLogFile[] | null) ?? [],
     ...(Array.isArray(r['replies']) ? { replies: r['replies'] as DayLogOwnReply[] } : {}),
   };
 }

@@ -15,6 +15,7 @@
 
 import { z } from 'zod';
 import {
+  JC_FINISH_STATUSES,
   PRODUCTION_ORDER_STATUSES,
   type ProductionOrderStatus,
 } from '../enums/production-order-status';
@@ -190,6 +191,12 @@ export const productionOrderListItemSchema = productionOrderSchema.extend({
   shortClosedByName: z.string().nullable().default(null),
   /** `Short Closed Qty` (ADR-233) = productionOrderShortClosedQty(row). */
   shortClosedQty: z.number().int().nonnegative().default(0),
+  /** `JC Finish Status` (ADR-342) = productionOrderJcFinishStatus(row). */
+  jcFinishStatus: z.enum(JC_FINISH_STATUSES),
+  /** `Available to Close` (ADR-342) = productionOrderAvailableToClose(row): what
+   *  can be closed right now. The close qty field defaults to and is capped at
+   *  this. */
+  availableToClose: z.number().int().nonnegative(),
 });
 export type ProductionOrderListItem = z.infer<typeof productionOrderListItemSchema>;
 
@@ -199,10 +206,7 @@ export const productionOrderDetailSchema = productionOrderListItemSchema.extend(
   canClose: z.boolean(),
   /** Plain-English reason Close is blocked (null when canClose). */
   closeBlockedReason: z.string().nullable(),
-  /** Pieces that can be closed right now = max(0, jcFinishedQty − creditedQty).
-   *  The close qty field defaults to and is capped at this. */
-  availableToClose: z.number().int().nonnegative(),
-  /** Pieces still to be closed = max(0, orderQty − creditedQty) while the order is open; 0 once it is closed or short closed (ADR-179/184). */
+  /** `Pending to Close`: pieces still to be closed = max(0, orderQty − creditedQty) while the order is open; 0 once it is closed, short closed or cancelled (ADR-179/184/342). */
   remainingQty: z.number().int().nonnegative(),
   /** The close history, newest first — every close, Finish Short, reversal
    *  and Short Close (ADR-233 adds the header-built rows, see above). */

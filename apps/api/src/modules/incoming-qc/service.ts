@@ -25,7 +25,10 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../lib/errors';
-import { assertProductionOrderNotShortClosed } from '../../lib/production-order-stop';
+import {
+  assertProductionOrderNotShortClosed,
+  lockOrderOpenForQcHold,
+} from '../../lib/production-order-stop';
 import { assertQtyFitsUom, roundQty } from '../../lib/stock-ledger';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
@@ -43,6 +46,7 @@ import {
   autoCreateNcFromQcReject,
 } from '../nc-register/cascades';
 import { onNcReplacementQc, onRecoveryJobCardQc } from '../nc-register/recovery';
+import { assertInspectable, openHoldQtyTx, placeQcHoldTx } from '../qc-holds/service';
 import { assertCompanyStoragePath } from '../../lib/storage-path';
 import { assertJcOpWorkable, lockAndAssertJcOpsWorkable } from '../../lib/jc-op-hold';
 import { recoveryChildCreditsStock, tryApplyQcStockCascade } from '../op-entry/qc-stock-cascade';
@@ -401,6 +405,7 @@ export async function submitIncomingQc(
     const jwDcReceipt = await isJwDcReceiptGrn(tx, line.grnId);
     const guardJcId = jwDcReceipt ? null : await resolveGrnLineJobCardId(tx, grnLineId);
     if (guardJcId) await assertProductionOrderNotShortClosed(tx, guardJcId);
+    if (guardJcId && input.holdQty) await lockOrderOpenForQcHold(tx, guardJcId); // ADR-340
     // ADR-291 — the goods are back (the GRN was allowed), but inspecting them
     // moves qty on the op: refused while the op is on hold / its Rev is not
     // released. Locks the op(s) first, as creditOutsourceReturn does below.
@@ -419,6 +424,15 @@ export async function submitIncomingQc(
       );
     }
     const thisTotal = roundQty(input.acceptedQty + input.rejectedQty);
+    // ADR-340 — held pieces stay in QC Pending but cannot be inspected.
+    const holdQty = roundQty(input.holdQty ?? 0);
+    const target = { kind: 'grn_line' as const, id: line.id };
+    assertInspectable({
+      pending: remaining,
+      held: await openHoldQtyTx(tx, companyId, target),
+      inspected: thisTotal,
+      newHold: holdQty,
+    });
     if (thisTotal > remaining) {
       throw new ValidationError(
         `Accepted + Deviated (${thisTotal}) cannot be more than QC Pending (${remaining}).`,
@@ -426,7 +440,7 @@ export async function submitIncomingQc(
     }
     // A fraction is only right for a KGS / MTR item. Job Card pieces coming back
     // from an OSP vendor, and NOS / SET items, are counted whole.
-    if (!Number.isInteger(input.acceptedQty) || !Number.isInteger(input.rejectedQty)) {
+    if (![input.acceptedQty, input.rejectedQty, holdQty].every(Number.isInteger)) {
       const kind = (await tx.execute(sql`
         SELECT COALESCE(i.code, l.item_code_text, 'Item') AS code,
                COALESCE(i.uom::text, 'NOS') AS uom,
@@ -439,14 +453,18 @@ export async function submitIncomingQc(
       const k = kind[0];
       if (k?.is_osp) {
         throw new ValidationError(
-          `${k.code}: Accepted and Deviated must be whole pieces — this is Job Card work back from the vendor.`,
+          `${k.code}: Accepted, Deviated and Hold must be whole pieces — this is Job Card work back from the vendor.`,
         );
       }
       if (k) {
         if (input.acceptedQty > 0) assertQtyFitsUom(k.code, k.uom, input.acceptedQty, 'Accepted');
         if (input.rejectedQty > 0) assertQtyFitsUom(k.code, k.uom, input.rejectedQty, 'Deviated');
+        if (holdQty > 0) assertQtyFitsUom(k.code, k.uom, holdQty, 'Hold');
       }
     }
+    if (holdQty > 0) await placeQcHoldTx(tx, companyId, target, holdQty, input.holdReason, user);
+    // Hold only — nothing was inspected, so nothing else is written.
+    if (thisTotal <= 0) return { ok: true as const, grnId: line.grnId, raisedNc: null };
 
     const newAccepted = roundQty(priorAccepted + input.acceptedQty);
     const newRejected = roundQty(priorRejected + input.rejectedQty);

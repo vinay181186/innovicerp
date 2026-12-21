@@ -72,6 +72,8 @@ export function visibleChecks(a: DashAccess): CheckDef[] {
 const NOT_IN_DEPT_TOTAL: ReadonlySet<string> = new Set<DashCheckKey>([
   'plan_pgrn_received',
   'des_rev_blocking',
+  // ADR-342: an order due this week is already counted by prod_due_week.
+  'prod_pro_close',
 ]);
 
 /** Group built checks into department blocks; departments with no check are

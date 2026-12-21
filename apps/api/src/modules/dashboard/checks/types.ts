@@ -34,6 +34,10 @@ export interface CheckDef {
   label: string;
   /** [document, reference, date] — names per docs/NAMING.md. */
   head: DashCheck['head'];
+  /** Names for the Qty / Status columns when those words alone are unclear
+   *  (ADR-342); left out = "Qty" / "Status". */
+  qtyHead?: string;
+  statusHead?: string;
   /** "View all" page. Visibility is the department tier (checks/service.ts);
    *  the web shows this as plain text when the page does not open. */
   href: string;
@@ -256,6 +260,16 @@ export function toCheckRow(
   };
 }
 
+/** The check's own Qty / Status column names, keys left out when it has none. */
+export function extraHeads(
+  d: Pick<DashCheck, 'qtyHead' | 'statusHead'>,
+): Pick<DashCheck, 'qtyHead' | 'statusHead'> {
+  return {
+    ...(d.qtyHead !== undefined ? { qtyHead: d.qtyHead } : {}),
+    ...(d.statusHead !== undefined ? { statusHead: d.statusHead } : {}),
+  };
+}
+
 /** `showMoney` = the caller may see d.priceForm's prices (ignored when the
  *  check carries no priceForm). */
 export function toCheck(
@@ -273,6 +287,7 @@ export function toCheck(
     // An undated check (approvals, QC) has no deadline: never orange.
     tone: checkTone(res.lateTotal, d.dated ? res.dueTodayTotal : 0),
     head: d.head,
+    ...extraHeads(d),
     rows: res.rows.map((r) => toCheckRow(d, r, today, showMoney, a)),
     href: d.href,
   };

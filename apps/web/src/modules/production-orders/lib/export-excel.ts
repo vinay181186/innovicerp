@@ -3,7 +3,11 @@
 // (components/po-list-columns.tsx, docs/NAMING.md). The column list and row
 // values live here once; the Print / Download PDF register reuses them.
 
-import { PRODUCTION_ORDER_STATUS_LABEL, type ProductionOrderListItem } from '@innovic/shared';
+import {
+  JC_FINISH_STATUS_LABEL,
+  PRODUCTION_ORDER_STATUS_LABEL,
+  type ProductionOrderListItem,
+} from '@innovic/shared';
 import * as XLSX from 'xlsx';
 import { fmtDate, todayIst } from '@/lib/date';
 import { itemCodeWithRev, docDrawingRev } from '@/lib/item-code';
@@ -17,8 +21,10 @@ export const PRO_REGISTER_COLUMNS = [
   'Item Code',
   'Item Name',
   'PRO Qty',
-  'Completed',
+  'JC Finished Qty',
+  'JC Finish Status',
   'Stock Received',
+  'Available to Close',
   'Short Closed Qty',
   'Production Order Status',
   'PRO Target Date',
@@ -29,7 +35,7 @@ export const PRO_REGISTER_COLUMNS = [
 ] as const;
 
 /** Indexes of the number columns (centred on the print). */
-export const PRO_REGISTER_NUM_COLS = new Set([0, 5, 6, 7, 8]);
+export const PRO_REGISTER_NUM_COLS = new Set([0, 5, 6, 8, 9, 10]);
 
 /** The status word the list shows (ADR-235: a Cancelled order reads "Cancelled"). */
 export function proStatusText(po: ProductionOrderListItem): string {
@@ -46,7 +52,10 @@ export function proRegisterRow(po: ProductionOrderListItem, srNo: number): (stri
     po.itemName ?? po.itemNameText ?? '',
     po.orderQty,
     po.jcFinishedQty,
+    // ADR-342 — blank on a Cancelled order, as on the list.
+    isProCancelled(po) ? '' : JC_FINISH_STATUS_LABEL[po.jcFinishStatus],
     po.creditedQty ?? 0,
+    po.availableToClose,
     // ADR-233 — blank while the order is still running, as on the list.
     po.shortClosedQty > 0 ? po.shortClosedQty : '',
     proStatusText(po),

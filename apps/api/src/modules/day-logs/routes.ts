@@ -11,11 +11,14 @@ import {
   dayLogApproveInputSchema,
   dayLogDateInputSchema,
   dayLogDayRepliesSeenInputSchema,
+  dayLogFileUrlQuerySchema,
+  dayLogFileUrlsQuerySchema,
   dayLogHistoryQuerySchema,
   dayLogLeaveInputSchema,
   dayLogPersonDayQuerySchema,
   dayLogRejectInputSchema,
   dayLogTeamMatesQuerySchema,
+  dayLogUploadTicketInputSchema,
   editDayLogReplyInputSchema,
   holidayInputSchema,
   sendDayLogDayReplyInputSchema,
@@ -85,6 +88,29 @@ export async function dayLogsRoutes(app: FastifyInstance): Promise<void> {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
     return service.updateWork(id, updateDayLogWorkInputSchema.parse(req.body), req.user);
+  });
+
+  // ADR-341 — files on Working On. They are saved with the entry (batch / work
+  // above); here only the upload ticket and the links to open one.
+  app.post('/day-logs/files/upload-ticket', async (req, reply) => {
+    if (!req.user) throw new AuthenticationError();
+    const result = await service.uploadTicket(
+      dayLogUploadTicketInputSchema.parse(req.body),
+      req.user,
+    );
+    reply.code(201);
+    return result;
+  });
+
+  app.get('/day-logs/files/urls', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    return service.fileUrls(dayLogFileUrlsQuerySchema.parse(req.query), req.user);
+  });
+
+  app.get('/day-logs/files/:id/url', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    const { id } = idParamSchema.parse(req.params);
+    return service.fileUrl(id, dayLogFileUrlQuerySchema.parse(req.query), req.user);
   });
 
   // ADR-255 — Super Admin replies; the owner marks an entry's replies seen.

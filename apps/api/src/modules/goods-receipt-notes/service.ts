@@ -65,6 +65,7 @@ import {
 } from '../../lib/traceability';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { assertNoOpenQcHolds, openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { grnSourceReceiptBlockers } from './cancel';
 import {
   recalcPoHeaderStatus,
@@ -1044,6 +1045,7 @@ async function getGoodsReceiptNoteInternal(
         gnl.qc_status AS "qcStatus",
         gnl.qc_accepted_qty AS "qcAcceptedQty",
         gnl.qc_rejected_qty AS "qcRejectedQty",
+        ${openQcHoldsSql('grn_line', sql`gnl.id`)} AS "qcHolds",
         gnl.qc_date AS "qcDate",
         gnl.qc_remarks AS "qcRemarks",
         gnl.qc_inspected_by AS "qcInspectedBy",
@@ -1256,6 +1258,7 @@ async function getGoodsReceiptNoteInternal(
       qcStatus: r['qcStatus'] as GoodsReceiptNoteLine['qcStatus'],
       qcAcceptedQty: Number(r['qcAcceptedQty'] ?? 0),
       qcRejectedQty: Number(r['qcRejectedQty'] ?? 0),
+      qcHolds: toQcHolds(r['qcHolds']),
       qcDate: maybeDateLike(r['qcDate']),
       qcRemarks: (r['qcRemarks'] as string | null) ?? null,
       qcInspectedBy: (r['qcInspectedBy'] as string | null) ?? null,
@@ -1935,18 +1938,19 @@ async function mergeLines(
   // on it (qty, item, PO line) is a settled fact: the inspection and its
   // stock credit were made against it. Such a line can no longer be changed
   // or removed here; QC figures themselves are never taken from this form.
+  const heldFactIds: string[] = [];
   for (const u of toUpdate) {
     const inspected = Number(u.prev.qcAcceptedQty) + Number(u.prev.qcRejectedQty) > 0;
     // The item as it will be SAVED: the form may send a code rather than an id.
     const itemTouched = u.data.itemId !== undefined || u.data.itemCodeText !== undefined;
     const nextItemId = itemTouched ? resolveLineItemRefs(u.data, resolved).itemId : u.prev.itemId;
-    if (
-      inspected &&
-      ((u.data.receivedQty !== undefined && u.data.receivedQty !== u.prev.receivedQty) ||
-        (u.data.purchaseOrderLineId !== undefined &&
-          (u.data.purchaseOrderLineId ?? null) !== (u.prev.purchaseOrderLineId ?? null)) ||
-        (nextItemId ?? null) !== (u.prev.itemId ?? null))
-    ) {
+    const factsChange =
+      (u.data.receivedQty !== undefined && u.data.receivedQty !== u.prev.receivedQty) ||
+      (u.data.purchaseOrderLineId !== undefined &&
+        (u.data.purchaseOrderLineId ?? null) !== (u.prev.purchaseOrderLineId ?? null)) ||
+      (nextItemId ?? null) !== (u.prev.itemId ?? null);
+    if (factsChange) heldFactIds.push(u.id);
+    if (inspected && factsChange) {
       throw new ConflictError(
         `Row #${u.prev.lineNo}: Incoming QC has already inspected this line, so its qty, item and PO line cannot be changed.`,
       );
@@ -1981,6 +1985,20 @@ async function mergeLines(
       );
     }
   }
+
+  // ADR-340 — nor while pieces of the line are on QC Hold (its row is locked above).
+  await assertNoOpenQcHolds(
+    tx,
+    companyId,
+    { kind: 'grn_line', ids: heldFactIds },
+    'its qty, item and PO line cannot be changed',
+  );
+  await assertNoOpenQcHolds(
+    tx,
+    companyId,
+    { kind: 'grn_line', ids: absentIds },
+    'the line cannot be removed',
+  );
 
   // ADR-189 review — a line added, or moved to another PO line, on edit passes
   // the same PO gates as create: PO approved and still open (not draft /
@@ -2257,6 +2275,12 @@ export async function softDeleteGoodsReceiptNote(
         `Cannot delete GRN ${hdr.code}: Incoming QC has already inspected row #${completed.lineNo}.`,
       );
     }
+    await assertNoOpenQcHolds(
+      tx,
+      companyId,
+      { kind: 'grn_line', ids: linesToDelete.map((l) => l.id) },
+      `GRN ${hdr.code} cannot be deleted`,
+    );
 
     const touchedPoLineIds = new Set<string>();
     for (const l of linesToDelete) {

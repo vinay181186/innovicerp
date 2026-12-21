@@ -17330,3 +17330,147 @@ The owner wants the file to be the table he sees: same columns, order, colours a
 - Not the ERP fonts (they are not on every PC): Calibri and Consolas. Detail rows share the main
   table's column widths. Created On shows the date only.
 - No migration. Rollback = revert the commit.
+
+---
+
+## ADR-340: QC Hold — a third QC decision beside Accepted and Deviated (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted
+
+### Context
+
+QC could only accept or deviate. Pieces waiting for a certificate or a second opinion had no
+record: they sat in QC Pending like pieces nobody had looked at. The owner asked for Hold, removed
+only by a QC person or a Super Admin.
+
+### Decision
+
+- Hold Qty + Hold Reason on the three QC entries: Party GRN QC, Incoming QC (purchase, OSP and NC
+  returns) and the QC Call Register operation entry. TPI and the Op Entry QC form have no Hold box
+  but obey the same limit.
+- Held pieces STAY in QC Pending. No stock, no next operation, no NC. Every existing QC Pending
+  figure keeps its meaning. Limit, under the line / operation lock:
+  Accepted + Deviated + new Hold <= QC Pending - open Hold Qty.
+- Hold only is not an inspection: no QC date, status, report or op_log row.
+- **Release QC Hold** needs a note; the pieces are then inspected as usual. Who: anyone with Entry
+  on that QC screen (`qc_submit` for operations, `qc_incoming` for GRN lines), L6 included.
+- A cancel, edit, Reverse QC, short close or reversal that would touch held pieces is refused:
+  release the QC Hold first.
+- New table `qc_holds` (0276), one writer (`modules/qc-holds/service.ts`), live.
+
+### Alternatives Considered
+
+- A `held_qty` column on the three tables: rejected. No reason or release history per hold, and
+  three copies of one rule.
+- Taking held pieces out of QC Pending: rejected. Every report would show fewer pieces waiting than
+  there are.
+- Reusing the Job Card operation hold (ADR-291): rejected. That stops the whole operation.
+
+### Consequences
+
+- Rollback = revert the commit; the table may stay unused, but open holds are then not enforced.
+
+---
+
+## ADR-341: Files on a Day Log entry's Working On (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+A Day Log entry held text only. The owner wants people to attach files, or paste a screenshot, in
+the Working On box, and to see them on the print, the History PDF and the Excel.
+
+### Decision
+
+- **Where:** the Working On box of a new row and of "Edit Working on". Optional, up to 10 files an
+  entry, 50 MB each: PDF, photo, Word or Excel. Ctrl+V of a picture attaches a screenshot; when the
+  clipboard also holds text (Excel cells), only the text is pasted.
+- **Privacy:** other ERP files open for the whole company; a Day Log entry does not. So the files
+  have their own private bucket `day-log-files` with no storage policy: the server gives a one-time
+  upload ticket, and a short-lived link only to someone who may see that entry (`canSeeUser`).
+- **Table** `daily_report_line_files` (0277). Files save with the entry, all or nothing, under the
+  day lock. A stored path belongs to one entry only.
+- **A file change makes no Entry Rev.** A removed file is hidden, never erased; a Super Admin's
+  History PDF shows `File added` / `File removed` with the date and time.
+- **Print and History PDF:** pictures print small under the entry; other files by name. A picture
+  that cannot be read prints its name.
+- **CSV / Excel:** `File 1`, `File 2`… hold the names; in Excel each is a link to
+  `/day-log-file/<id>`, which needs a login and checks the same right.
+
+### Consequences
+
+- A file uploaded for a save that never succeeds stays in the bucket with no row. No clean-up job.
+- An Excel link works only while the reader may still see the entry.
+- Rollback = revert the commit. The table and the bucket can stay unused.
+
+---
+
+## ADR-342: A Production Order shows what can be closed now (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+Users could not tell from the Production Orders list which orders had finished pieces to close. The
+qty column was headed `Completed`, which is a Job Card status word, and the detail page's `Pending`
+read as "still to be made" although it also counts finished pieces that nobody has closed.
+
+### Decision
+
+- **Names:** `Completed` / `JC Finished` → `JC Finished Qty`; `Pending` → `Pending to Close`, on the
+  PRO list, detail, edit, Close screen, export, print and report.
+- **`JC Finish Status`** (new, list + filter) compares qty only: 0 = Not Finished, below PRO Qty =
+  Partly Finished, PRO Qty or more = Fully Finished. JC Status is unchanged.
+- **`Available to Close`** (new on the list) = JC Finished Qty − Stock Received; 0 once the order is
+  Closed, Short Closed or Cancelled.
+- **One rule:** both live in `@innovic/shared` `production-order-status.ts`; the SQL twins for sort,
+  filter and the Home check are in `production-orders/close-progress.ts`.
+- **Home › Production check `prod_pro_close`** "Production Orders ready to close": running orders with
+  Available to Close above 0. The number opens that exact order, not the Close screen by plan, because
+  one plan can have several orders. A check may now name its own Qty / Status headings.
+  Not added to the Production menu badge (`prod_due_week` counts the same orders).
+
+### Consequences
+
+- The system can say when a qty is ready to close, not when to Short Close: only the user knows whether
+  the balance will still be made.
+- Display only: no migration, and Close / Finish Short / Short Close are unchanged. Rollback = revert.
+
+---
+
+## ADR-343: One TEST site, test.innovicerp.com, updated by one command (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+Production moved to our own server, but a push to `test` still updated only the old cloud TEST site,
+with another database. The new TEST site fell behind, and the release script updated its code without
+its migrations.
+
+### Decision
+
+- TEST = `test.innovicerp.com`. Every terminal updates it with `release/deploy-test.sh --push`.
+- One update at a time (lock on the server). An older version never replaces a newer one.
+- It adds each migration from 0276 on that `schema_migrations` on TEST does not list, before the code.
+  A failed migration or build leaves the running version in place.
+- The TEST database is reached through `localhost:15432` (`release/vps-test-tunnel.sh`). The API test
+  suite now refuses `localhost:15433`, the production tunnel: before, any localhost address passed.
+- `release-prod.sh` brings TEST up to date with the same command.
+- The old site stays for one week as a fallback, then forwards to the new address.
+
+### Alternatives Considered
+
+- GitHub updating the server: rejected. It needs a server key stored outside, on the machine that also
+  runs production.
+- Keeping both sites current: rejected. They drift apart again.
+
+### Consequences
+
+- The scripts live in `release/`, outside the repo, and work from this PC only.
+- Old e2e specs still name the old address; change each when it is next used.

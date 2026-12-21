@@ -18,7 +18,7 @@
 // work happens (Order → Quantity → Schedule → Material) → the Close Ledger → the
 // Related Documents panel, which carries the History tab (as on Plan detail).
 // What moved: the Close form opens as a dialog from Close Qty…; Job Card
-// Progress became the JC Finished cell; the Short Closed / Closed panels became
+// Progress became the JC Finished Qty cell; the Short Closed / Closed panels became
 // a one-line banner where the Close button sits; "Cannot close yet" became the
 // button's disabled reason.
 
@@ -461,7 +461,8 @@ function ProductionOrderDetailPage(): React.JSX.Element {
 
           {/* How much — the ladder (what the customer ordered, what the plan
               covers, what THIS order is for, what its Job Card has finished),
-              then the close account that ends on Pending. `PRO Qty` not a bare
+              then the close account, Pending to Close right after Stock
+              Received (ADR-342). `PRO Qty` not a bare
               `Order Qty` — three quantities sit together here (NAMING.md). */}
           <Cluster name="Quantity" wide>
             <ClusterFact
@@ -488,7 +489,7 @@ function ProductionOrderDetailPage(): React.JSX.Element {
                 stored. Was the Job Card Progress panel. */}
             <ClusterFact
               num
-              label="JC Finished"
+              label="JC Finished Qty"
               title={jcFinishedTitle}
               empty={!data.jcComputedStatus}
               value={
@@ -522,6 +523,13 @@ function ProductionOrderDetailPage(): React.JSX.Element {
             />
             <ClusterFact
               num
+              lead
+              label="Pending to Close"
+              title="Pieces still to be closed"
+              value={data.remainingQty}
+            />
+            <ClusterFact
+              num
               label="Lost Qty"
               empty={data.lostQty == null}
               title="Pieces scrapped — part of the Short Closed Qty, not added to it"
@@ -549,13 +557,6 @@ function ProductionOrderDetailPage(): React.JSX.Element {
                 value={data.availableToClose}
               />
             )}
-            <ClusterFact
-              num
-              lead
-              label="Pending"
-              title="Pieces still to be closed"
-              value={data.remainingQty}
-            />
           </Cluster>
 
           {/* The dates in the order they happen: the plan's window, our own

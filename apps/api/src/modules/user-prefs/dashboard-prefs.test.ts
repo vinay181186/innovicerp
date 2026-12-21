@@ -12,7 +12,7 @@ import * as service from './service';
 
 const ADMIN_EMAIL = 'innovic.technology@gmail.com';
 /** TEST Supabase project ref — DB tests are skipped against any other database. */
-const ON_TEST_DB = (process.env.DATABASE_URL ?? '').includes('uitsrhyulidubnddzcex');
+const ON_TEST_DB = /uitsrhyulidubnddzcex|localhost:15432/.test(process.env.DATABASE_URL ?? '');
 
 describe('settingsFromRows', () => {
   it('fills defaults when nothing is stored', () => {

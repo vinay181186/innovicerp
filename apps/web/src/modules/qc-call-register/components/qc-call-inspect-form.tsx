@@ -23,11 +23,13 @@ import {
   type Shift,
   type SubmitQcLogInput,
   type QcHistoryPendingRow,
+  type QcHold,
+  qcInspectableQty,
   shortName,
 } from '@innovic/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QcReportAttach } from '@/components/shared/qc-report-attach';
 import { SearchableSelect } from '@/ui/forms';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
@@ -42,6 +44,18 @@ import {
   useQcReportRule,
 } from '@/modules/qc-processes/use-qc-report-rule';
 import { qcHistoryKeys } from '@/modules/qc-history/api';
+import { usePlaceQcOpHold } from '@/modules/qc-holds/api';
+import {
+  QcHoldLineNote,
+  QcHoldQtyField,
+  QcHoldReasonField,
+} from '@/modules/qc-holds/components/qc-hold-fields';
+import {
+  ALL_ON_QC_HOLD,
+  HOLD_ONLY_KEEPS_NO_REMARKS,
+  openQcHolds,
+  overQcLimitText,
+} from '@/modules/qc-holds/lib/qc-hold-rules';
 import { useQcUserOptions } from '@/modules/qc-users/api';
 import { NO_SERVER_SEARCH, qcSelectedLabel, toQcSearchOptions } from '@/modules/qc-users/options';
 import { tpiKeys } from '@/modules/tpi/api';
@@ -66,6 +80,14 @@ export interface QcCallInspectState {
   setAccept: (v: string) => void;
   reject: string;
   setReject: (v: string) => void;
+  /** ADR-340 — the third decision: pieces kept back, with a reason. */
+  hold: string;
+  setHold: (v: string) => void;
+  holdReason: string;
+  setHoldReason: (v: string) => void;
+  /** Open holds already on the operation, and what is left to inspect. */
+  holds: readonly QcHold[];
+  inspectable: number;
   inspector: string;
   inspectorId: string | null;
   pickInspector: (id: string | null) => void;
@@ -101,6 +123,14 @@ export function useQcCallInspect(props: {
   useEffect(() => saveKey.rotate(), [saveKey, o.jcOpId]);
   const toast = useToast();
   const submitQc = useSubmitQcLog(saveKey);
+  // ADR-340 — a hold-only save goes to its own endpoint, so it has its own key:
+  // the server refuses one key on two addresses.
+  const holdKey = useSaveKey();
+  useEffect(() => holdKey.rotate(), [holdKey, o.jcOpId]);
+  const placeHold = usePlaceQcOpHold(holdKey);
+  // §20.1 — an instant in-flight latch: isPending only disables the button
+  // after a re-render, so a fast double-click could send two requests.
+  const inFlight = useRef(false);
   const queryClient = useQueryClient();
   const session = useSession().data;
   const companyId = session?.companyId ?? null;
@@ -119,6 +149,10 @@ export function useQcCallInspect(props: {
   const [shift, setShift] = useState<Shift>('day');
   const [accept, setAccept] = useState('');
   const [reject, setReject] = useState('0');
+  const [hold, setHold] = useState('0');
+  const [holdReason, setHoldReason] = useState('');
+  const holds = openQcHolds(o);
+  const inspectable = qcInspectableQty(o.qcPending, holds);
   // Seeded with the signed-in person (the common case: the QC person on this
   // screen is the one inspecting). `inspectorId` is the Access Control user
   // behind that name once it is picked from the dropdown; the two are only ever
@@ -140,8 +174,8 @@ export function useQcCallInspect(props: {
   const [err, setErr] = useState<string | null>(null);
 
   // DIRTY = anything moved off its opening value. The opening values are the
-  // defaults above: today's date, day shift, blank accept, reject 0, no picked
-  // QC user, no remarks, no report. The pre-filled QC By NAME is not counted
+  // defaults above: today's date, day shift, blank accept, reject 0, hold 0
+  // with no reason, no picked QC user, no remarks, no report. The pre-filled QC By NAME is not counted
   // on its own — it was put there by the form, not the user — but picking
   // someone in the dropdown is.
   const dirty =
@@ -149,6 +183,8 @@ export function useQcCallInspect(props: {
     shift !== 'day' ||
     accept !== '' ||
     reject !== '0' ||
+    hold !== '0' ||
+    holdReason !== '' ||
     inspectorId !== null ||
     remarks !== '' ||
     qcReportPath !== null;
@@ -164,20 +200,55 @@ export function useQcCallInspect(props: {
     setQcReportName(name);
   }
 
+  /** ADR-340 — nothing accepted or deviated: not an inspection, so no QC date,
+   *  inspector or report goes with it. */
+  async function saveHoldOnly(holdQty: number, reason: string): Promise<void> {
+    if (remarks.trim() || qcReportPath) {
+      setErr(HOLD_ONLY_KEEPS_NO_REMARKS);
+      return;
+    }
+    inFlight.current = true;
+    try {
+      await placeHold.mutateAsync({ jcOpId: o.jcOpId, holdQty, holdReason: reason });
+      toast.ok('QC Hold saved');
+      onDone();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not save the QC Hold. Try again.');
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
   async function doSubmit(): Promise<void> {
+    if (inFlight.current) return;
     setErr(null);
+    if (inspectable <= 0) {
+      setErr(ALL_ON_QC_HOLD);
+      return;
+    }
     const acc = Number(accept || '0');
     const rej = Number(reject || '0');
-    if (!Number.isInteger(acc) || acc < 0 || !Number.isInteger(rej) || rej < 0) {
-      setErr('Accepted and Deviated must be whole numbers, 0 or more.');
+    const held = Number(hold || '0');
+    if ([acc, rej, held].some((n) => !Number.isInteger(n) || n < 0)) {
+      setErr('Accepted, Deviated and Hold Qty must be whole numbers, 0 or more.');
       return;
     }
-    if (acc + rej <= 0) {
-      setErr('Enter the Accepted and/or Deviated qty.');
+    const total = acc + rej + held;
+    if (total <= 0) {
+      setErr('Enter the Accepted, Deviated and/or Hold Qty.');
       return;
     }
-    if (acc + rej > o.qcPending) {
-      setErr(`Accepted + Deviated (${acc + rej}) cannot be more than QC Pending (${o.qcPending}).`);
+    if (total > inspectable) {
+      setErr(overQcLimitText(total, o.qcPending, holds));
+      return;
+    }
+    const reason = holdReason.trim();
+    if (held > 0 && !reason) {
+      setErr('Hold Reason is required.');
+      return;
+    }
+    if (acc + rej === 0) {
+      await saveHoldOnly(held, reason);
       return;
     }
     if (!inspector.trim()) {
@@ -202,7 +273,9 @@ export function useQcCallInspect(props: {
       ...(qcUserId ? { qcUserId } : {}),
       ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
       ...(qcReportPath ? { qcReportPath, qcReportName } : {}),
+      ...(held > 0 ? { holdQty: held, holdReason: reason } : {}),
     };
+    inFlight.current = true;
     try {
       const saved = await submitQc.mutateAsync(input);
       toast.ok('QC Inspection saved');
@@ -219,6 +292,8 @@ export function useQcCallInspect(props: {
       onDone(nc ? { id: nc.id, code: nc.code } : undefined);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not save QC Inspection. Try again.');
+    } finally {
+      inFlight.current = false;
     }
   }
 
@@ -235,6 +310,12 @@ export function useQcCallInspect(props: {
     setAccept,
     reject,
     setReject,
+    hold,
+    setHold,
+    holdReason,
+    setHoldReason,
+    holds,
+    inspectable,
     inspector,
     inspectorId,
     pickInspector,
@@ -245,7 +326,7 @@ export function useQcCallInspect(props: {
     qcReportName,
     setReport,
     err,
-    submitting: submitQc.isPending,
+    submitting: submitQc.isPending || placeHold.isPending,
     doSubmit,
   };
 }
@@ -299,7 +380,9 @@ export function QcCallInspectFormView(props: {
   onCancel: () => void;
 }): React.JSX.Element {
   const { form, onCancel } = props;
-  const { o } = form;
+  const { o, inspectable } = form;
+  // ADR-340 — every waiting piece is held: nothing to enter until a release.
+  const allHeld = inspectable <= 0;
   // ADR-252 — this QC step's report may be compulsory.
   const qcReportRule = useQcReportRule(o.operation, Number(form.accept || '0'), o.isLastOp);
   const hasReport = form.qcReportName !== null;
@@ -308,7 +391,9 @@ export function QcCallInspectFormView(props: {
   return (
     <div style={{ padding: '14px 16px', borderTop: '2px solid var(--green)' }}>
       {/* The popup header above already names the JC, op and item. */}
-      <div className="form-grid">
+      <QcHoldLineNote qcPending={o.qcPending} holds={form.holds} allHeld={allHeld} />
+      {/* Three to a row: QC Date · Shift · Inspected By, then the three decisions. */}
+      <div className="form-grid-3">
         <div className="form-grp">
           <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>
             QC Date
@@ -360,13 +445,14 @@ export function QcCallInspectFormView(props: {
             className="form-label"
             style={{ fontSize: 'var(--fs-xs)', color: 'var(--green2)' }}
           >
-            ✅ Accepted (max {o.qcPending})
+            ✅ Accepted (max {inspectable})
           </label>
           <input
             type="number"
             className="innovic-input"
             min={0}
-            max={o.qcPending}
+            max={inspectable}
+            disabled={allHeld}
             value={form.accept}
             onChange={(e) => form.setAccept(e.target.value)}
             placeholder="0"
@@ -387,7 +473,8 @@ export function QcCallInspectFormView(props: {
             type="number"
             className="innovic-input"
             min={0}
-            max={o.qcPending}
+            max={inspectable}
+            disabled={allHeld}
             value={form.reject}
             onChange={(e) => form.setReject(e.target.value)}
             placeholder="0"
@@ -400,6 +487,17 @@ export function QcCallInspectFormView(props: {
             }}
           />
         </div>
+        <QcHoldQtyField
+          value={form.hold}
+          onChange={form.setHold}
+          max={inspectable}
+          disabled={allHeld}
+        />
+        <QcHoldReasonField
+          value={form.holdReason}
+          onChange={form.setHoldReason}
+          holding={!allHeld && Number(form.hold) > 0}
+        />
         <div className="form-grp form-full">
           <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>
             Remarks
@@ -438,8 +536,8 @@ export function QcCallInspectFormView(props: {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={form.submitting || qcReportMissing !== null}
-          title={qcReportMissing ?? undefined}
+          disabled={form.submitting || allHeld || qcReportMissing !== null}
+          title={allHeld ? ALL_ON_QC_HOLD : (qcReportMissing ?? undefined)}
           onClick={() => void form.doSubmit()}
         >
           {form.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Submit Inspection

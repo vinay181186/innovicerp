@@ -4,7 +4,7 @@ description: "The pre-deploy safety check for Innovic ERP. Runs typecheck, lint,
 tools: Read, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 100
 ---
-<!-- RULES-STAMP: claude=ece5c315677c5a2a6edfcd5311fefdf2a45edf06 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
+<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-deploy-gate --install. Do not edit by hand: edit agents/erp-deploy-gate/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | CHECKS | CHANGED BY THE AGENTS | DO NOT COMMIT | BLAST RADIUS | MIGRATION | OPEN THESE PAGES AFTER DEPLOY | COMMANDS PREPARED — NOT RUN | TO UNDO IF IT GOES WRONG | COULD NOT DO -->
 
@@ -72,14 +72,16 @@ There are two stacks:
 |                                  | database                  | deployed from |
 | -------------------------------- | ------------------------- | ------------- |
 | **production** — innovicerp.com  | the live one, real orders | `main`        |
-| **test** — innovic-erp.pages.dev | separate, safe to write   | `test`        |
+| **test** — test.innovicerp.com | separate, safe to write   | `test`        |
 
 `.env.local` at the repo root points at **PRODUCTION**. Anything you run locally
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
 `release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
-credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`.
+credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
@@ -384,8 +386,29 @@ These choices are NOT up for debate. Do not suggest alternatives. Do not "improv
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 19 — Releasing to Production (owner decision 2026-09-29):
+ERP RULE — CLAUDE.md Section 19 — Releasing to TEST and Production:
 -------------------
+### TEST (owner decision 2026-12-21, ADR-343)
+
+TEST is **https://test.innovicerp.com** (API `api-test.innovicerp.com`), on the same server as
+production with its own database. `innovic-erp.pages.dev` is the old TEST site: never test on it or
+give its address.
+
+A plain `git push … test` does NOT update the TEST site. From your own worktree, with everything
+committed and `origin/test` merged, run:
+
+`sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
+
+It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
+the site and checks it (about 5 minutes). One update runs at a time; a failed migration or build
+leaves the old version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+brings the site to `origin/test`.
+
+`TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with
+`sh "C:/Innovic_projects/innovic-erp/release/vps-test-tunnel.sh"`.
+
+### Production (owner decision 2026-09-29)
+
 "Push to main" means: push your work to `test`, then run
 `sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh" --dry-run` and then
 `sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"` yourself. The script applies

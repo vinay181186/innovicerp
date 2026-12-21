@@ -1055,7 +1055,28 @@ this section exists to stop.
 
 ---
 
-## Section 19 — Releasing to Production (owner decision 2026-09-29)
+## Section 19 — Releasing to TEST and Production
+
+### TEST (owner decision 2026-12-21, ADR-343)
+
+TEST is **https://test.innovicerp.com** (API `api-test.innovicerp.com`), on the same server as
+production with its own database. `innovic-erp.pages.dev` is the old TEST site: never test on it or
+give its address.
+
+A plain `git push … test` does NOT update the TEST site. From your own worktree, with everything
+committed and `origin/test` merged, run:
+
+`sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
+
+It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
+the site and checks it (about 5 minutes). One update runs at a time; a failed migration or build
+leaves the old version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+brings the site to `origin/test`.
+
+`TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with
+`sh "C:/Innovic_projects/innovic-erp/release/vps-test-tunnel.sh"`.
+
+### Production (owner decision 2026-09-29)
 
 "Push to main" means: push your work to `test`, then run
 `sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh" --dry-run` and then
@@ -1443,7 +1464,7 @@ Moved here from the erp-test agent. Applies to every session and agent that test
 
 ### Where the tests run
 
-- Only against the deployed TEST site (https://innovic-erp.pages.dev, `test` branch, its own database). A local dev server cannot load data: the live API sends no CORS header for localhost (checked 2026-09-01). The localhost `playwright.config.ts` is only for the credential-free boot check.
+- Only against the deployed TEST site (https://test.innovicerp.com, `test` branch, its own database; updated by `deploy-test.sh`, §19). A local dev server cannot load data: the live API sends no CORS header for localhost (checked 2026-09-01). The localhost `playwright.config.ts` is only for the credential-free boot check.
 - A spec that loads data is named `flow-<thing>.spec.ts`; `playwright.pages.config.ts` runs only `flow-*.spec.ts`.
 - Login comes from `auth.setup.ts` (E2E_EMAIL / E2E_PASSWORD from `apps/web/.env.e2e` or the shell). Never write your own login.
 - Run only your own spec, by name. Never the whole suite — 30+ specs all write to the database.

@@ -3,9 +3,14 @@
 // person page (person-day.ts) and History (person-history.ts, ADR-278). Each
 // fragment is a scalar sub-select, so it rides inside a bigger statement.
 
-import type { DayLogAdminReply, DayLogEntryRevision, DayLogPersonDayEntry } from '@innovic/shared';
+import type {
+  DayLogAdminReply,
+  DayLogEntryRevision,
+  DayLogPersonDayEntry,
+  DayLogRemovedFile,
+} from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
-import { type DayLine, ts } from './day';
+import { type DayLine, ENTRY_FILE_FIELDS, ts } from './day';
 import { ADMIN_REPLY_COLS, toAdminReply } from './replies';
 import { entryMinutes } from './rules';
 
@@ -44,6 +49,18 @@ export const lineRepliesJson = (companyId: string, ids: SQL): SQL => sql`(
     JOIN public.users au ON au.id = rp.created_by
     WHERE rp.company_id = ${companyId}::uuid AND rp.deleted_at IS NULL
       AND rp.line_id = ANY(${ids})) q)`;
+
+/** ADR-341 — every file taken off the lines `ids` (a uuid[] expression), oldest
+ *  first, each with its line. History only (Super Admin). */
+export const lineRemovedFilesJson = (companyId: string, ids: SQL): SQL => sql`(
+  SELECT COALESCE(json_agg(json_build_object('lineId', f.line_id::text, 'file',
+           json_build_object(${ENTRY_FILE_FIELDS}, 'removedAt', ${ts('f.deleted_at')}))
+         ORDER BY f.created_at, f.id), '[]'::json)
+  FROM public.daily_report_line_files f
+  WHERE f.company_id = ${companyId}::uuid AND f.deleted_at IS NOT NULL
+    AND f.line_id = ANY(${ids}))`;
+
+export type RemovedFileRow = { lineId: string; file: DayLogRemovedFile };
 
 /** Every reply on the days matching `days` (over dr), oldest first, with report_date. */
 export const dayRepliesAdminJson = (companyId: string, days: SQL): SQL => sql`(
@@ -108,6 +125,7 @@ export function toPersonDayEntry(
     minutes: entryMinutes(l.fromTime!, l.toTime, o.nowMin),
     order: l.order,
     description: l.description,
+    files: l.files ?? [],
     entryRevNo: o.admin ? (top?.entryRevNo ?? 0) : null,
     entryRevisedAt: o.admin && top && top.entryRevNo > 0 ? top.savedAt : null,
     revisions: lr.map(({ entryRevNo, description, fromTime, toTime, order, savedAt }) => ({

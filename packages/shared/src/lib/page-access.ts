@@ -83,6 +83,8 @@ export const PAGE_ACCESS: Readonly<Record<string, PageRule>> = {
   // Task Board and Day Log share one route; the route opens on either tick and
   // canOpenPage tells the two apart by `?view=` (taskBoardViewRule).
   '/task-board': { anyOf: [v('taskboard_view'), v('daylog_view')] },
+  // ADR-341 — a Day Log file opened from the Excel; the server lets in only who may see the entry.
+  '/day-log-file/$id': OPEN,
   '/daily-task-reports': v('daylog_view'), // retired; redirects to Day Log
   '/alerts': v('alerts_view'),
   '/alerts/$code': v('alerts_view'),

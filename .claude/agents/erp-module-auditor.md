@@ -4,7 +4,7 @@ description: "Functional-parity coordinator for ONE ERP module: treats the legac
 tools: Read, Grep, Glob, Bash, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=ece5c315677c5a2a6edfcd5311fefdf2a45edf06 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
+<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-module-auditor --install. Do not edit by hand: edit agents/erp-module-auditor/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | MODULE SUMMARY | FULLY MATCHED | IMPLEMENTED THIS RUN | REMAINING DIFFERENCES | MAPPING / VERIFICATION LEDGER | VERIFICATION | FUNCTIONAL PARITY % | COULD NOT DO -->
 
@@ -72,14 +72,16 @@ There are two stacks:
 |                                  | database                  | deployed from |
 | -------------------------------- | ------------------------- | ------------- |
 | **production** — innovicerp.com  | the live one, real orders | `main`        |
-| **test** — innovic-erp.pages.dev | separate, safe to write   | `test`        |
+| **test** — test.innovicerp.com | separate, safe to write   | `test`        |
 
 `.env.local` at the repo root points at **PRODUCTION**. Anything you run locally
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
 `release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
-credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`.
+credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 

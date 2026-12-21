@@ -14,8 +14,8 @@ import { printWindow, printedMeta } from '@/lib/print/print-window';
 import { isProCancelled } from '../components/po-list-columns';
 import { PRO_REGISTER_COLUMNS, PRO_REGISTER_NUM_COLS, proRegisterRow } from './export-excel';
 
-/** Production Order Date, Status, Target Date, POL. */
-const SHORT_COLS = new Set([2, 9, 10, 14]);
+/** Production Order Date, JC Finish Status, Status, Target Date, POL. */
+const SHORT_COLS = new Set([2, 7, 11, 12, 15]);
 
 export function printProductionOrderRegister(args: {
   rows: ProductionOrderListItem[];
@@ -37,11 +37,15 @@ export function printProductionOrderRegister(args: {
   ];
 
   // Quantities, Sr No and the short values (dates, status, POL) centred, text
-  // and codes left; every short value stays on one line, only Item Name
-  // (index 4) may wrap so sixteen columns fit a landscape page.
-  const align = (i: number): string =>
-    ` style="${PRO_REGISTER_NUM_COLS.has(i) || SHORT_COLS.has(i) ? 'text-align:center;' : ''}${i === 4 ? '' : 'white-space:nowrap'}"`;
-  const head = PRO_REGISTER_COLUMNS.map((h, i) => `<th${align(i)}>${esc(h)}</th>`).join('');
+  // and codes left; every short value stays on one line. Only Item Name
+  // (index 4) and the centred columns' headings may wrap, so seventeen
+  // columns fit a landscape page.
+  const align = (i: number, heading = false): string => {
+    const centred = PRO_REGISTER_NUM_COLS.has(i) || SHORT_COLS.has(i);
+    const wraps = i === 4 || (heading && centred);
+    return ` style="${centred ? 'text-align:center;' : ''}${wraps ? '' : 'white-space:nowrap'}"`;
+  };
+  const head = PRO_REGISTER_COLUMNS.map((h, i) => `<th${align(i, true)}>${esc(h)}</th>`).join('');
   const body = rows
     .map(
       (po, ri) =>
@@ -53,7 +57,7 @@ export function printProductionOrderRegister(args: {
 
   const html = `
     <style>@media print{@page{size:A4 landscape}}</style>
-    <div class="doc-title"><h1>PRODUCTION ORDERS</h1><span class="print-meta">${printedMeta()}</span></div>
+    <div class="doc-title" data-landscape><h1>PRODUCTION ORDERS</h1><span class="print-meta">${printedMeta()}</span></div>
     <div class="info-grid" style="grid-template-columns:repeat(${tiles.length},1fr)">
       ${tiles
         .map(

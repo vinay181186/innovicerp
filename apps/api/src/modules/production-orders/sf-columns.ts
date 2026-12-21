@@ -10,6 +10,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import { productionOrders } from '../../db/schema';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import type { SfColumnMap } from '../../lib/list-query';
+import { proAvailableToCloseSql, proJcFinishStatusSql } from './close-progress';
 import { PRO_SHORT_CLOSED_QTY_SQL } from './short-closed-qty';
 
 /** The live Item Master code / name of the order's item (the same read as the
@@ -45,6 +46,24 @@ export function productionOrderSfColumns(frags: {
     },
     orderQty: { sql: sql`${productionOrders.orderQty}`, type: 'num' },
     jcFinishedQty: { sql: frags.jcFinishedQty, type: 'num' },
+    // ADR-342 — the SQL twins of the shared rules toListItem returns.
+    jcFinishStatus: {
+      // A Cancelled order shows — in this column, so no status matches it.
+      sql: sql`(CASE WHEN ${productionOrders.cancelledAt} IS NULL THEN ${proJcFinishStatusSql({
+        orderQty: sql`${productionOrders.orderQty}`,
+        jcFinishedQty: frags.jcFinishedQty,
+      })} END)`,
+      type: 'list',
+    },
+    availableToClose: {
+      sql: proAvailableToCloseSql({
+        status: sql`${productionOrders.status}`,
+        cancelledAt: sql`${productionOrders.cancelledAt}`,
+        creditedQty: sql`${productionOrders.creditedQty}`,
+        jcFinishedQty: frags.jcFinishedQty,
+      }),
+      type: 'num',
+    },
     // ADR-233 — `Stock Received` (the stored credited_qty), `Lost Qty`, and
     // `Short Closed Qty` worked out by the SQL twin of the shared rule.
     creditedQty: { sql: sql`${productionOrders.creditedQty}`, type: 'num' },

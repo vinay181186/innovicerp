@@ -14,9 +14,10 @@ import { runPrint } from '@/lib/print/preview-host';
 import { companyKeys } from '@/modules/settings/api';
 import { Banner, Modal } from '@/ui/feedback';
 import { FormField, Input } from '@/ui/forms';
-import { dayLogHistoryQuery, useDayLogHistory } from '../api';
+import { dayLogFileUrls, dayLogHistoryQuery, useDayLogHistory } from '../api';
 import { errText, historyQuickRanges, weekdayName } from '../lib/format';
 import { historyFileName, printDayLogHistory } from '../lib/print-day-log-history';
+import { loadPrintPictures } from '../lib/print-files';
 
 /** The company of a print, read at the click. */
 export const readCompany = (qc: QueryClient): Promise<Company> =>
@@ -41,7 +42,9 @@ export function printHistoryAtClick(
       ]);
       // Something may have gone since the screen last read; never an empty sheet.
       if (!fresh.hasContent) throw new Error(nothingReason(fresh));
-      return () => printDayLogHistory(fresh, company);
+      const files = fresh.days.flatMap((d) => d.entries.flatMap((e) => e.files));
+      const pictures = await loadPrintPictures(files, dayLogFileUrls);
+      return () => printDayLogHistory(fresh, company, pictures);
     },
   );
 }

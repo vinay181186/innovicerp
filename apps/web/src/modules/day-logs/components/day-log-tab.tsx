@@ -16,13 +16,15 @@
 import { leaveText } from '@innovic/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useLeaveGuard } from '@/lib/exit-guard';
+import { runPrint } from '@/lib/print/preview-host';
 import { Banner, ConfirmDialog } from '@/ui/feedback';
 import { Input } from '@/ui/forms';
 import { PageState } from '@/ui/layout';
-import { useDayLog, useDayLogAccess, type DayQuery } from '../api';
+import { dayLogFileUrls, useDayLog, useDayLogAccess, type DayQuery } from '../api';
 import { dayTable, fileSlug } from '../lib/export';
 import { errText, liveNowMin } from '../lib/format';
-import { printDayLog } from '../lib/print-my-day-log';
+import { loadPrintPictures } from '../lib/print-files';
+import { dayLogFileName, printDayLog } from '../lib/print-my-day-log';
 import { DayDirtyReport } from './day-dirty';
 import { DaySummaryStrip } from './day-header';
 import { DaySheet } from './day-sheet';
@@ -175,7 +177,15 @@ export function DayLogTab({
           disabled={day.entries.length === 0}
           fileName={`day-log-${fileSlug(day.userName)}-${day.date}`}
           sheetName="Day Log"
-          onPrint={(company) => printDayLog(day, company)}
+          onPrint={(company) => {
+            const fileName = dayLogFileName(day.userName, day.date);
+            void runPrint('preview', { title: 'Day Log', fileName }, async () => {
+              const files = day.entries.flatMap((e) => e.files);
+              const pictures = await loadPrintPictures(files, dayLogFileUrls);
+              return () => printDayLog(day, company, pictures);
+            });
+            return true;
+          }}
         />
       </div>
 

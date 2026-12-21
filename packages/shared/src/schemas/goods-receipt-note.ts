@@ -33,6 +33,7 @@
 import { z } from 'zod';
 import { GRN_QC_STATUSES } from '../enums/grn-qc-status';
 import { sfRawParamSchema } from './list-query';
+import { qcHoldsField } from './qc-hold';
 import { expectedUpdatedAtSchema } from '../lib/edit-conflict';
 
 export const grnQcStatusSchema = z.enum(GRN_QC_STATUSES);
@@ -60,6 +61,8 @@ export const goodsReceiptNoteLineSchema = z.object({
   qcStatus: grnQcStatusSchema,
   qcAcceptedQty: z.number().nonnegative(),
   qcRejectedQty: z.number().nonnegative(),
+  /** Open QC Holds (ADR-340); part of received − accepted − deviated. */
+  qcHolds: qcHoldsField,
   qcDate: z.string().nullable(),
   qcRemarks: z.string().nullable(),
   /** The QC user this line's inspection is credited to. Until ADR-149 the GRN

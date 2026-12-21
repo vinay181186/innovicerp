@@ -15,6 +15,7 @@ import { approvalConfigRoutes } from './modules/approval-config/routes';
 import { approvalsRoutes } from './modules/approvals/routes';
 import { cancelRequestsRoutes } from './modules/cancel-requests/routes';
 import { lineUndoRoutes } from './modules/line-undo/routes';
+import { qcHoldsRoutes } from './modules/qc-holds/routes';
 import { documentEditsRoutes } from './modules/document-edits/routes';
 import { authRecoveryRoutes } from './modules/auth-recovery/routes';
 import { backupRoutes } from './modules/backup/routes';
@@ -302,6 +303,8 @@ await app.register(approvalsRoutes);
 await app.register(cancelRequestsRoutes);
 // ADR-324 — the Undo list of a JWSO line.
 await app.register(lineUndoRoutes);
+// ADR-340 — hold only / Release QC Hold.
+await app.register(qcHoldsRoutes);
 await app.register(opLogViewerRoutes);
 await app.register(ospProcessesRoutes);
 await app.register(dataIntegrityRoutes);

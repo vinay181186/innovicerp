@@ -42,6 +42,7 @@ import { ActivityAction, type CancelBlocker, type CancelEffect, opSrNo } from '@
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import { jcOps, jobCards } from '../../db/schema';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
+import { cardPoLineIds } from '../../lib/card-po-lines';
 import { softDeleteStamp } from '../../lib/audit-trail';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { jcEffectiveQtySql } from '../../lib/jc-effective-qty';
@@ -52,6 +53,7 @@ import {
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { openQcHoldBlockers } from '../qc-holds/service';
 
 export interface JobCardCancelHead {
   id: string;
@@ -155,20 +157,6 @@ export async function lockLiveJobCardForShare(
   }
 }
 
-/** Every PO line raised for one of this card's ops (any of the three links). */
-const cardPoLineIds = (id: string) => sql`(
-  SELECT o.outsource_po_line_id FROM public.jc_ops o
-   WHERE o.job_card_id = ${id}::uuid AND o.outsource_po_line_id IS NOT NULL
-  UNION
-  SELECT l.purchase_order_line_id FROM public.jc_op_po_lines l
-    JOIN public.jc_ops o ON o.id = l.jc_op_id
-   WHERE o.job_card_id = ${id}::uuid AND l.deleted_at IS NULL
-  UNION
-  SELECT p.id FROM public.purchase_order_lines p
-    JOIN public.jc_ops o ON o.id = p.source_jc_op_id
-   WHERE o.job_card_id = ${id}::uuid
-)`;
-
 const opNo = (seq: number): string => `Op ${opSrNo(seq)}`;
 
 /**
@@ -189,6 +177,8 @@ export async function jobCardCancelBlockers(
   const out: CancelBlocker[] = [];
   const jcHref = `/job-cards/${id}`;
   const c = sql`${companyId}::uuid`;
+
+  out.push(...(await openQcHoldBlockers(tx, companyId, { jobCardIds: [id] }))); // ADR-340
 
   // Production / QC entries per op, net of reversals (negative rows).
   for (const r of await rows<{ opSeq: number; qty: number }>(
@@ -254,7 +244,7 @@ export async function jobCardCancelBlockers(
       SELECT DISTINCT po.id, po.code
         FROM public.purchase_order_lines pol
         JOIN public.purchase_orders po ON po.id = pol.purchase_order_id
-       WHERE pol.id IN ${cardPoLineIds(id)} AND pol.deleted_at IS NULL
+       WHERE pol.id IN ${cardPoLineIds(sql`${id}::uuid`)} AND pol.deleted_at IS NULL
          AND po.company_id = ${c} AND po.deleted_at IS NULL AND po.status <> 'cancelled'
        ORDER BY po.code
     `,
@@ -275,7 +265,7 @@ export async function jobCardCancelBlockers(
          AND (dc.job_card_id = ${id}::uuid OR EXISTS (
            SELECT 1 FROM public.delivery_challan_lines dcl
             WHERE dcl.delivery_challan_id = dc.id AND dcl.deleted_at IS NULL
-              AND dcl.purchase_order_line_id IN ${cardPoLineIds(id)}))
+              AND dcl.purchase_order_line_id IN ${cardPoLineIds(sql`${id}::uuid`)}))
        ORDER BY dc.code
     `,
   )) {
