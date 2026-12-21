@@ -17,7 +17,8 @@ export async function activityLogRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ADR-197 — one document's History tab. ?entity=&entityId=&refId=
-  // Not gated by Activity Log's Hide page: it follows the document's rights.
+  // Follows the document's rights. A type with no page of its own (User, Task)
+  // follows the Activity Log's right and its choice of users (ADR-345).
   app.get('/activity-log/history', async (req) => {
     if (!req.user) throw new AuthenticationError();
     const query = activityHistoryQuerySchema.parse(req.query);

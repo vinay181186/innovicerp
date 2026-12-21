@@ -780,10 +780,10 @@ export async function saveUserAccess(
     const storedLogAll = existing?.activityLogAll ?? false;
     const storedLogUsers = existing?.activityLogUsers ?? [];
     const activityLogAll = input.activityLogAll ?? storedLogAll;
-    const activityLogUsers = activityLogAll
+    let activityLogUsers = activityLogAll
       ? []
       : cleanActivityLogUsers(input.activityLogUsers ?? storedLogUsers, userId);
-    const logUsersAdded = activityLogUsers.filter((id) => !storedLogUsers.includes(id));
+    let logUsersAdded = activityLogUsers.filter((id) => !storedLogUsers.includes(id));
     const logUsersRemoved = storedLogUsers.filter((id) => !activityLogUsers.includes(id));
     const logUserNames = new Map<string, string>();
     if (logUsersAdded.length + logUsersRemoved.length > 0) {
@@ -801,14 +801,18 @@ export async function saveUserAccess(
             inArray(users.id, [...logUsersAdded, ...logUsersRemoved]),
           ),
         );
-      const live = new Set(people.filter((p) => p.deletedAt === null).map((p) => p.id));
-      // Only a NEW choice must be a live user: someone deleted after being
-      // chosen must not block every later save.
-      if (logUsersAdded.some((id) => !live.has(id))) {
+      const known = new Set(people.map((p) => p.id));
+      if (logUsersAdded.some((id) => !known.has(id))) {
         throw new ValidationError(
           'One of the chosen users no longer exists. Reload and choose again.',
         );
       }
+      // A list copied from another person can hold someone deleted since. They
+      // are left out, so the copy still saves.
+      const gone = new Set(people.filter((p) => p.deletedAt !== null).map((p) => p.id));
+      const stillHere = (id: string) => !(gone.has(id) && logUsersAdded.includes(id));
+      activityLogUsers = activityLogUsers.filter(stillHere);
+      logUsersAdded = logUsersAdded.filter((id) => !gone.has(id));
       for (const p of people) logUserNames.set(p.id, p.fullName ?? p.email);
     }
 

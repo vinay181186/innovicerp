@@ -17545,4 +17545,5 @@ choose, per person, whose entries they see.
 ### Consequences
 
 - The History tab of a document is unchanged: it follows the document's own right and shows everyone.
+  History of a type with no page of its own (User, Task) follows the Activity Log's right and choice.
 - A new employee is not added to anyone's list by itself, except for `All users`.

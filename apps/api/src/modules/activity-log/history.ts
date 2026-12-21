@@ -9,8 +9,8 @@ import {
   activityActionLabel,
   ROUTE_CARD_APPROVAL_LABEL,
   activityEntitySpellings,
+  activityLogUserIds,
   canonicalActivityEntity,
-  hasDeptAccess,
   type ActivityChange,
   type ActivityHistoryQuery,
   type ActivityHistoryResponse,
@@ -29,17 +29,18 @@ const requireCompany = (user: AuthContext): string => {
 
 /** Who may read one document's history: the same `view` right as the
  *  document's own page when the entity maps to an Access Control form, else
- *  the Activity Log's own gate (the Tasks & Alerts department it sits in). */
-async function requireHistoryAccess(entity: string, user: AuthContext): Promise<void> {
-  if (user.role === 'admin') return;
+ *  the Activity Log's own right and its choice of users (ADR-345). Answers the
+ *  users whose rows may be read, or null for everyone's. */
+async function requireHistoryAccess(entity: string, user: AuthContext): Promise<string[] | null> {
+  if (user.role === 'admin') return null;
   const std = canonicalActivityEntity(entity);
   const viewForm = std ? ACTIVITY_ENTITY_META[std].viewForm : null;
   if (viewForm) {
     await requireFormAccess(user, viewForm, 'view');
-    return;
+    return null;
   }
-  if (hasDeptAccess(await getMyAccess(user), 'tasks')) return;
-  throw new AuthorizationError('Your access does not let you open the Activity Log.');
+  await requireFormAccess(user, 'activitylog_view', 'view');
+  return activityLogUserIds(await getMyAccess(user), user);
 }
 
 /** Money fields in a before → after list. A reader who may not see prices on
@@ -74,7 +75,7 @@ export async function getActivityHistory(
   user: AuthContext,
 ): Promise<ActivityHistoryResponse> {
   const companyId = requireCompany(user);
-  await requireHistoryAccess(input.entity, user);
+  const userIds = await requireHistoryAccess(input.entity, user);
   const showMoney = await mayReadMoney(input.entity, user);
   const visible = (cs: ActivityChange[]): ActivityChange[] =>
     showMoney ? cs : cs.filter((c) => !MONEY_FIELD.test(`${c.field} ${c.label}`));
@@ -111,6 +112,7 @@ export async function getActivityHistory(
       .where(
         and(
           eq(activityLog.companyId, companyId),
+          userIds ? inArray(activityLog.userId, userIds) : undefined,
           inArray(activityLog.entity, activityEntitySpellings(input.entity)),
           or(...match),
         ),
