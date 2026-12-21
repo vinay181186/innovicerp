@@ -24,9 +24,14 @@ import { useState } from 'react';
 import { QcReportLink } from '@/components/shared/qc-report-attach';
 import { fmtDate } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
+import { QcHoldBadge } from '@/modules/qc-holds/components/qc-hold-badge';
+import { openQcHolds } from '@/modules/qc-holds/lib/qc-hold-rules';
+import { RowMenu, type RowMenuItem } from '@/ui/data';
 import { Cluster, ClusterFact, ClusterGrid } from '@/ui/forms';
 import { fmtQty, grnLineTotals } from './grn-receipt-figures';
 import { QcStatusBadge } from './qc-status-badge';
+
+type LineMenu = (line: GoodsReceiptNoteLineDetail) => RowMenuItem[];
 
 export function GrnDetailLines(props: {
   lines: readonly GoodsReceiptNoteLineDetail[];
@@ -40,8 +45,11 @@ export function GrnDetailLines(props: {
    *  shown (an Against-PO GRN with a hand-added line that traces to no PO
    *  line). Null prints `—` in the foot; the column still exists. */
   poQtyTotal: number | null;
+  /** ADR-340 — a line's ⋯ items (Release QC Hold); null when this user has none.
+   *  A line whose items are all hidden draws no ⋯. */
+  lineMenu: LineMenu | null;
 }): React.JSX.Element {
-  const { lines, againstPo, poQtyTotal } = props;
+  const { lines, againstPo, poQtyTotal, lineMenu } = props;
   // Which lines have their ▸ open. Ids, so adding or removing a line cannot
   // leave an index pointing at the wrong row.
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
@@ -101,6 +109,7 @@ export function GrnDetailLines(props: {
                   key={l.id}
                   line={l}
                   showPoQty={againstPo}
+                  lineMenu={lineMenu}
                   cols={cols}
                   open={openLines.has(l.id)}
                   onToggle={() =>
@@ -149,12 +158,13 @@ export function GrnDetailLines(props: {
 function LineRow(props: {
   line: GoodsReceiptNoteLineDetail;
   showPoQty: boolean;
+  lineMenu: LineMenu | null;
   /** Columns in the table, so the ▸ row spans exactly the row above it. */
   cols: number;
   open: boolean;
   onToggle: () => void;
 }): React.JSX.Element {
-  const { line: l, showPoQty, cols, open, onToggle } = props;
+  const { line: l, showPoQty, lineMenu, cols, open, onToggle } = props;
   return (
     <>
       <tr>
@@ -181,7 +191,7 @@ function LineRow(props: {
         ) : null}
         <td className="mono td-num fw-700">{fmtQty(l.receivedQty)}</td>
         <td className="td-ctr">
-          <QcStatusBadge status={l.qcStatus} />
+          <QcStatusBadge status={l.qcStatus} /> <QcHoldBadge holds={openQcHolds(l)} />
         </td>
         <td className="mono td-num" style={{ color: 'var(--green2)' }}>
           {fmtQty(l.qcAcceptedQty)}
@@ -200,6 +210,7 @@ function LineRow(props: {
           >
             {open ? '▾' : '▸'}
           </button>
+          {lineMenu ? <RowMenu items={lineMenu(l)} label={`Actions for Ln ${l.lineNo}`} /> : null}
         </td>
       </tr>
       {open ? <LineDetailRow line={l} cols={cols} /> : null}

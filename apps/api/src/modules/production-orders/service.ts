@@ -135,6 +135,7 @@ import { planIsMlAssembly } from '../../lib/ml-assembly';
 import { assertJwLineOpenForWork, lockJwLine } from '../../lib/jw-line-state';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { assertNoOpenQcHolds } from '../qc-holds/service';
 import { recordRouteCardOutcome } from '../job-cards/route-card-outcome';
 import { buildJobCardFromOps, type JcBuildOp } from '../plans/service';
 import type {
@@ -1966,6 +1967,9 @@ export async function closeProductionOrder(
       ? Math.max(0, current.orderQty - newCredited)
       : null;
 
+    // Fully closing also closes the Job Card; a partial close leaves both open.
+    if (finalStatus === 'closed') await assertNoQcHoldsOnOrder(tx, companyId, current, 'closed');
+
     // A unique store-ledger ref per close: the PO code + the close sequence.
     const priorCloses =
       (
@@ -2555,6 +2559,27 @@ function jobCardDescendantsCte(rootJobCardId: string): SQL {
     )`;
 }
 
+/** ADR-340 — refuse to end an order while pieces on its Job Card (or a rework /
+ *  repair card under it) are on QC Hold. Locks the ops placing a hold locks, so
+ *  a hold saved in the same second is either seen here or refused there. */
+async function assertNoQcHoldsOnOrder(
+  tx: DbTransaction,
+  companyId: string,
+  po: { code: string; jobCardId: string },
+  verb: string,
+): Promise<void> {
+  const ops = (await tx.execute(sql`
+    ${jobCardDescendantsCte(po.jobCardId)}
+    SELECT o.job_card_id AS "jobCardId" FROM public.jc_ops o
+     WHERE o.job_card_id IN (SELECT jc_tree.id FROM jc_tree)
+       AND o.company_id = ${companyId}::uuid AND o.deleted_at IS NULL
+     ORDER BY o.id
+       FOR UPDATE OF o
+  `)) as unknown as Array<{ jobCardId: string }>;
+  const jobCardIds = [...new Set(ops.map((o) => o.jobCardId))];
+  await assertNoOpenQcHolds(tx, companyId, { jobCardIds }, `${po.code} cannot be ${verb}`);
+}
+
 /** ADR-184 — the short-close reason must say something. The shared zod schema
  *  only asks for a non-blank string (frozen contract), so the rule lives here:
  *  at least 10 characters after trim, and at least one letter (".........." or
@@ -2676,6 +2701,7 @@ export async function shortCloseProductionOrderTx(
       `${po.code} is fully received into stock (${credited} of ${po.orderQty}) — nothing is short.`,
     );
   }
+  await assertNoQcHoldsOnOrder(tx, companyId, po, 'short closed');
   // Short Closed Qty before and after, by the shared rule (ADR-233).
   const shortBefore = productionOrderShortClosedQty({
     status: po.status as ProductionOrderStatus,

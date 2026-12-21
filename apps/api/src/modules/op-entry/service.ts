@@ -63,7 +63,9 @@ import { codeLabel, labelOf, OP_LOG_TYPE_LABEL } from '../../lib/status-labels';
 import { changedByOtherError } from '../../lib/row-lock';
 import { emitActivityLog } from '../activity-log/service';
 import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
+import { placeQcHoldTx } from '../qc-holds/service';
 import { jcOpRef, logWhen } from './audit';
+import { assertFitsOpQcPending, lockLiveJcOp, openQcOpForEntry } from './qc-op-gate';
 import { RUNNING_OPS_SELECT, toRunningOp } from './running-ops-read';
 import { autoCreateNcFromQcReject } from '../nc-register/cascades';
 import { onRecoveryJobCardQc } from '../nc-register/recovery';
@@ -687,21 +689,6 @@ interface JcOpRow {
 interface AvailabilitySnapshot {
   available: number;
   computedStatus: string;
-}
-
-/** Row-lock one op, live only (ADR-235). Serialises two entries on the same
- *  op (the over-production / over-inspection races) AND a Job Card cancel,
- *  which locks every live op of the card first: an entry that waited behind a
- *  committed cancel finds no live row and is refused. */
-async function lockLiveJcOp(tx: DbTransaction, jcOpId: string): Promise<void> {
-  const locked = (await tx.execute(
-    sql`SELECT 1 FROM public.jc_ops WHERE id = ${jcOpId}::uuid AND deleted_at IS NULL FOR UPDATE`,
-  )) as unknown as unknown[];
-  if (locked.length === 0) {
-    throw new ConflictError(
-      "This operation's Job Card was cancelled or moved to Trash. Refresh the page.",
-    );
-  }
 }
 
 async function loadJcOp(
@@ -1344,42 +1331,8 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
   assertCompanyStoragePath(input.qcReportPath, companyId);
 
   return withUserContext(user, async (tx) => {
-    // Load op + qc_required + qc_call_date in one go (loadJcOp doesn't carry
-    // qcRequired or qcCallDate; rather than bloat its signature, query inline).
-    const opRows = await tx
-      .select({
-        id: jcOps.id,
-        jobCardId: jcOps.jobCardId,
-        opSeq: jcOps.opSeq,
-        opType: jcOps.opType,
-        qcRequired: jcOps.qcRequired,
-        qcCallDate: jcOps.qcCallDate,
-        operation: jcOps.operation,
-      })
-      .from(jcOps)
-      .where(and(eq(jcOps.id, input.jcOpId), eq(jcOps.companyId, companyId)))
-      .limit(1);
-    const op = opRows[0];
-    if (!op) throw new NotFoundError('Operation not found. Refresh the page and try again.');
-    // ADR-182 — no inspection may be recorded on a short-closed order's card.
-    await assertProductionOrderNotShortClosed(tx, op.jobCardId);
-
-    const isQcBearing = op.opType === 'qc' || op.qcRequired;
-    if (!isQcBearing) {
-      throw new ValidationError('This operation has no QC step. Use Complete on Op Entry instead.');
-    }
-
-    // Serialize concurrent QC logs on the SAME op (over-inspection race).
-    // The same row lock also orders this entry against a Job Card routing
-    // edit: updateJobCardTx rewrites every kept op row (the op_seq park step)
-    // and the approval replay locks every op FOR UPDATE first, so once this
-    // returns no routing change on this card is half-done, and the "last op"
-    // read below sees the committed routing (§20.3). No job_cards lock on
-    // purpose: two QC entries on one card would both hold it shared and then
-    // both try to update it (finishJc / cascade) — a deadlock (ADR-220).
-    await lockLiveJcOp(tx, input.jcOpId);
-    await assertJobCardNotPendingCancel(tx, op.jobCardId); // ADR-235
-    await assertJcOpWorkable(tx, companyId, input.jcOpId); // ADR-291 hold / Rev not released
+    // The guards and the op row lock, shared with a hold-only save (ADR-340).
+    const op = await openQcOpForEntry(tx, companyId, input.jcOpId);
 
     // ADR-252 — the report this QC step produces (QC Process Master -> Report
     // Type). A mandatory report must be attached before an entry that accepts
@@ -1413,27 +1366,16 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
       }
     }
 
-    // qc_pending lives in v_jc_op_status — same view that drives the UI.
-    const pendingRows = await tx.execute(sql`
-      SELECT qc_pending FROM public.v_jc_op_status WHERE jc_op_id = ${input.jcOpId}::uuid
-    `);
-    const qcPending = Number(
-      (pendingRows as unknown as Array<{ qc_pending: number }>)[0]?.qc_pending ?? 0,
-    );
-    const total = input.qty + input.rejectQty;
-    if (qcPending <= 0) {
-      throw new ValidationError('Nothing is QC Pending on this operation.');
-    }
-    // ADR-103: NO client-material gate on QC. Client-supplied material never
-    // goes through inspection — a Party GRN is followed straight by an issue,
-    // and Incoming QC has no connection to party_grn at all. The gate belongs
-    // on production (submitOpLog / startOp), which is already capped at the
-    // issued qty; QC here only ever sees what production already produced, so
-    // capping it again would double-count the same restriction.
-    if (total > qcPending) {
-      throw new ValidationError(
-        `Accepted + Deviated (${total}) cannot be more than QC Pending (${qcPending}).`,
-      );
+    // Accepted + Deviated + Hold <= QC Pending − open Hold Qty (ADR-340).
+    const holdQty = input.holdQty ?? 0;
+    if (!Number.isInteger(holdQty)) throw new ValidationError('Hold Qty must be whole pieces.');
+    await assertFitsOpQcPending(tx, companyId, input.jcOpId, {
+      inspected: input.qty + input.rejectQty,
+      newHold: holdQty,
+    });
+    if (holdQty > 0) {
+      const target = { kind: 'jc_op' as const, id: input.jcOpId };
+      await placeQcHoldTx(tx, companyId, target, holdQty, input.holdReason, user);
     }
 
     // Backfill qc_call_date if null. Legacy L3909-3913: most recent prior op's

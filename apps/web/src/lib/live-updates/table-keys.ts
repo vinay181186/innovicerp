@@ -40,6 +40,7 @@ import { qcHistoryKeys } from '@/modules/qc-history/api';
 import { orderOptionKeys } from '@/modules/order-options/api';
 import { routeCardsKeys } from '@/modules/route-cards/api';
 import { salesOrdersKeys } from '@/modules/sales-orders/api';
+import { QC_HOLD_VIEWS } from '@/modules/qc-holds/api';
 import { shopFloorKeys } from '@/modules/shop-floor/api';
 import { soOverviewKeys } from '@/modules/so-overview/api';
 import { soPlanningKeys } from '@/modules/so-planning/api';
@@ -215,6 +216,8 @@ export const LIVE_TABLE_KEYS: Readonly<Record<LiveTable, readonly QueryKey[]>> =
   ],
   delivery_challans: DELIVERY_CHALLAN_VIEWS,
   nc_register: NC_VIEWS,
+  // ADR-340 — a QC Hold placed or released: the same screens this PC refreshes.
+  qc_holds: QC_HOLD_VIEWS,
   // 0227 — the same screens this PC refreshes after its own QC upload.
   qc_documents: QC_DOCUMENT_VIEWS,
   // ML Plan reads the ML BOM tree it was planned from.

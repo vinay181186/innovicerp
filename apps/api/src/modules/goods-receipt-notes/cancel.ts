@@ -41,6 +41,7 @@ import { softDeleteStamp } from '../../lib/audit-trail';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
+import { openQcHoldBlockers } from '../qc-holds/service';
 import { recalcPoHeaderStatus, recalcPoLineReceivedQty } from './cascades';
 
 export interface GrnCancelHead {
@@ -169,6 +170,7 @@ export async function grnSourceReceiptBlockers(
  * Cancel Request service and the preview all call it):
  *  · a line with Incoming QC recorded (QC reversal is not available yet);
  *  · a GRN made by a DC / JW DC / NC replacement receipt (grnSourceReceiptBlockers);
+ *  · an open QC Hold on a line (ADR-340);
  *  · any live NC raised on its lines.
  * A cancelled / trashed / missing GRN has nothing to refuse (the lock step says so).
  */
@@ -198,6 +200,10 @@ export async function grnCancelBlockers(
       reason: `Ln ${l.lineNo} has Incoming QC recorded — QC reversal is not available yet`,
     });
   }
+
+  out.push(
+    ...(await openQcHoldBlockers(tx, companyId, { kind: 'grn_line', ids: lines.map((l) => l.id) })),
+  );
 
   if (!opts.viaReceipt) out.push(...(await grnSourceReceiptBlockers(tx, companyId, head)));
 
