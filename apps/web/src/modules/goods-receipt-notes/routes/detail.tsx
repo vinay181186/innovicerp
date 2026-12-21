@@ -22,6 +22,12 @@ import { undecidedChangesOf, usePendingEditForDoc } from '@/modules/document-edi
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { CancelPendingBanner } from '@/modules/cancel-requests/components/cancel-pending-banner';
 import { AssignTaskButton } from '@/modules/tasks/components/assign-task-button';
+import {
+  type QcHoldReleaseTarget,
+  ReleaseQcHoldDialog,
+  releaseQcHoldItem,
+} from '@/modules/qc-holds/components/release-qc-hold-dialog';
+import { openQcHolds } from '@/modules/qc-holds/lib/qc-hold-rules';
 import { ActionLink } from '@/components/shared/action-link';
 import { useHistoryTab } from '@/components/shared/document-history';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
@@ -81,6 +87,8 @@ function GoodsReceiptNoteDetailPage(): React.JSX.Element {
   const [deleteReason, setDeleteReason] = useState('');
   // ADR-235 — the ONE standard Cancel dialog (docType 'grn').
   const [cancelOpen, setCancelOpen] = useState(false);
+  // ADR-340 — the line whose Release QC Hold dialog is open.
+  const [releaseHold, setReleaseHold] = useState<QcHoldReleaseTarget | null>(null);
   // ADR-197 — this GRN's own History: create, edits (before → after), Incoming
   // QC per line (inspector + accepted qty), delete. Called before the early
   // returns (hooks rule); it waits for the id / code to arrive.
@@ -393,10 +401,24 @@ function GoodsReceiptNoteDetailPage(): React.JSX.Element {
         lines={detail.lines}
         againstPo={againstPo}
         poQtyTotal={account ? account.poQty : null}
+        lineMenu={
+          canInspect && !cancelled
+            ? (l) => [
+                releaseQcHoldItem(
+                  { holds: openQcHolds(l), what: `${detail.code} Ln ${l.lineNo}` },
+                  true,
+                  setReleaseHold,
+                ),
+              ]
+            : null
+        }
       />
 
       <RelatedDocsTabs module="goods-receipt-notes" id={detail.id} extraTabs={[historyTab]} />
 
+      {releaseHold ? (
+        <ReleaseQcHoldDialog target={releaseHold} onClose={() => setReleaseHold(null)} />
+      ) : null}
       {cancelOpen ? (
         <CancelDocDialog
           docType="grn"

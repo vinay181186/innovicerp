@@ -22,6 +22,7 @@ import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { assertJobCardQcHoldsFit } from '../qc-holds/service';
 import { shiftPlanPending } from './service';
 
 export interface ReduceProductionOrderQtyResult {
@@ -165,6 +166,8 @@ export async function reduceProductionOrderQty(
     UPDATE public.job_cards
        SET order_qty = GREATEST(order_qty - ${qty}, 0), updated_at = now(), updated_by = ${user.id}::uuid
      WHERE id = ${po.jobCardId}::uuid`);
+  // ADR-340 — a card whose first op is QC loses QC Pending with its qty.
+  await assertJobCardQcHoldsFit(tx, companyId, po.jobCardId);
 
   const change = { field: 'orderQty', label: 'Order Qty', before, after };
   await emitActivityLog(

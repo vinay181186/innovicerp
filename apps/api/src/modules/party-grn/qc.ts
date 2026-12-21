@@ -18,6 +18,10 @@
 // transaction. While that NC is pending the pieces stay committed to the JWSO
 // line; it is decided as Use As Is (./deviation.ts moves them into Accepted),
 // Return to Customer (a Customer Material Return sends them back) or Scrap.
+//
+// ADR-340 — a line may also (or only) put pieces on QC Hold: they stay in QC
+// Pending. A line that only holds writes the hold and its activity row, nothing
+// else — it is not an inspection.
 
 import {
   ActivityAction,
@@ -36,6 +40,7 @@ import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { autoCreatePartyGrnMaterialNc } from '../nc-register/cascades';
 import { userDisplayName } from '../nc-register/recovery';
+import { assertInspectable, openHoldQtyTx, placeQcHoldTx } from '../qc-holds/service';
 import { bookPartyAccepted } from './deviation';
 import { qcPendingQtyOf } from './qc-state';
 import { loadPartyGrnDetail, requireCompany } from './service';
@@ -119,7 +124,10 @@ export async function qcPartyGrn(
       const at = `${head.code} Ln ${l.lineNo}`;
       // Checked again under the JWSO-line + line locks below; this pass only
       // refuses early, before anything is written.
-      assertFitsQcPending(at, l, q);
+      if (!Number.isInteger(q.holdQty ?? 0)) {
+        throw new ValidationError(`${at}: Hold Qty must be whole pieces.`);
+      }
+      assertFitsQcPending(at, l, 0, q);
       if (q.rejectedQty > 0 && !(q.rejectReason ?? '').trim()) {
         throw new ValidationError(
           `${at}: give a deviation reason for the ${q.rejectedQty} deviated.`,
@@ -204,7 +212,10 @@ export async function qcPartyGrn(
       // (checked under the line lock the reversal also takes).
       await assertNoPendingCancel(tx, 'party_grn_line_qc', l.id);
       await assertNoPendingCancel(tx, 'party_grn_line', l.id);
-      assertFitsQcPending(at, locked, q);
+      const target = { kind: 'party_grn_line' as const, id: l.id };
+      assertFitsQcPending(at, locked, await openHoldQtyTx(tx, companyId, target), q);
+      if (q.holdQty) await placeQcHoldTx(tx, companyId, target, q.holdQty, q.holdReason, user);
+      if (q.acceptedQty + q.rejectedQty === 0) continue; // hold only — nothing inspected
       const rmItem = q.rejectedQty > 0 ? (ncItemByLine.get(l.id) ?? null) : null;
       const qcRemarks = q.qcRemarks?.trim() || null;
       const rejectReason = (q.rejectReason ?? '').trim();
@@ -304,31 +315,36 @@ export async function qcPartyGrn(
       );
     }
 
-    await tx.execute(sql`
-      UPDATE public.party_grn SET updated_at = now(), updated_by = ${userId}::uuid
-       WHERE id = ${head.id}::uuid
-    `);
+    if (input.lines.some((q) => q.acceptedQty + q.rejectedQty > 0)) {
+      await tx.execute(sql`
+        UPDATE public.party_grn SET updated_at = now(), updated_by = ${userId}::uuid
+         WHERE id = ${head.id}::uuid
+      `);
+    }
 
     return loadPartyGrnDetail(tx, companyId, head.id);
   });
 }
 
-/** 0 < accepted + deviated <= the line's QC Pending Qty (received − accepted −
- *  rejected so far). Nothing pending → 409 (someone finished it); too many →
- *  400. The schema already refuses accepted + deviated = 0. */
+/** 0 < accepted + deviated + new hold <= the line's QC Pending Qty (received −
+ *  accepted − rejected so far) less `held`, its open Hold Qty (ADR-340).
+ *  Nothing pending → 409 (someone finished it); too many → 400. */
 function assertFitsQcPending(
   at: string,
   line: { receivedQty: number; acceptedQty: number; rejectedQty: number },
-  q: { acceptedQty: number; rejectedQty: number },
+  held: number,
+  q: { acceptedQty: number; rejectedQty: number; holdQty?: number | undefined },
 ): void {
   const pending = qcPendingQtyOf(line);
   const inspected = q.acceptedQty + q.rejectedQty;
   if (pending <= 0) {
     throw new ConflictError(`${at} is already fully inspected. Refresh the page.`);
   }
-  if (inspected <= 0) {
-    throw new ValidationError(`${at}: enter the Accepted and/or Deviated qty.`);
+  const newHold = q.holdQty ?? 0;
+  if (inspected + newHold <= 0) {
+    throw new ValidationError(`${at}: enter the Accepted, Deviated and/or Hold qty.`);
   }
+  assertInspectable({ at, pending, held, inspected, newHold });
   if (inspected > pending) {
     throw new ValidationError(
       `${at}: Accepted + Deviated (${inspected}) cannot be more than QC Pending (${pending}).`,
