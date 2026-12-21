@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import type { IncomingQcCompletedRow, IncomingQcPendingRow } from './incoming-qc';
 import { sfRawParamSchema } from './list-query';
+import { type QcHold, qcHoldsField } from './qc-hold';
 
 export const qcHistoryPendingRowSchema = z.object({
   jcOpId: z.string().uuid(),
@@ -43,6 +44,8 @@ export const qcHistoryPendingRowSchema = z.object({
   qcAccepted: z.number().int().nonnegative(),
   qcRejected: z.number().int().nonnegative(),
   qcPending: z.number().int().nonnegative(),
+  /** Open QC Holds (ADR-340); their qty is part of qcPending. */
+  qcHolds: qcHoldsField,
   pendSince: z.string().nullable(),
   overdue: z.boolean(),
   // Legacy renderQCDashboard L4135/L4140: client PO line tag + QC call date.
@@ -276,6 +279,8 @@ export interface PartyGrnQcRow {
   /** QC Pending Qty = received − accepted − rejected (0233 partial QC), on
    *  Pending AND Completed rows. Completed row with pendingQty > 0 = Partial. */
   pendingQty: number;
+  /** Open QC Holds (ADR-340); their qty is part of pendingQty. */
+  qcHolds: QcHold[];
   acceptedQty: number;
   rejectedQty: number;
   rejectReason: string | null;

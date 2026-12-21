@@ -53,6 +53,12 @@ import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { postPartyStockMove } from '../../lib/party-stock-ledger';
 import { labelOf } from '../../lib/status-labels';
 import { emitActivityLog } from '../activity-log/service';
+import {
+  assertNoOpenQcHolds,
+  openQcHoldBlockers,
+  openQcHoldsSql,
+  toQcHolds,
+} from '../qc-holds/service';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { PARTY_GRN_SF_COLUMNS } from './sf-columns';
 import { lockSoRow } from '../../lib/assembly-parts';
@@ -408,6 +414,7 @@ export async function loadPartyGrnDetail(
           LEFT JOIN public.items ri ON ri.id = pm.item_id
          WHERE pm.id = ${partyGrnLines.partyMaterialId} AND pm.company_id = ${companyId}::uuid
       )`,
+      qcHolds: openQcHoldsSql('party_grn_line', sql`party_grn_lines.id`),
     })
     .from(partyGrnLines)
     .leftJoin(jobWorkOrderLines, eq(jobWorkOrderLines.id, partyGrnLines.jwLineId))
@@ -430,6 +437,7 @@ export async function loadPartyGrnDetail(
     const l = rowToLine(r.line, r.clientPoLineNo ?? null, {
       rmItemCode: r.rmItemCode ?? null,
       rmItemName: r.rmItemName ?? null,
+      qcHolds: toQcHolds(r.qcHolds),
     });
     return isCancelled ? { ...l, qcPendingQty: 0 } : l;
   });
@@ -455,7 +463,7 @@ export async function getPartyGrnDetail(id: string, user: AuthContext): Promise<
 function rowToLine(
   row: typeof partyGrnLines.$inferSelect,
   clientPoLineNo: string | null,
-  rm: { rmItemCode: string | null; rmItemName: string | null },
+  joined: Pick<PartyGrnLine, 'rmItemCode' | 'rmItemName' | 'qcHolds'>,
 ): PartyGrnLine {
   return {
     id: row.id,
@@ -465,8 +473,8 @@ function rowToLine(
     partyMaterialId: row.partyMaterialId,
     partyMaterialCodeText: row.partyMaterialCodeText,
     partyMaterialName: row.partyMaterialName,
-    rmItemCode: rm.rmItemCode,
-    rmItemName: rm.rmItemName,
+    rmItemCode: joined.rmItemCode,
+    rmItemName: joined.rmItemName,
     receivedQty: row.receivedQty,
     jwLineNoText: row.jwLineNoText,
     // R2 + R4 (ADR-194): real FK to the JWSO line + incoming-QC split.
@@ -482,6 +490,7 @@ function rowToLine(
     rejectedReturnedQty: row.rejectedReturnedQty,
     // Partial Incoming QC (0233): received − accepted − rejected.
     qcPendingQty: qcPendingQtyOf(row),
+    qcHolds: joined.qcHolds,
     remarks: row.remarks,
     createdAt: tsLike(row.createdAt),
     createdBy: row.createdBy,
@@ -896,6 +905,8 @@ function needByJwLine(
  *    pieces were issued to a Job Card (Party Material Issue) or returned to
  *    the customer (Customer Material Return); every live one holding that
  *    material on that line is named.
+ *  · an open QC Hold on a line (ADR-340) — release it first. Also refuses
+ *    Reverse QC on that line (lineIds).
  * A count with no document behind it is reported as out of step.
  */
 export async function partyGrnCancelBlockers(
@@ -906,6 +917,12 @@ export async function partyGrnCancelBlockers(
 ): Promise<CancelBlocker[]> {
   const out: CancelBlocker[] = [];
   const lines = await partyGrnCancelLines(tx, companyId, id, lineIds);
+  out.push(
+    ...(await openQcHoldBlockers(tx, companyId, {
+      kind: 'party_grn_line',
+      ids: lines.map((l) => l.id),
+    })),
+  );
 
   // ADR-324 — the whole-GRN cancel waits for a Reverse QC / Remove line
   // request pending on one of its lines (decide that first).
@@ -1376,6 +1393,15 @@ export async function assertPartyGrnHeaderEditAllowed(
   return dcNo;
 }
 
+/** The edit form sends back every line still waiting for QC; only one that
+ *  really changes is an edit (ADR-340: a held line may be resent as it is). */
+const lineFactsChange = (
+  li: { receivedQty?: number | undefined; remarks?: string | null | undefined },
+  cur: { receivedQty: number; remarks: string | null },
+): boolean =>
+  (li.receivedQty !== undefined && li.receivedQty !== cur.receivedQty) ||
+  (li.remarks !== undefined && (li.remarks ?? '') !== (cur.remarks ?? ''));
+
 /**
  * The body of a Party GRN edit, inside a caller-supplied transaction. Called by
  * updatePartyGrn (which opens the tx and ran the access check) and by the
@@ -1477,6 +1503,16 @@ export async function updatePartyGrnTx(
     if (!isQcUntouched(current)) {
       throw new ConflictError(
         `${at} has already been inspected at Incoming QC — its received qty and remarks can no longer be changed.`,
+      );
+    }
+
+    // ADR-340 — nor a line with pieces on QC Hold (its row is locked above).
+    if (lineFactsChange(li, current)) {
+      await assertNoOpenQcHolds(
+        tx,
+        companyId,
+        { kind: 'party_grn_line', ids: [current.id] },
+        'the line cannot be edited',
       );
     }
 
@@ -1690,8 +1726,10 @@ export async function updatePartyGrnOrStage(
           id: partyGrnLines.id,
           lineNo: partyGrnLines.lineNo,
           qcAt: partyGrnLines.qcAt,
+          receivedQty: partyGrnLines.receivedQty,
           acceptedQty: partyGrnLines.acceptedQty,
           rejectedQty: partyGrnLines.rejectedQty,
+          remarks: partyGrnLines.remarks,
         })
         .from(partyGrnLines)
         .innerJoin(partyGrn, eq(partyGrn.id, partyGrnLines.partyGrnId))
@@ -1730,6 +1768,17 @@ export async function updatePartyGrnOrStage(
           );
         }
       }
+      await assertNoOpenQcHolds(
+        tx,
+        companyId,
+        {
+          kind: 'party_grn_line',
+          ids: (input.lines ?? [])
+            .filter((li) => lineFactsChange(li, byId.get(li.id)!))
+            .map((li) => li.id),
+        },
+        'the line cannot be edited',
+      );
     },
   );
   if (request) return { staged: true, request };

@@ -28,6 +28,7 @@ import { AuthorizationError } from '../../lib/errors';
 import { polSql } from '../../lib/pol';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
+import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { IQC_COMPLETED_SF_COLUMNS, IQC_PENDING_SF_COLUMNS } from './sf-columns';
 
 function dispositionOf(
@@ -140,6 +141,7 @@ export async function getIncomingQc(
         COALESCE(i.name, l.item_name) AS "itemName",
         l.received_qty AS "receivedQty",
         (l.received_qty - l.qc_accepted_qty - l.qc_rejected_qty) AS "pendingQty",
+        ${openQcHoldsSql('grn_line', sql`l.id`)} AS "qcHolds",
         GREATEST(0, (CURRENT_DATE - h.grn_date))::int AS "waitDays",
         -- Created By (ADR-261 rev): the GRN line's creator, else its GRN's.
         ${createdByNameSql(sql`COALESCE(l.created_by, h.created_by)`)} AS "createdByName"
@@ -166,6 +168,7 @@ export async function getIncomingQc(
       itemName: str(r['itemName']),
       receivedQty: Number(r['receivedQty'] ?? 0),
       pendingQty: Number(r['pendingQty'] ?? 0),
+      qcHolds: toQcHolds(r['qcHolds']),
       waitDays: Number(r['waitDays'] ?? 0),
       createdByName: str(r['createdByName']),
     }));

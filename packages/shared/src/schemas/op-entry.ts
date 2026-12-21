@@ -20,6 +20,7 @@ import { OUTSOURCE_STATUSES } from '../enums/outsource-status';
 import { RUNNING_OP_STATUSES } from '../enums/running-op-status';
 import { SHIFTS } from '../enums/shift';
 import { machineSplitSchema } from './machine-split';
+import { QC_HOLD_REASON_ISSUE, qcHoldInputFields, qcHoldReasonGiven } from './qc-hold';
 
 export const opTypeSchema = z.enum(OP_TYPES);
 export const opLogTypeSchema = z.enum(OP_LOG_TYPES);
@@ -648,7 +649,10 @@ export const submitQcLogInputSchema = z
     // Mirrors legacy _qcdAttachReport / _tpiAttachReport (HTML L4180 / L21492).
     qcReportPath: z.string().nullable().optional(),
     qcReportName: z.string().nullable().optional(),
+    // ADR-340 — hold pieces in the same save. Hold only = POST /qc-holds.
+    ...qcHoldInputFields,
   })
+  .refine(qcHoldReasonGiven, QC_HOLD_REASON_ISSUE)
   .refine((i) => i.qty + i.rejectQty > 0, {
     message: 'Enter accepted qty and/or deviated qty (legacy line 3895)',
   });

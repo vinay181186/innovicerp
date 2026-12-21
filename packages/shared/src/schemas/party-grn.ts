@@ -8,6 +8,12 @@
 import { z } from 'zod';
 import { docQcStatusSchema } from './goods-receipt-note';
 import { sfRawParamSchema } from './list-query';
+import {
+  QC_HOLD_REASON_ISSUE,
+  qcHoldInputFields,
+  qcHoldReasonGiven,
+  qcHoldsField,
+} from './qc-hold';
 
 // ─── Read shapes ───────────────────────────────────────────────────────────
 
@@ -50,6 +56,8 @@ export const partyGrnLineSchema = z.object({
   /** Partial Incoming QC (0233): QC Pending Qty = received − accepted −
    *  rejected, computed by the server. 0 = the line is fully inspected. */
   qcPendingQty: z.number().int().nonnegative().default(0),
+  /** Open QC Holds (ADR-340); their qty is part of qcPendingQty. */
+  qcHolds: qcHoldsField,
   remarks: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().uuid(),
@@ -149,13 +157,15 @@ export const partyGrnQcLineInputSchema = z
     /** QC Remarks (migration 0232) — optional on every line. Same length as
      *  the Direct Purchase GRN's qcRemarks. */
     qcRemarks: z.string().trim().max(2000).optional(),
+    ...qcHoldInputFields,
   })
   .refine((l) => l.rejectedQty === 0 || (l.rejectReason?.length ?? 0) > 0, {
     message: 'A deviation reason is required when any quantity is deviated',
     path: ['rejectReason'],
   })
-  .refine((l) => l.acceptedQty + l.rejectedQty > 0, {
-    message: 'Enter the Accepted and/or Deviated qty',
+  .refine(qcHoldReasonGiven, QC_HOLD_REASON_ISSUE)
+  .refine((l) => l.acceptedQty + l.rejectedQty + (l.holdQty ?? 0) > 0, {
+    message: 'Enter the Accepted, Deviated and/or Hold qty',
     path: ['acceptedQty'],
   });
 export const partyGrnQcInputSchema = z.object({

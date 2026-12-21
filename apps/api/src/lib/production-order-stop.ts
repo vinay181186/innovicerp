@@ -110,6 +110,32 @@ export async function assertProductionOrderNotShortClosed(
   if (message) throw new ValidationError(message);
 }
 
+/**
+ * ADR-340 — before a QC Hold is placed on this Job Card's work: refuse when its
+ * Production Order (or an ancestor card's) is closed or short closed, and keep
+ * it from closing until this transaction ends. Both closes lock the order row
+ * FOR UPDATE and then look for open holds, so whichever comes second sees the
+ * other. Take it BEFORE any jc_ops lock (order first, then operations).
+ */
+export async function lockOrderOpenForQcHold(tx: DbTransaction, jobCardId: string): Promise<void> {
+  const orders = (await tx.execute(sql`
+    ${jobCardOrderChainCte(jobCardId)}
+    SELECT po.code, po.status
+      FROM public.production_orders po
+     WHERE po.id IN (SELECT chain.production_order_id FROM chain)
+       AND po.deleted_at IS NULL
+     ORDER BY po.id
+       FOR SHARE OF po
+  `)) as unknown as Array<{ code: string; status: string }>;
+  const ended = orders.find((o) => o.status === 'closed' || o.status === 'short_closed');
+  if (ended) {
+    throw new ValidationError(
+      `Production Order ${ended.code} is ${ended.status === 'closed' ? 'closed' : 'short closed'} — ` +
+        'no pieces can be put on QC Hold.',
+    );
+  }
+}
+
 /*
  * There is deliberately NO guard keyed on a SALES-ORDER line (ADR-182 review).
  * One SO line's plan may now be covered by SEVERAL Production Orders, so

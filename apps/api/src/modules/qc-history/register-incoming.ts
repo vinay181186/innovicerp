@@ -16,6 +16,7 @@ import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
 import { CLIENT_PO_NO_SQL } from './register-facts';
+import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { OP_ORDER_CODE, tsOrNull } from './sql';
 
 /** A GRN's own GRN Type (no Party GRN — that is a different table). */
@@ -118,6 +119,7 @@ export const INC_PENDING_SELECT = sql`
   ${ITEM_CODE} AS "itemCode", ${ITEM_REV} AS "itemRevision",
   ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo", COALESCE(i.name, l.item_name) AS "itemName",
   l.received_qty AS "receivedQty", ${INC_PENDING_QTY} AS "pendingQty",
+  ${openQcHoldsSql('grn_line', sql`l.id`)} AS "qcHolds",
   GREATEST(0, (CURRENT_DATE - h.grn_date))::int AS "waitDays", ${GRN_TYPE_SQL} AS "grnType"`;
 
 export const INC_COMPLETED_SELECT = sql`
@@ -181,6 +183,7 @@ export function toIncPendingRow(r: Raw): IncomingQcPendingRow {
     itemName: s(r['itemName']),
     receivedQty: Number(r['receivedQty'] ?? 0),
     pendingQty: Number(r['pendingQty'] ?? 0),
+    qcHolds: toQcHolds(r['qcHolds']),
     waitDays: Number(r['waitDays'] ?? 0),
     createdAt: tsOrNull(r['createdAt']),
     createdByName: s(r['createdByName']),

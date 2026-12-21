@@ -15,6 +15,7 @@
 //     put-back (LOG-NC-…) or an Incoming QC mirror (those belong to their NC /
 //     GRN and are corrected there);
 //   - an NC was raised on the entry (its rework / scrap trail hangs off it);
+//   - it would leave an op less QC Pending than it has on QC Hold (ADR-340);
 //   - the pieces were already used by the next operation, or already
 //     inspected on this op's own QC step;
 //   - it is a QC entry on the Job Card's LAST op (the pieces went to stock, or
@@ -35,6 +36,7 @@ import { AuthorizationError, NotFoundError, ValidationError } from '../../lib/er
 import { jobCardOrderChainCte } from '../../lib/production-order-link';
 import { assertProductionOrderNotShortClosed } from '../../lib/production-order-stop';
 import { emitActivityLog } from '../activity-log/service';
+import { assertJobCardQcHoldsFit } from '../qc-holds/service';
 import { jcOpRef, logWhen } from './audit';
 import { selectOpLogById } from './service';
 
@@ -339,6 +341,9 @@ export async function reverseOpLog(
         );
       }
     }
+
+    // ADR-340 — held pieces must still be QC Pending, on this op and the next.
+    await assertJobCardQcHoldsFit(tx, companyId, op.jobCardId);
 
     await emitActivityLog(
       tx,

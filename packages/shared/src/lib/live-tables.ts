@@ -37,6 +37,8 @@ export const LIVE_TABLES = [
   'customer_dispatches',
   'delivery_challans',
   'nc_register',
+  // ADR-340 (0276) — a hold / release on the QC registers.
+  'qc_holds',
   // 0227 — newly published.
   'qc_documents',
   'ml_boms',

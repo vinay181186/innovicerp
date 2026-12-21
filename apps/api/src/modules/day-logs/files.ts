@@ -52,8 +52,10 @@ const storeError = (): AppError =>
 
 /** The store answered that it holds no such file — not that it is down. (It says
  *  so with HTTP 400 and its own code 404, or with a plain 404.) */
-export const isGone = (e: { status?: number; statusCode?: string }): boolean =>
-  e.status === 404 || e.statusCode === '404';
+export const isGone = (e: {
+  status?: number | undefined;
+  statusCode?: string | undefined;
+}): boolean => e.status === 404 || e.statusCode === '404';
 
 /** Who is saving. */
 export interface FileOwner {

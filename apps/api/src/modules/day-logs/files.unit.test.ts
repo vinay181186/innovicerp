@@ -1,6 +1,10 @@
 // Day Log files (ADR-341) — the two rules that need no database.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../db/client', () => ({ db: {} }));
+vi.mock('../../lib/supabase-admin', () => ({ supabaseAdmin: {} }));
+
 import { isGone, safeName } from './files';
 
 describe('safeName', () => {
