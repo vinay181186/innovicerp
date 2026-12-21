@@ -101,6 +101,14 @@ describe('check access', () => {
     ]);
   });
 
+  it('prod_pro_close stays out of the menu badge (ADR-342)', () => {
+    const check = (key: string, count: number) =>
+      ({ key, dept: 'production', count, rows: [] }) as never;
+    const out = svc.toDeptBlocks([check('prod_due_week', 3), check('prod_pro_close', 2)]);
+    expect(out.depts[0]!.total).toBe(3);
+    expect(out.depts[0]!.checks.map((x) => x.count)).toEqual([3, 2]);
+  });
+
   it('plan_pgrn_received keeps its own count but stays out of the menu badge', () => {
     const check = (key: string, count: number) =>
       ({
@@ -415,7 +423,7 @@ describe('phase 2 fragments render', () => {
     expect(q).toContain('pro.deleted_at IS NULL');
     expect(q).toContain('pro.cancelled_at IS NOT NULL');
     expect(q).not.toContain('pro.target_date <=');
-    // The finished qty is read once per order.
+    // The finished qty is ONE read of the view for all orders.
     expect(q.split('public.v_jc_op_status').length - 1).toBe(1);
   });
 

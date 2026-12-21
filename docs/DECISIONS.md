@@ -17432,6 +17432,7 @@ read as "still to be made" although it also counts finished pieces that nobody h
 - **Home › Production check `prod_pro_close`** "Production Orders ready to close": running orders with
   Available to Close above 0. The number opens that exact order, not the Close screen by plan, because
   one plan can have several orders. A check may now name its own Qty / Status headings.
+  Not added to the Production menu badge (`prod_due_week` counts the same orders).
 
 ### Consequences
 

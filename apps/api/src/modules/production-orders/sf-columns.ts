@@ -48,10 +48,11 @@ export function productionOrderSfColumns(frags: {
     jcFinishedQty: { sql: frags.jcFinishedQty, type: 'num' },
     // ADR-342 — the SQL twins of the shared rules toListItem returns.
     jcFinishStatus: {
-      sql: proJcFinishStatusSql({
+      // A Cancelled order shows — in this column, so no status matches it.
+      sql: sql`(CASE WHEN ${productionOrders.cancelledAt} IS NULL THEN ${proJcFinishStatusSql({
         orderQty: sql`${productionOrders.orderQty}`,
         jcFinishedQty: frags.jcFinishedQty,
-      }),
+      })} END)`,
       type: 'list',
     },
     availableToClose: {

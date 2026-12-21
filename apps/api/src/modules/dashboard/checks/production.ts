@@ -31,7 +31,7 @@ import { PLAN_PENDING_QTY_SQL, planDerivedStatusSql } from '../../../lib/plan-or
 import { createdKey } from '../../../lib/list-order';
 import { routeCardForItemRevSql } from '../../../lib/route-card-for-rev';
 import {
-  lastOpFinishedQtySql,
+  finishedQtyByJcSql,
   proAvailableToCloseSql,
   proJcFinishStatusSql,
 } from '../../production-orders/close-progress';
@@ -87,8 +87,8 @@ export function planRcPendingSql(c: CheckCtx): SQL {
 }
 
 /** Running (open / partly closed) Production Orders `pro` as check rows; the
- *  two PRO checks differ only in these parts. `lateral` = extra joins. */
-function runningProSql(c: CheckCtx, p: { kind: SQL; qty: SQL; lateral?: SQL; where: SQL }): SQL {
+ *  two PRO checks differ only in these parts. `join` = an extra join. */
+function runningProSql(c: CheckCtx, p: { kind: SQL; qty: SQL; join?: SQL; where: SQL }): SQL {
   return sql`
     SELECT pro.id::text AS row_key, pro.id, pro.code, ${p.kind}::text AS kind,
            ((pro.created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS doc_date,
@@ -108,7 +108,7 @@ function runningProSql(c: CheckCtx, p: { kind: SQL; qty: SQL; lateral?: SQL; whe
     LEFT JOIN public.sales_orders so ON so.id = sol.sales_order_id AND so.deleted_at IS NULL
     LEFT JOIN public.job_work_order_lines jwl ON jwl.id = plans.jw_line_id
     LEFT JOIN public.job_work_orders jw ON jw.id = jwl.job_work_order_id AND jw.deleted_at IS NULL
-    ${p.lateral ?? sql``}
+    ${p.join ?? sql``}
     WHERE pro.company_id = ${c.cid}::uuid AND pro.deleted_at IS NULL
       AND pro.status IN ('open', 'partially_closed')
       AND ${p.where}`;
@@ -123,10 +123,10 @@ export function proDueWeekSql(c: CheckCtx): SQL {
   });
 }
 
-/** ADR-342 — what can be closed right now. OFFSET 0: the finished qty (a view
- *  read) is worked out once per running order, not once per use. */
+/** ADR-342 — what can be closed right now. The finished qty is ONE read of the
+ *  view for all orders, never one per order: this runs on every Home load. */
 export function proReadyToCloseSql(c: CheckCtx): SQL {
-  const jcFinishedQty = sql`jf.finished_qty`;
+  const jcFinishedQty = sql`COALESCE(jf.finished_qty, 0)`;
   const available = proAvailableToCloseSql({
     status: sql`pro.status`,
     cancelledAt: sql`pro.cancelled_at`,
@@ -136,8 +136,7 @@ export function proReadyToCloseSql(c: CheckCtx): SQL {
   return runningProSql(c, {
     kind: proJcFinishStatusSql({ orderQty: sql`pro.order_qty`, jcFinishedQty }),
     qty: available,
-    lateral: sql`CROSS JOIN LATERAL (
-      SELECT ${lastOpFinishedQtySql(sql`pro.job_card_id`)} AS finished_qty OFFSET 0) jf`,
+    join: sql`LEFT JOIN (${finishedQtyByJcSql(c.cid)}) jf ON jf.job_card_id = pro.job_card_id`,
     where: sql`${available} > 0`,
   });
 }
