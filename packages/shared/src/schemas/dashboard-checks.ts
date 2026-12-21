@@ -47,6 +47,7 @@ export const DASH_CHECK_KEYS = [
   'prod_plans_available', // approved Route Card, Pending > 0, no Production Order (plan_to_pro rule)
   'prod_plans_overdue', // same plans, planned_start_date before today
   'prod_due_week', // open / partially closed Production Orders, target_date this week
+  'prod_pro_close', // ADR-342: running Production Orders with Available to Close > 0
   'prod_rc_pending', // plans whose Route Card is missing or waiting approval — dept PLANNING (phase 2 move, key kept)
   'prod_jc_late', // job card not closed, past its Due Date (jc_running rule, late only)
   'prod_ops_ready', // qty waiting at an op, nothing running (ops_ready rule)
@@ -121,6 +122,10 @@ export const dashCheckSchema = z.object({
   /** Column names that differ per check: [document, reference, date].
    *  The others are fixed: Sr · Item · Qty · Status. */
   head: z.tuple([z.string(), z.string(), z.string()]),
+  /** The check's own names for the Qty / Status columns, when those words alone
+   *  are unclear (ADR-342); omitted = "Qty" / "Status". */
+  qtyHead: z.string().optional(),
+  statusHead: z.string().optional(),
   /** First DASH_CHECK_ROW_LIMIT rows, newest created first (ADR-318). */
   rows: z.array(dashCheckRowSchema),
   /** List page behind "View all". */
