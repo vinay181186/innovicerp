@@ -9923,3 +9923,66 @@ export const jwsoLineStatusSnapshots = pgTable(
     }),
   ],
 ).enableRLS();
+
+// ADR-340 (0276) — QC Hold: pieces of one Party GRN line, GRN line or QC
+// operation held at inspection. Held at / by = created_at / created_by; open =
+// released_at IS NULL. Written and read only by modules/qc-holds/service.ts.
+export const qcHolds = pgTable(
+  'qc_holds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    partyGrnLineId: uuid('party_grn_line_id').references(() => partyGrnLines.id, {
+      onDelete: 'cascade',
+    }),
+    goodsReceiptNoteLineId: uuid('goods_receipt_note_line_id').references(
+      () => goodsReceiptNoteLines.id,
+      { onDelete: 'cascade' },
+    ),
+    jcOpId: uuid('jc_op_id').references(() => jcOps.id, { onDelete: 'cascade' }),
+    holdQty: stockQty('hold_qty').notNull(),
+    holdReason: text('hold_reason').notNull(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    releasedBy: uuid('released_by').references((): AnyPgColumn => users.id),
+    releaseNote: text('release_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by')
+      .notNull()
+      .references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      'qc_holds_one_target_check',
+      sql`num_nonnulls(${t.partyGrnLineId}, ${t.goodsReceiptNoteLineId}, ${t.jcOpId}) = 1`,
+    ),
+    check('qc_holds_hold_qty_check', sql`${t.holdQty} > 0`),
+    check('qc_holds_hold_reason_check', sql`btrim(${t.holdReason}) <> ''`),
+    check(
+      'qc_holds_release_check',
+      sql`num_nonnulls(${t.releasedAt}, ${t.releasedBy}, ${t.releaseNote}) IN (0, 3)
+        AND (${t.releaseNote} IS NULL OR btrim(${t.releaseNote}) <> '')`,
+    ),
+    index('qc_holds_party_grn_line_open_idx')
+      .on(t.partyGrnLineId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_grn_line_open_idx')
+      .on(t.goodsReceiptNoteLineId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_jc_op_open_idx')
+      .on(t.jcOpId)
+      .where(sql`${t.releasedAt} is null and ${t.deletedAt} is null`),
+    index('qc_holds_company_idx').on(t.companyId, t.createdAt.desc()),
+    pgPolicy('qc_holds_company_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id()`,
+    }),
+  ],
+).enableRLS();

@@ -21,15 +21,31 @@
 // the row, so a half-typed qty survives Close ▾ / Inspect ▸ exactly as it did
 // before this split. The popup uses the composed `IncomingQcInspectForm`.
 
-import { type IncomingQcPendingRow, shortName } from '@innovic/shared';
+import {
+  type IncomingQcPendingRow,
+  type QcHold,
+  qcInspectableQty,
+  shortName,
+} from '@innovic/shared';
 import { Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QcReportAttach } from '@/components/shared/qc-report-attach';
 import { SearchableSelect } from '@/ui/forms';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { todayIst } from '@/lib/date';
 import { useSession } from '@/lib/session';
 import { useSaveKey } from '@/lib/use-save-key';
+import {
+  QcHoldLineNote,
+  QcHoldQtyField,
+  QcHoldReasonField,
+} from '@/modules/qc-holds/components/qc-hold-fields';
+import {
+  ALL_ON_QC_HOLD,
+  HOLD_ONLY_KEEPS_NO_REMARKS,
+  openQcHolds,
+  overQcLimitText,
+} from '@/modules/qc-holds/lib/qc-hold-rules';
 import { useQcUserOptions } from '@/modules/qc-users/api';
 import { NO_SERVER_SEARCH, qcSelectedLabel, toQcSearchOptions } from '@/modules/qc-users/options';
 import { useSubmitIncomingQc } from '../api';
@@ -52,6 +68,14 @@ export interface IncomingQcInspectState {
   setAccept: (v: string) => void;
   reject: string;
   setReject: (v: string) => void;
+  /** ADR-340 — the third decision: pieces kept back, with a reason. */
+  hold: string;
+  setHold: (v: string) => void;
+  holdReason: string;
+  setHoldReason: (v: string) => void;
+  /** Open holds already on the line, and what is left to inspect. */
+  holds: readonly QcHold[];
+  inspectable: number;
   qcBy: string;
   qcById: string | null;
   pickQcBy: (id: string | null) => void;
@@ -104,6 +128,13 @@ export function useIncomingQcInspect(props: {
   const [qcDate, setQcDate] = useState(openedOn);
   const [accept, setAccept] = useState('');
   const [reject, setReject] = useState('0');
+  const [hold, setHold] = useState('0');
+  const [holdReason, setHoldReason] = useState('');
+  const holds = openQcHolds(o);
+  const inspectable = qcInspectableQty(o.pendingQty, holds);
+  // §20.1 — an instant in-flight latch: isPending only disables the button
+  // after a re-render, so a fast double-click could send two requests.
+  const inFlight = useRef(false);
   // QC By is now picked from the people Access Control marks as QC, not typed.
   // Both halves are kept: `qcBy` is the name that has always been saved on the
   // record, `qcById` is the user it now links to. They only ever move together,
@@ -121,14 +152,16 @@ export function useIncomingQcInspect(props: {
   const [err, setErr] = useState<string | null>(null);
 
   // DIRTY = anything moved off its opening value. The opening values are the
-  // defaults above: today's date, blank accept, reject 0, no picked QC user,
-  // no remarks, no report. The pre-filled QC By NAME is not counted on its own
+  // defaults above: today's date, blank accept, reject 0, hold 0 with no
+  // reason, no picked QC user, no remarks, no report. The pre-filled QC By NAME is not counted on its own
   // — it was put there by the form, not the user — but picking someone in the
   // dropdown is.
   const dirty =
     qcDate !== openedOn ||
     accept !== '' ||
     reject !== '0' ||
+    hold !== '0' ||
+    holdReason !== '' ||
     qcById !== null ||
     remarks !== '' ||
     qcReportPath !== null;
@@ -148,35 +181,53 @@ export function useIncomingQcInspect(props: {
   }
 
   async function doSubmit(): Promise<void> {
+    if (inFlight.current) return;
     setErr(null);
+    if (inspectable <= 0) {
+      setErr(ALL_ON_QC_HOLD);
+      return;
+    }
     const acc = Number(accept || '0');
     const rej = Number(reject || '0');
+    const held = Number(hold || '0');
     // KGS / MTR receipts carry decimals (0172): up to 3 places, like the GRN line.
     const max3dp = (n: number): boolean =>
       Number.isFinite(n) && Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6;
-    if (!max3dp(acc) || acc < 0 || !max3dp(rej) || rej < 0) {
-      setErr('Accepted and Deviated must be 0 or more, with at most 3 decimals.');
+    if (!max3dp(acc) || acc < 0 || !max3dp(rej) || rej < 0 || !max3dp(held) || held < 0) {
+      setErr('Accepted, Deviated and Hold Qty must be 0 or more, with at most 3 decimals.');
       return;
     }
-    const total = Math.round((acc + rej) * 1000) / 1000;
+    const total = Math.round((acc + rej + held) * 1000) / 1000;
     if (total <= 0) {
-      setErr('Enter the Accepted and/or Deviated qty.');
+      setErr('Enter the Accepted, Deviated and/or Hold Qty.');
       return;
     }
-    if (total > o.pendingQty) {
-      setErr(`Accepted + Deviated (${total}) cannot be more than QC Pending (${o.pendingQty}).`);
+    if (total > inspectable) {
+      setErr(overQcLimitText(total, o.pendingQty, holds));
+      return;
+    }
+    const reason = holdReason.trim();
+    if (held > 0 && !reason) {
+      setErr('Hold Reason is required.');
+      return;
+    }
+    const holdOnly = acc + rej === 0;
+    if (holdOnly && (remarks.trim() || qcReportPath)) {
+      setErr(HOLD_ONLY_KEEPS_NO_REMARKS);
       return;
     }
     if (!qcBy.trim()) {
       setErr('Inspected By is required.');
       return;
     }
+    inFlight.current = true;
     try {
       const res = await submit.mutateAsync({
         grnLineId: o.grnLineId,
         input: {
           acceptedQty: acc,
           rejectedQty: rej,
+          ...(held > 0 ? { holdQty: held, holdReason: reason } : {}),
           qcInspectedByName: qcBy.trim(),
           // Only sent when the name came from the dropdown — a seeded or
           // legacy name has no user behind it to link.
@@ -190,13 +241,17 @@ export function useIncomingQcInspect(props: {
       // balance after a partial accept) starts blank, not the just-typed qty.
       setAccept('');
       setReject('0');
+      setHold('0');
+      setHoldReason('');
       setRemarks('');
       setQcReportPath(null);
       setQcReportName(null);
-      toast.ok('QC Inspection saved');
+      toast.ok(holdOnly ? 'QC Hold saved' : 'QC Inspection saved');
       onDone(res.raisedNc ?? undefined);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not save QC Inspection. Try again.');
+    } finally {
+      inFlight.current = false;
     }
   }
 
@@ -211,6 +266,12 @@ export function useIncomingQcInspect(props: {
     setAccept,
     reject,
     setReject,
+    hold,
+    setHold,
+    holdReason,
+    setHoldReason,
+    holds,
+    inspectable,
     qcBy,
     qcById,
     pickQcBy,
@@ -254,7 +315,9 @@ export function IncomingQcInspectFormView(props: {
   onCancel: () => void;
 }): React.JSX.Element {
   const { form, onCancel } = props;
-  const { o } = form;
+  const { o, inspectable } = form;
+  // ADR-340 — every waiting piece is held: nothing to enter until a release.
+  const allHeld = inspectable <= 0;
 
   return (
     <div style={{ padding: '14px 16px', borderTop: '2px solid var(--green)' }}>
@@ -277,6 +340,7 @@ export function IncomingQcInspectFormView(props: {
           Stock only — not linked to a JC op. Wrong GRN?
         </div>
       )}
+      <QcHoldLineNote qcPending={o.pendingQty} holds={form.holds} allHeld={allHeld} />
       <div className="form-grid">
         <div className="form-grp">
           <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>
@@ -308,53 +372,73 @@ export function IncomingQcInspectFormView(props: {
             emptyText="No QC users — set them up in Access Control"
           />
         </div>
-        <div className="form-grp">
-          <label
-            className="form-label"
-            style={{ fontSize: 'var(--fs-xs)', color: 'var(--green2)' }}
-          >
-            Accepted (max {o.pendingQty})
-          </label>
-          <input
-            type="number"
-            className="innovic-input"
-            min={0}
+        {/* The three decisions on one row. */}
+        <div className="form-full form-grid-3">
+          <div className="form-grp">
+            <label
+              className="form-label"
+              style={{ fontSize: 'var(--fs-xs)', color: 'var(--green2)' }}
+            >
+              Accepted (max {inspectable})
+            </label>
+            <input
+              type="number"
+              className="innovic-input"
+              min={0}
+              step="any"
+              max={inspectable}
+              value={form.accept}
+              disabled={allHeld}
+              onChange={(e) => form.setAccept(e.target.value)}
+              placeholder="0"
+              style={{
+                fontSize: 18,
+                fontWeight: 800,
+                color: 'var(--green2)',
+                border: '2px solid var(--green)',
+                textAlign: 'center',
+              }}
+            />
+          </div>
+          <div className="form-grp">
+            <label
+              className="form-label"
+              style={{ fontSize: 'var(--fs-xs)', color: 'var(--red2)' }}
+            >
+              Deviated
+            </label>
+            <input
+              type="number"
+              className="innovic-input"
+              min={0}
+              step="any"
+              max={inspectable}
+              value={form.reject}
+              disabled={allHeld}
+              onChange={(e) => form.setReject(e.target.value)}
+              placeholder="0"
+              style={{
+                fontSize: 18,
+                fontWeight: 800,
+                color: 'var(--red2)',
+                border: '2px solid var(--red)',
+                textAlign: 'center',
+              }}
+            />
+          </div>
+          <QcHoldQtyField
+            value={form.hold}
+            onChange={form.setHold}
+            max={inspectable}
             step="any"
-            max={o.pendingQty}
-            value={form.accept}
-            onChange={(e) => form.setAccept(e.target.value)}
-            placeholder="0"
-            style={{
-              fontSize: 18,
-              fontWeight: 800,
-              color: 'var(--green2)',
-              border: '2px solid var(--green)',
-              textAlign: 'center',
-            }}
+            disabled={allHeld}
           />
         </div>
-        <div className="form-grp">
-          <label className="form-label" style={{ fontSize: 'var(--fs-xs)', color: 'var(--red2)' }}>
-            Deviated
-          </label>
-          <input
-            type="number"
-            className="innovic-input"
-            min={0}
-            step="any"
-            max={o.pendingQty}
-            value={form.reject}
-            onChange={(e) => form.setReject(e.target.value)}
-            placeholder="0"
-            style={{
-              fontSize: 18,
-              fontWeight: 800,
-              color: 'var(--red2)',
-              border: '2px solid var(--red)',
-              textAlign: 'center',
-            }}
-          />
-        </div>
+        <QcHoldReasonField
+          value={form.holdReason}
+          onChange={form.setHoldReason}
+          holding={!allHeld && Number(form.hold) > 0}
+        />
         <div className="form-grp form-full">
           <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>
             Remarks
@@ -392,7 +476,8 @@ export function IncomingQcInspectFormView(props: {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={form.submitting}
+          disabled={form.submitting || allHeld}
+          title={allHeld ? ALL_ON_QC_HOLD : undefined}
           onClick={() => void form.doSubmit()}
         >
           {form.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Submit Inspection

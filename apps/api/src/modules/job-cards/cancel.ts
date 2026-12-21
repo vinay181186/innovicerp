@@ -52,6 +52,7 @@ import {
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
+import { openQcHoldBlockers } from '../qc-holds/service';
 
 export interface JobCardCancelHead {
   id: string;
@@ -189,6 +190,8 @@ export async function jobCardCancelBlockers(
   const out: CancelBlocker[] = [];
   const jcHref = `/job-cards/${id}`;
   const c = sql`${companyId}::uuid`;
+
+  out.push(...(await openQcHoldBlockers(tx, companyId, { jobCardIds: [id] }))); // ADR-340
 
   // Production / QC entries per op, net of reversals (negative rows).
   for (const r of await rows<{ opSeq: number; qty: number }>(

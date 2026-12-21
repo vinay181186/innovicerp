@@ -27,6 +27,11 @@ import { OrderSfFilter } from '@/modules/order-options/components/order-sf-filte
 import { DataTable, Panel, ROW_TINT, type RowMenuItem } from '@/ui/data';
 import { ListFooter } from '@/ui/layout';
 import { qcHistoryKeys } from '@/modules/qc-history/api';
+import {
+  type QcHoldReleaseTarget,
+  ReleaseQcHoldDialog,
+  releaseQcHoldItem,
+} from '@/modules/qc-holds/components/release-qc-hold-dialog';
 import { TpiView } from '@/modules/tpi/components/tpi-view';
 import { IncomingQcInspectModal } from '@/modules/incoming-qc/components/incoming-qc-inspect-modal';
 import { QcCallInspectModal } from './qc-call-inspect-modal';
@@ -42,6 +47,7 @@ import {
   PENDING_HIDDEN,
   type PendingVM,
   pendingColumns,
+  pendingHoldTarget,
   pendingOverdue,
   pendingVmKey,
 } from './qc-call-pending-columns';
@@ -140,6 +146,8 @@ export function QcRegisterScreen(props: {
 
   // A Party GRN line's QC popup (ADR-203) — useQcInspect reads op / GRN calls only.
   const [inspectPgrn, setInspectPgrn] = useState<PartyGrnQcRow | null>(null);
+  // ADR-340 — the call whose Release QC Hold dialog is open.
+  const [releaseHold, setReleaseHold] = useState<QcHoldReleaseTarget | null>(null);
   const pendingRows: PendingVM[] = qc.pendingRows;
   const completedRows: CompletedVM[] = qc.completedRows;
 
@@ -178,7 +186,8 @@ export function QcRegisterScreen(props: {
       : nav({ to: '/job-cards', search: { search: vm.row.jcCode, page: 1 } }));
   };
 
-  // Inspect is the ⋯ row item, hidden for a kind of call this viewer cannot inspect.
+  // The ⋯ items, hidden for a kind of call this viewer cannot inspect.
+  const mayInspect = (vm: PendingVM): boolean => (vm.kind === 'op' ? canEntry : canIncoming);
   const pendingRowMenu = showAction
     ? (vm: PendingVM): RowMenuItem[] => [
         {
@@ -186,9 +195,10 @@ export function QcRegisterScreen(props: {
           label: 'Inspect',
           icon: 'search',
           group: 'workflow',
-          hidden: !(vm.kind === 'op' ? canEntry : canIncoming),
+          hidden: !mayInspect(vm),
           onSelect: () => openInspect(vm),
         },
+        releaseQcHoldItem(pendingHoldTarget(vm), mayInspect(vm), setReleaseHold),
       ]
     : undefined;
 
@@ -388,6 +398,9 @@ export function QcRegisterScreen(props: {
       ) : null}
       {inspectPgrn && canIncoming ? (
         <PgrnQcPopup key={inspectPgrn.partyGrnLineId} row={inspectPgrn} onClose={closeInspect} />
+      ) : null}
+      {releaseHold ? (
+        <ReleaseQcHoldDialog target={releaseHold} onClose={() => setReleaseHold(null)} />
       ) : null}
       {/* ADR-312 — ?pgrn= (Incoming QC only; the register route never sets it). */}
       <LinkedPgrnQc pgrnId={params.pgrn} patch={patchSearch} onClose={closeInspect} />

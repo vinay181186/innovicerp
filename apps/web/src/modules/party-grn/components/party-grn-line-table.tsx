@@ -4,6 +4,8 @@
 
 import type { PartyGrnLine } from '@innovic/shared';
 import { fmtDateTime } from '@/lib/date';
+import { QcPendingWithHold } from '@/modules/qc-holds/components/qc-hold-badge';
+import { openQcHolds } from '@/modules/qc-holds/lib/qc-hold-rules';
 import type { DataTableColumn, RowMenuItem } from '@/ui/data';
 import { PGRN_QC_BADGE, pgrnQcLabel, pgrnQcState, qcPendingQtyOf } from '../lib/qc-state';
 
@@ -122,8 +124,11 @@ export function partyGrnLineColumns(): DataTableColumn<PartyGrnLine>[] {
       nowrap: true,
       render: (l) => {
         const n = qcPendingQtyOf(l);
-        return n > 0 ? n : <span className="text3">—</span>;
+        if (n <= 0) return <span className="text3">—</span>;
+        // ADR-340 — held pieces are part of QC Pending.
+        return <QcPendingWithHold qty={n} holds={openQcHolds(l)} />;
       },
+      filterValue: (l) => qcPendingQtyOf(l),
     },
     {
       id: 'reject_reason',
