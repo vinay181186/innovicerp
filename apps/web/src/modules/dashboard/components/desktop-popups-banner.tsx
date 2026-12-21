@@ -5,8 +5,8 @@
 // The wording is generic, not task-specific (owner). A browser never lets a site
 // switch pop-ups on by itself, so the band asks for the one click.
 // Nothing while loading, where the browser cannot show pop-ups, when the server
-// has no keys, or for someone whose Task Board is hidden (no pop-up would reach
-// them today, §20.5).
+// has no keys, or for someone no pop-up would reach (§20.5): Task Board hidden
+// and no right to close Production Orders (ADR-344).
 
 import { useCanOpen } from '@/components/shared/action-link';
 import { useDesktopPopups } from '@/lib/push/api';
@@ -20,8 +20,15 @@ export const ALLOW_HINT =
 export const BLOCKED_HINT =
   'Click the site-settings icon at the left of the address bar › Notifications › Allow, then reload the page.';
 
+/** Would any pop-up reach this person? Tasks (ADR-309) or Production Orders
+ *  ready to close (ADR-344). The band and the bell switch both ask this. */
+export function useGetsPopups(): boolean {
+  const canOpen = useCanOpen();
+  return canOpen('/task-board') || canOpen('/production-orders/close');
+}
+
 export function DesktopPopupsBanner(): React.JSX.Element | null {
-  const allowed = useCanOpen()('/task-board');
+  const allowed = useGetsPopups();
   const popups = useDesktopPopups();
 
   if (!allowed || (popups.state !== 'off' && popups.state !== 'blocked')) return null;

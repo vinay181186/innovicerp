@@ -47,6 +47,10 @@ import { clientsRoutes } from './modules/clients/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
 import { userPrefsRoutes } from './modules/user-prefs/routes';
 import { pushRoutes } from './modules/push/routes';
+import {
+  startProCloseNoticeJob,
+  stopProCloseNoticeJob,
+} from './modules/production-orders/close-notices';
 import { startPushSender, stopPushSender } from './modules/push/sender';
 import { deliveryChallansRoutes } from './modules/delivery-challans/routes';
 import { itemsRoutes } from './modules/items/routes';
@@ -363,6 +367,16 @@ if (env.NODE_ENV !== 'test') {
   }
 }
 
+// ADR-344 — Production Orders ready to close, every 5 min. Never under test;
+// PRO_CLOSE_NOTICES_ENABLED=false switches it off.
+if (env.NODE_ENV !== 'test') {
+  try {
+    startProCloseNoticeJob(logger);
+  } catch (err) {
+    logger.error({ err }, 'ready-to-close notice timer failed to start; api stays up');
+  }
+}
+
 process.on('SIGTERM', () => {
   void (async () => {
     logger.info('SIGTERM received — shutting down alerts worker + http server');
@@ -370,6 +384,7 @@ process.on('SIGTERM', () => {
       await stopAlertsWorker();
       stopPushSender();
       stopSoStatusSnapshotJob();
+      stopProCloseNoticeJob();
       await app.close();
     } finally {
       process.exit(0);

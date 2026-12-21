@@ -9775,6 +9775,71 @@ export const taskNotices = pgTable(
   ],
 ).enableRLS();
 
+// pro_close_notices (0278, ADR-344): one row per person per Production Order
+// per finished stage (partly / fully finished). Feeds the bell AND the pop-up.
+// recipient_id NULL = a marker, nobody told. Private to the recipient, not
+// live. Written only by production-orders/close-notices.ts (a system timer, so
+// created_by / updated_by are nullable); push_status only by push/sender.ts.
+export const proCloseNotices = pgTable(
+  'pro_close_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    recipientId: uuid('recipient_id').references((): AnyPgColumn => users.id),
+    productionOrderId: uuid('production_order_id')
+      .notNull()
+      .references((): AnyPgColumn => productionOrders.id),
+    kind: text('kind').notNull(),
+    orderQty: integer('order_qty').notNull(),
+    finishedQty: integer('finished_qty').notNull(),
+    stockReceivedQty: integer('stock_received_qty').notNull(),
+    eventAt: timestamp('event_at', { withTimezone: true }).notNull().defaultNow(),
+    pushStatus: text('push_status').notNull().default('pending'),
+    pushAttempts: integer('push_attempts').notNull().default(0),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by').references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    uniqueIndex('pro_close_notices_event_uq')
+      .on(t.productionOrderId, t.recipientId, t.kind, t.orderQty, t.stockReceivedQty)
+      .where(sql`${t.deletedAt} is null and ${t.recipientId} is not null`),
+    uniqueIndex('pro_close_notices_marker_uq')
+      .on(t.productionOrderId, t.kind, t.orderQty, t.stockReceivedQty)
+      .where(sql`${t.deletedAt} is null and ${t.recipientId} is null`),
+    index('pro_close_notices_company_recipient_event_idx')
+      .on(t.companyId, t.recipientId, t.eventAt.desc())
+      .where(sql`${t.deletedAt} is null`),
+    index('pro_close_notices_pending_idx')
+      .on(t.eventAt)
+      .where(sql`${t.pushStatus} = 'pending' and ${t.deletedAt} is null`),
+    check('pro_close_notices_kind_chk', sql`${t.kind} IN ('partly_finished', 'fully_finished')`),
+    check(
+      'pro_close_notices_push_status_chk',
+      sql`${t.pushStatus} IN ('pending', 'sent', 'failed', 'off')`,
+    ),
+    check(
+      'pro_close_notices_marker_chk',
+      sql`${t.recipientId} IS NOT NULL OR ${t.pushStatus} = 'off'`,
+    ),
+    check(
+      'pro_close_notices_qty_chk',
+      sql`${t.finishedQty} > 0 AND ${t.stockReceivedQty} >= 0 AND ${t.pushAttempts} >= 0`,
+    ),
+    pgPolicy('pro_close_notices_self_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id() AND recipient_id = current_user_id()`,
+    }),
+  ],
+).enableRLS();
+
 // push_subscriptions (0257, ADR-309): one row per browser that switched task
 // pop-ups on. An endpoint belongs to one person at a time. Private (self RLS).
 export const pushSubscriptions = pgTable(

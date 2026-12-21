@@ -10,11 +10,20 @@
 
 import { type SQL, sql } from 'drizzle-orm';
 
-export function claimPendingSql(batch: number, backoffMs: number): SQL {
+/** The tables whose rows become pop-ups. Both carry the same push columns:
+ *  task events (ADR-309) and Production Orders ready to close (ADR-344). */
+export type NoticeTable = 'task_notices' | 'pro_close_notices';
+export const noticeTable = (t: NoticeTable): SQL => sql.raw(`public.${t}`);
+
+export function claimPendingSql(
+  batch: number,
+  backoffMs: number,
+  table: NoticeTable = 'task_notices',
+): SQL {
   return sql`
-    UPDATE public.task_notices n SET push_attempts = n.push_attempts + 1
+    UPDATE ${noticeTable(table)} n SET push_attempts = n.push_attempts + 1
     WHERE n.push_status = 'pending' AND n.id IN (
-      SELECT p.id FROM public.task_notices p
+      SELECT p.id FROM ${noticeTable(table)} p
       WHERE p.push_status = 'pending' AND p.deleted_at IS NULL
         AND (p.push_attempts = 0
           OR p.updated_at < now() - (${backoffMs}::int * interval '1 millisecond'))

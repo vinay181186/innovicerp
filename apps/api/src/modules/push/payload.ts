@@ -5,6 +5,10 @@
 
 import {
   type DesktopPopups,
+  docNavPage,
+  type ProCloseFigures,
+  type ProCloseNoticeKind,
+  proCloseNoticeText,
   PUSH_MAX_AGE_HOURS,
   type PushConfigResponse,
   TASK_PRIORITY_LABELS,
@@ -90,6 +94,29 @@ export function buildTaskPushPayload(r: TaskNoticeRow): TaskPushPayload {
     body: clip(body, 300),
     href: clip(taskNoticeHref(r.kind, r.taskId, r.recipientIsCreator), 300),
     actorInitials: initialsOf(r.actorName),
+  });
+}
+
+export interface ProClosePushRow extends ProCloseFigures {
+  noticeId: string;
+  kind: ProCloseNoticeKind;
+  orderId: string;
+  code: string;
+  itemName: string | null;
+}
+
+/** ADR-344: the pop-up for a Production Order ready to close, in the bell's
+ *  own words. */
+export function buildProClosePushPayload(r: ProClosePushRow): TaskPushPayload {
+  const words = proCloseNoticeText(r);
+  const item = r.itemName?.trim();
+  return taskPushPayloadSchema.parse({
+    noticeId: r.noticeId,
+    kind: r.kind,
+    title: clip(`Ready to close · ${r.code}`, 120),
+    body: clip(`${words.charAt(0).toUpperCase()}${words.slice(1)}${item ? `\n${item}` : ''}`, 300),
+    href: docNavPage('production-order', r.orderId),
+    actorInitials: null,
   });
 }
 
