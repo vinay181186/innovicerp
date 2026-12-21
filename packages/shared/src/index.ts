@@ -76,6 +76,7 @@ export * from './schemas/material-grade';
 export * from './schemas/material-size';
 export * from './schemas/machine-loading';
 export * from './schemas/production-dashboard';
+export * from './schemas/qc-hold';
 export * from './schemas/incoming-qc';
 export * from './schemas/qc-user';
 export * from './schemas/production-user';

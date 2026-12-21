@@ -9,6 +9,12 @@
 
 import { z } from 'zod';
 import { sfRawParamSchema } from './list-query';
+import {
+  QC_HOLD_REASON_ISSUE,
+  qcHoldInputFields,
+  qcHoldReasonGiven,
+  qcHoldsField,
+} from './qc-hold';
 
 export const incomingQcPendingRowSchema = z.object({
   grnLineId: z.string().uuid(),
@@ -48,6 +54,8 @@ export const incomingQcPendingRowSchema = z.object({
   // Decimal on KGS / MTR receipts (0172) — up to 3 places, like the GRN line.
   receivedQty: z.number(),
   pendingQty: z.number(),
+  /** Open QC Holds (ADR-340); their qty is part of pendingQty. */
+  qcHolds: qcHoldsField,
   waitDays: z.number().int().nonnegative(),
   /** ADR-261 lead Created On — the GRN line's created_at (else its GRN's).
    *  Filled by the QC Call Register; optional so other feeds need not send it. */
@@ -184,8 +192,10 @@ export const submitIncomingQcInputSchema = z
     qcRemarks: z.string().max(2000).optional(),
     qcReportPath: z.string().optional(),
     qcReportName: z.string().optional(),
+    ...qcHoldInputFields,
   })
-  .refine((v) => v.acceptedQty + v.rejectedQty > 0, {
-    message: 'Enter an accepted and/or deviated quantity',
+  .refine(qcHoldReasonGiven, QC_HOLD_REASON_ISSUE)
+  .refine((v) => v.acceptedQty + v.rejectedQty + (v.holdQty ?? 0) > 0, {
+    message: 'Enter an accepted, deviated and/or hold quantity',
   });
 export type SubmitIncomingQcInput = z.infer<typeof submitIncomingQcInputSchema>;
