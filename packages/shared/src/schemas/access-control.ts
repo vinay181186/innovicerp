@@ -139,6 +139,10 @@ export const userAccessSchema = z.object({
   /** "Undo chain" Special Right (migration 0266): may undo everything holding an
    *  SO / JWSO line from one list. Only an L6 Super Admin may change it. See canUndoChain. */
   undoChain: z.boolean().default(false),
+  /** ADR-345 — whose entries this person sees on the Activity Log page. See
+   *  activityLogUserIds. */
+  activityLogAll: z.boolean().default(false),
+  activityLogUsers: z.array(z.string().uuid()).default([]),
   // Which department this person belongs to. Seeds that department's tier and
   // is what the screens show in place of the old role dropdown. Null for L6 /
   // L7 accounts, which are not departmental, and for anyone not set up yet.
@@ -166,6 +170,10 @@ export const saveUserAccessInputSchema = z.object({
   /** "Undo chain" Special Right (migration 0266): may undo everything holding an
    *  SO / JWSO line from one list. Only an L6 Super Admin may change it. See canUndoChain. */
   undoChain: z.boolean().default(false),
+  /** ADR-345 — whose entries this person sees on the Activity Log page. Left
+   *  out (an old browser tab) = the stored choice is kept. */
+  activityLogAll: z.boolean().optional(),
+  activityLogUsers: z.array(z.string().uuid()).max(500).optional(),
   mainDept: z.string().nullable().default(null),
   // Explicit intent to drop someone out of admin. The derived role makes it
   // possible to demote an admin by saving an empty box, which is a one-click
@@ -245,6 +253,9 @@ export const effectiveAccessSchema = z.object({
   /** "Undo chain" Special Right (migration 0266): may undo everything holding an
    *  SO / JWSO line from one list. Only an L6 Super Admin may change it. See canUndoChain. */
   undoChain: z.boolean().default(false),
+  /** ADR-345 — see activityLogUserIds. Missing reads as own entries only. */
+  activityLogAll: z.boolean().optional(),
+  activityLogUsers: z.array(z.string().uuid()).optional(),
   departments: accessDeptsMapSchema,
   forms: accessFormsMapSchema,
 });
@@ -650,4 +661,22 @@ export function canUndoChain(
 ): boolean {
   if (!eff) return false;
   return eff.fullAccess === true || eff.undoChain === true;
+}
+
+/** ADR-345 — whose entries a person sees on the Activity Log page: `null` =
+ *  everyone's, system entries included; otherwise exactly these user ids, their
+ *  own always among them. Admin, L6 and L7 Auditor read everyone. Says nothing
+ *  about opening the page: that is the `activitylog_view` right. */
+export function activityLogUserIds(
+  eff:
+    | (Pick<EffectiveAccess, 'fullAccess' | 'auditor' | 'activityLogAll'> & {
+        activityLogUsers?: readonly string[] | undefined;
+      })
+    | null
+    | undefined,
+  user: { id: string; role: string },
+): string[] | null {
+  if (user.role === 'admin') return null;
+  if (eff && (eff.fullAccess || eff.auditor || eff.activityLogAll)) return null;
+  return [...new Set([user.id, ...(eff?.activityLogUsers ?? [])])];
 }
