@@ -5,12 +5,25 @@
 // directly via withUserContext — kept out of this module to avoid
 // circular module dependencies.
 
-import type { ActivityAction, ActivityChange, ActivityEntity } from '@innovic/shared';
-import { and, count, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import {
+  ACTIVITY_ENTITIES,
+  ACTIVITY_ENTITY_META,
+  activityEntitySpellings,
+  activityLogUserIds,
+  effectiveFormPerms,
+  type ActivityAction,
+  type ActivityChange,
+  type ActivityEntity,
+  type EffectiveAccess,
+} from '@innovic/shared';
+import { and, count, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { activityLog, users } from '../../db/schema';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { AuthorizationError } from '../../lib/errors';
-import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
+import { readSf, sfOrderBy, sfWhere, type SfColumnMap } from '../../lib/list-query';
+// From my-access, not access-control/service or lib/access: those import this
+// file (emitActivityLog), which would close an import cycle.
+import { getMyAccess } from '../access-control/my-access';
 import type { ActivityLogEntry, ListActivityLogQuery, ListActivityLogResponse } from './schema';
 import { ACTIVITY_LOG_SF_COLUMNS } from './sf-columns';
 
@@ -22,6 +35,7 @@ const requireCompany = (user: AuthContext): string => {
 function rowToEntry(
   r: typeof activityLog.$inferSelect,
   liveFullName: string | null,
+  detail: string,
 ): ActivityLogEntry {
   return {
     id: r.id,
@@ -31,7 +45,7 @@ function rowToEntry(
     userName: r.userName,
     action: r.action,
     entity: r.entity,
-    detail: r.detail,
+    detail,
     refId: r.refId,
     createdAt: r.createdAt.toISOString(),
     // ADR-197: the name snapshotted on the row, else today's full name, else
@@ -54,13 +68,43 @@ function escapeLikeTerm(raw: string): string {
   return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
+/** ADR-345 — the Detail text this person may read. Rupee amounts read "₹ hidden"
+ *  unless the row's document has a form whose price right they hold; an entity
+ *  with no form is always masked. Admin reads the stored text. Returned,
+ *  searched, filtered and sorted through this ONE expression, so an amount
+ *  cannot be found by searching for it. */
+export function activityDetailSql(access: EffectiveAccess, role: string): SQL<string> {
+  if (role === 'admin') return sql<string>`${activityLog.detail}`;
+  const priced = ACTIVITY_ENTITIES.filter((e) => {
+    const form = ACTIVITY_ENTITY_META[e].viewForm;
+    return form !== null && effectiveFormPerms(access, form).price;
+  }).flatMap((e) => activityEntitySpellings(e));
+  // Bracket classes, no backslashes: a template literal would eat them.
+  const masked = sql`regexp_replace(${activityLog.detail}, '₹[[:space:]]*[-−]?[0-9]+(,[0-9]+)*([.][0-9]+)?', '₹ hidden', 'g')`;
+  if (priced.length === 0) return sql<string>`${masked}`;
+  return sql<string>`CASE WHEN ${inArray(activityLog.entity, priced)} THEN ${activityLog.detail} ELSE ${masked} END`;
+}
+
 export async function listActivityLog(
   input: ListActivityLogQuery,
   user: AuthContext,
 ): Promise<ListActivityLogResponse> {
   const companyId = requireCompany(user);
+  const access = await getMyAccess(user);
+  const userIds = activityLogUserIds(access, user);
+  const detailSql = activityDetailSql(access, user.role);
+  const sfColumns: SfColumnMap = {
+    ...ACTIVITY_LOG_SF_COLUMNS,
+    detail: { sql: detailSql, type: 'text' },
+  };
   return withUserContext(user, async (tx) => {
-    const conditions: SQL[] = [eq(activityLog.companyId, companyId)];
+    // ADR-345 — the rows this person may see. Every query below starts here,
+    // the two filter dropdowns included.
+    const base = and(
+      eq(activityLog.companyId, companyId),
+      userIds ? inArray(activityLog.userId, userIds) : undefined,
+    );
+    const conditions: (SQL | undefined)[] = [base];
 
     if (input.search) {
       // Search covers exactly the seven columns the log table (activity-log/
@@ -74,7 +118,7 @@ export async function listActivityLog(
       const searchCondition = or(
         ilike(activityLog.action, pattern),
         ilike(activityLog.entity, pattern),
-        ilike(activityLog.detail, pattern),
+        ilike(detailSql, pattern),
         ilike(activityLog.userName, pattern),
         // The User column shows the person's name (ADR-197): the row's
         // snapshot, or today's full name for rows written before it existed.
@@ -116,20 +160,16 @@ export async function listActivityLog(
     const sf = readSf(input.sf);
     // sfWhere answers `AND (…)`; a leading TRUE makes it one condition.
     if (sf && sf.filters.length > 0) {
-      conditions.push(sql`TRUE ${sfWhere(ACTIVITY_LOG_SF_COLUMNS, sf)}`);
+      conditions.push(sql`TRUE ${sfWhere(sfColumns, sf)}`);
     }
-    const orderBy = sfOrderBy(
-      ACTIVITY_LOG_SF_COLUMNS,
-      sf,
-      sql`${activityLog.ts} DESC, ${activityLog.id} DESC`,
-    );
+    const orderBy = sfOrderBy(sfColumns, sf, sql`${activityLog.ts} DESC, ${activityLog.id} DESC`);
 
     const where = and(...conditions);
     const userNameExpr = sql<string>`COALESCE(${users.fullName}, ${activityLog.userName})`;
 
     const [rows, totals, distinctActions, distinctUsers] = await Promise.all([
       tx
-        .select({ log: activityLog, liveFullName: users.fullName })
+        .select({ log: activityLog, detail: detailSql, liveFullName: users.fullName })
         .from(activityLog)
         .leftJoin(users, eq(users.id, activityLog.userId))
         .where(where)
@@ -146,7 +186,7 @@ export async function listActivityLog(
       tx
         .selectDistinct({ action: activityLog.action })
         .from(activityLog)
-        .where(eq(activityLog.companyId, companyId))
+        .where(base)
         .orderBy(activityLog.action),
       // Distinct {id, name} pairs. NULL ids collapse together — UI shows
       // them as snapshot-only entries (e.g. legacy "Japan"). The name is the
@@ -158,12 +198,12 @@ export async function listActivityLog(
         })
         .from(activityLog)
         .leftJoin(users, eq(users.id, activityLog.userId))
-        .where(eq(activityLog.companyId, companyId))
+        .where(base)
         .orderBy(userNameExpr),
     ]);
 
     return {
-      entries: rows.map((r) => rowToEntry(r.log, r.liveFullName)),
+      entries: rows.map((r) => rowToEntry(r.log, r.liveFullName, r.detail)),
       total: totals[0]?.value ?? 0,
       limit: input.limit,
       offset: input.offset,
