@@ -8,6 +8,7 @@ import {
   canAdvanceForm,
   canDeleteForm,
   canDeleteRecords,
+  activityLogUserIds,
   canUndoChain,
   cascadeFormPerms,
   effectiveAccessSchema,
@@ -303,5 +304,26 @@ describe('Delete tick (ADR-335)', () => {
   it('a row stored before ADR-335 parses with delete false', () => {
     const old = accessFormPermsSchema.parse({ view: true, entry: true, edit: true });
     expect(old.delete).toBe(false);
+  });
+});
+
+describe('activityLogUserIds (ADR-345)', () => {
+  const me = { id: 'me', role: 'manager' };
+  const eff = { fullAccess: false, auditor: false };
+  it('own entries only when nothing is set, and with no access row', () => {
+    expect(activityLogUserIds(eff, me)).toEqual(['me']);
+    expect(activityLogUserIds(null, me)).toEqual(['me']);
+  });
+  it('the chosen users plus own, each once', () => {
+    expect(activityLogUserIds({ ...eff, activityLogUsers: ['a', 'me', 'a'] }, me)).toEqual([
+      'me',
+      'a',
+    ]);
+  });
+  it('everyone for All users, L6, L7 Auditor and admin', () => {
+    expect(activityLogUserIds({ ...eff, activityLogAll: true }, me)).toBeNull();
+    expect(activityLogUserIds({ ...eff, fullAccess: true }, me)).toBeNull();
+    expect(activityLogUserIds({ ...eff, auditor: true }, me)).toBeNull();
+    expect(activityLogUserIds(eff, { id: 'x', role: 'admin' })).toBeNull();
   });
 });

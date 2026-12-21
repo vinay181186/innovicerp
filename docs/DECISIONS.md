@@ -17462,7 +17462,9 @@ its migrations.
 - The TEST database is reached through `localhost:15432` (`release/vps-test-tunnel.sh`). The API test
   suite now refuses `localhost:15433`, the production tunnel: before, any localhost address passed.
 - `release-prod.sh` brings TEST up to date with the same command.
-- The old site stays for one week as a fallback, then forwards to the new address.
+- The old site (innovic-erp.pages.dev) stays online as it is and no longer gets new code (owner
+  2026-12-21, replacing "forwards after one week"): the push trigger of `deploy-web-test.yml` is
+  removed and the Railway service `api-test` is disconnected from GitHub.
 
 ### Alternatives Considered
 
@@ -17474,3 +17476,74 @@ its migrations.
 
 - The scripts live in `release/`, outside the repo, and work from this PC only.
 - Old e2e specs still name the old address; change each when it is next used.
+
+## ADR-344: Production is told when a Production Order is ready to close (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+ADR-342 shows on Home which orders can be closed, but nobody is told when a new one appears. On the
+day of the decision 23 of 120 running orders were waiting, 19 of them fully finished.
+
+### Decision
+
+- Everyone who may close a Production Order (`prodorder_create` Advance, Super Admin and Full Access
+  included) gets a bell note and, where switched on, a desktop pop-up.
+- **When:** the first finished pieces; again after a part close once more pieces are finished; and once
+  when fully finished (once more if the PRO Qty changes). Not on every entry.
+- The figure is ADR-342's Available to Close, read every 5 minutes for all running orders
+  (`production-orders/close-notices.ts`). `PRO_CLOSE_NOTICES_ENABLED=false` switches it off.
+- One `pro_close_notices` row (0278) per person per stage feeds both. The newest note of an order reads
+  the live figures, so it stops asking once the order is closed, cancelled or the qty is reversed.
+- Orders already waiting at release are marked in the migration and make no message.
+- The system never closes and never says when to Finish Short: the note only offers it (ADR-342).
+
+### Alternatives Considered
+
+- A hook on every save that moves finished qty: rejected. Op Entry, QC, OSP receipts, NC recovery and
+  each reversal would all need one, and a missed one is silent.
+- Reusing `task_notices`: rejected. Its rows belong to a task.
+
+### Consequences
+
+- A message can come up to 5 minutes after the entry.
+- The pop-up band now also shows to someone whose Task Board is hidden but who may close orders.
+
+## ADR-345: The Activity Log shows a person only the users chosen for them (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan and the mockup).
+
+### Context
+
+The `activitylog_view` right (ADR-257) decides who opens the Activity Log, but whoever opened it read
+everyone's entries. So only Super Admins had it. The owner wants to give the page to some people and
+choose, per person, whose entries they see.
+
+### Decision
+
+- Access Control › Configure › Tasks › Activity Log gains **Can see entries of**: `All users` or
+  `Selected users`. Own entries are always included. Nothing chosen = own entries only.
+- Stored on `user_access` (0279): `activity_log_all`, `activity_log_users`. One rule,
+  `activityLogUserIds` in `packages/shared`. L6, L7 Auditor and the admin role see everyone; system
+  entries (no user) show only to them and to `All users`.
+- `listActivityLog` applies it inside the query to the rows, the count and both filter lists, so a
+  typed link, a search or an export cannot get around it.
+- Amounts in the Detail text (and the two wordings that print one without ₹) read `₹ hidden` for someone without See ₹ on that
+  document's page. Search and column filters match the hidden text, not the amount.
+- The database policy that let any login read the whole log directly is removed. The API is the only
+  reader.
+- A save without the two fields (an old tab) keeps the stored choice. Every change is logged by name.
+
+### Alternatives Considered
+
+- Choosing a department instead of users: rejected. The owner asked for particular people.
+- Filtering on the screen: rejected. The entries would still reach the browser.
+
+### Consequences
+
+- The History tab of a document is unchanged: it follows the document's own right and shows everyone.
+  History of a type with no page of its own (User, Task) follows the Activity Log's right and choice.
+- A new employee is not added to anyone's list by itself, except for `All users`.

@@ -1,12 +1,12 @@
 name: Deploy Web (TEST) → innovic-erp.pages.dev
 
-# Auto-deploys the React web app to the TEST Cloudflare Pages project on every
-# push to the `test` branch. Mirrors deploy-web.yml, which does the same for
-# `main` → production. See docs/DOMAIN-CUTOVER.md.
+# OLD test site. A push to `test` no longer updates it (owner 2026-12-21,
+# ADR-343): TEST is test.innovicerp.com, updated by release/deploy-test.sh. The
+# old site stays online as it is. Manual "Run workflow" only.
 #
 # TEST stack (created 2026-09-06, completely separate from production):
 #   web  innovic-erp.pages.dev        Pages project `innovic-erp`
-#   api  api-test-production-19ca     Railway service `api-test` (watches `test`)
+#   api  api-test-production-19ca     Railway service `api-test` (no longer watches `test`)
 #   db   uitsrhyulidubnddzcex         Supabase INNOVICERP-TEST (empty)
 #
 # The VITE_* values below are hard-coded rather than read from secrets: they are
@@ -16,14 +16,6 @@ name: Deploy Web (TEST) → innovic-erp.pages.dev
 # GitHub secrets to create or keep in sync.
 
 on:
-  push:
-    branches: [test]
-    paths:
-      - 'apps/web/**'
-      - 'packages/shared/**'
-      - 'pnpm-lock.yaml'
-      - 'package.json'
-      - '.github/workflows/deploy-web-test.yml'
   workflow_dispatch: {} # manual "Run workflow" — redeploys current test regardless of paths
 
 concurrency:

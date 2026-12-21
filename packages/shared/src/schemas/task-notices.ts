@@ -12,6 +12,7 @@
 //   Private to-dos (created_by = assigned_to) never make a notice.
 //   Day Log reply on an already-open task (re-ping) makes NO notice.
 import { z } from 'zod';
+import { PRO_CLOSE_NOTICE_KINDS } from './pro-close-notices';
 
 export const TASK_NOTICE_KINDS = ['task_assigned', 'task_completed', 'task_cancelled'] as const;
 export const taskNoticeKindSchema = z.enum(TASK_NOTICE_KINDS);
@@ -33,7 +34,8 @@ export const PUSH_RETRY_BACKOFF_MS = 15_000;
 /** What the service worker receives and shows. Built only by the API. */
 export const taskPushPayloadSchema = z.object({
   noticeId: z.string().uuid(),
-  kind: taskNoticeKindSchema,
+  /** A task event, or a Production Order ready to close (ADR-344). */
+  kind: z.enum([...TASK_NOTICE_KINDS, ...PRO_CLOSE_NOTICE_KINDS]),
   /** Pop-up heading, e.g. "New task for you · TSK-00123". */
   title: z.string().max(120),
   /** Pop-up body lines. */

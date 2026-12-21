@@ -4165,11 +4165,8 @@ export const activityLog = pgTable(
       'activity_log_changes_is_array',
       sql`${t.changes} IS NULL OR jsonb_typeof(${t.changes}) = 'array'`,
     ),
-    pgPolicy('activity_log_company_read', {
-      for: 'select',
-      to: 'authenticated',
-      using: sql`company_id = current_company_id()`,
-    }),
+    // No SELECT policy (0279, ADR-345): the log is read only through the API,
+    // which limits each person to the users chosen for them.
     pgPolicy('activity_log_manager_insert', {
       for: 'insert',
       to: 'authenticated',
@@ -8529,6 +8526,14 @@ export const userAccess = pgTable(
     // JWSO line from one list. Only an L6 Super Admin may change it
     // (saveUserAccess). Full Access implies it; no admin-role bypass.
     undoChain: boolean('undo_chain').notNull().default(false),
+    // ADR-345 (0279) — whose entries this person sees on the Activity Log page:
+    // everyone's, or the chosen users' (own always included). Read through
+    // activityLogUserIds in shared.
+    activityLogAll: boolean('activity_log_all').notNull().default(false),
+    activityLogUsers: uuid('activity_log_users')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     // Which department this person belongs to (0101). Picking it seeds that
     // department's tier; changing it clears the old one and seeds the new.
     // Stored rather than derived because "main" and "extra" departments look
@@ -9768,6 +9773,73 @@ export const taskNotices = pgTable(
     ),
     check('task_notices_push_attempts_chk', sql`${t.pushAttempts} >= 0`),
     pgPolicy('task_notices_self_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id() AND recipient_id = current_user_id()`,
+    }),
+  ],
+).enableRLS();
+
+// pro_close_notices (0278, ADR-344): one row per person per Production Order
+// per finished stage (partly / fully finished). Feeds the bell AND the pop-up.
+// recipient_id NULL = a marker, nobody told. Private to the recipient, not
+// live. Written only by production-orders/close-notices.ts (a system timer, so
+// created_by / updated_by are nullable); push_status only by push/sender.ts.
+export const proCloseNotices = pgTable(
+  'pro_close_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    recipientId: uuid('recipient_id').references((): AnyPgColumn => users.id),
+    productionOrderId: uuid('production_order_id')
+      .notNull()
+      .references((): AnyPgColumn => productionOrders.id),
+    kind: text('kind').notNull(),
+    orderQty: integer('order_qty').notNull(),
+    finishedQty: integer('finished_qty').notNull(),
+    stockReceivedQty: integer('stock_received_qty').notNull(),
+    eventAt: timestamp('event_at', { withTimezone: true }).notNull().defaultNow(),
+    pushStatus: text('push_status').notNull().default('pending'),
+    pushAttempts: integer('push_attempts').notNull().default(0),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** Nothing was left to close after this notice: later pieces are news. */
+    clearedAt: timestamp('cleared_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by').references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    uniqueIndex('pro_close_notices_event_uq')
+      .on(t.productionOrderId, t.recipientId, t.kind, t.orderQty, t.finishedQty, t.stockReceivedQty)
+      .where(sql`${t.deletedAt} is null and ${t.recipientId} is not null`),
+    uniqueIndex('pro_close_notices_marker_uq')
+      .on(t.productionOrderId, t.kind, t.orderQty, t.finishedQty, t.stockReceivedQty)
+      .where(sql`${t.deletedAt} is null and ${t.recipientId} is null`),
+    index('pro_close_notices_company_recipient_event_idx')
+      .on(t.companyId, t.recipientId, t.eventAt.desc())
+      .where(sql`${t.deletedAt} is null`),
+    index('pro_close_notices_pending_idx')
+      .on(t.eventAt)
+      .where(sql`${t.pushStatus} = 'pending' and ${t.deletedAt} is null`),
+    check('pro_close_notices_kind_chk', sql`${t.kind} IN ('partly_finished', 'fully_finished')`),
+    check(
+      'pro_close_notices_push_status_chk',
+      sql`${t.pushStatus} IN ('pending', 'sent', 'failed', 'off')`,
+    ),
+    check(
+      'pro_close_notices_marker_chk',
+      sql`${t.recipientId} IS NOT NULL OR ${t.pushStatus} = 'off'`,
+    ),
+    check(
+      'pro_close_notices_qty_chk',
+      sql`${t.finishedQty} > 0 AND ${t.stockReceivedQty} >= 0 AND ${t.pushAttempts} >= 0`,
+    ),
+    pgPolicy('pro_close_notices_self_read', {
       for: 'select',
       to: 'authenticated',
       using: sql`company_id = current_company_id() AND recipient_id = current_user_id()`,

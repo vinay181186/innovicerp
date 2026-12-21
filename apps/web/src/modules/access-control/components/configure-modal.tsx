@@ -67,7 +67,7 @@ import {
   type UserAccess,
 } from '@innovic/shared';
 import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Loader2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isDeleteTickForm, useMyAccess } from '@/lib/access-control';
 import { useOpenedVersion } from '@/lib/use-opened-version';
 import { useRecordWatch } from '@/lib/use-record-watch';
@@ -76,6 +76,7 @@ import { useFetchUserAccess, useSaveUserAccess, useUserAccess, useUserAccessList
 import { roleLabel } from '@/lib/role-label';
 import { Banner, Modal, useToast } from '@/ui/feedback';
 import { SearchableSelect } from '@/ui/forms';
+import { ActivityLogScope, Seg } from './activity-log-scope';
 
 interface Props {
   userId: string;
@@ -281,6 +282,9 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
   // line from one list. Only an L6 Super Admin may tick or untick it, so for
   // anyone else the box is read-only and a copy / paste keeps the loaded value.
   const [undoChain, setUndoChain] = useState(false);
+  // ADR-345 — whose entries this person sees on the Activity Log page.
+  const [activityLogAll, setActivityLogAll] = useState(false);
+  const [activityLogUsers, setActivityLogUsers] = useState<string[]>([]);
   const myAccess = useMyAccess();
   const callerIsL6 = myAccess.data?.fullAccess === true;
   // Special Rights section fold. UI-only, never saved: opens unfolded every
@@ -346,6 +350,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     setDrawingPrint(m.drawingPrint);
     setDrawingRelease(m.drawingRelease);
     setUndoChain(m.undoChain);
+    setActivityLogAll(m.activityLogAll);
+    setActivityLogUsers(m.activityLogUsers);
     setMainDept(m.mainDept ?? '');
     const tiers = loadDeptTiers(m.departments);
     setDepartments(tiers);
@@ -369,6 +375,9 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     setDrawingPrint(src.drawingPrint);
     setDrawingRelease(src.drawingRelease);
     if (callerIsL6) setUndoChain(src.undoChain);
+    // This person's own entries are always included, so their id is never listed.
+    setActivityLogAll(src.activityLogAll);
+    setActivityLogUsers(src.activityLogUsers.filter((id) => id !== userId));
     setMainDept(src.mainDept ?? '');
     const tiers = loadDeptTiers(src.departments);
     setDepartments(tiers);
@@ -380,7 +389,7 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     const who = userList.data?.items.find((u) => u.userId === copyFromId);
     setCopiedFrom(who?.userName ?? who?.userEmail ?? 'the selected user');
     setCopyFromId(null);
-  }, [copyFromId, copySource.data, userList.data, callerIsL6]);
+  }, [copyFromId, copySource.data, userList.data, callerIsL6, userId]);
 
   // "Standard" means neither of the two whole-account flags is on, so the
   // per-department tiers below are what count.
@@ -598,6 +607,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
       drawingPrint,
       drawingRelease,
       undoChain,
+      activityLogAll,
+      activityLogUsers,
       mainDept: mainDept || null,
       departments,
       forms,
@@ -649,6 +660,9 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
     // default it to false and silently untick the person. Keep it then.
     const pastedUndo = (parsed as { undoChain?: unknown } | null)?.undoChain;
     if (callerIsL6 && typeof pastedUndo === 'boolean') setUndoChain(pastedUndo);
+    // Copied before ADR-345: no keys, so the current choice stays.
+    if (m.activityLogAll !== undefined) setActivityLogAll(m.activityLogAll);
+    if (m.activityLogUsers) setActivityLogUsers(m.activityLogUsers.filter((id) => id !== userId));
     setMainDept(m.mainDept ?? '');
     const tiers = loadDeptTiers(m.departments);
     setDepartments(tiers);
@@ -690,6 +704,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
           drawingPrint,
           drawingRelease,
           undoChain,
+          activityLogAll,
+          activityLogUsers,
           mainDept: mainDept || null,
           confirmAdminChange,
           departments,
@@ -783,6 +799,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
             drawingPrint: data.drawingPrint,
             drawingRelease: data.drawingRelease,
             undoChain: data.undoChain,
+            activityLogAll: data.activityLogAll,
+            activityLogUsers: data.activityLogUsers,
             departments: loadDeptTiers(data.departments),
             forms: fillForms(data.forms),
           })
@@ -800,6 +818,8 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
       drawingPrint,
       drawingRelease,
       undoChain,
+      activityLogAll,
+      activityLogUsers,
       departments,
       forms,
     }) !== loadedSnapshot;
@@ -1529,177 +1549,201 @@ export function ConfigureAccessModal({ userId, userName, onClose }: Props): Reac
                           // "Hide page" cascades in the UI too: with View removed,
                           // the other boxes read as off and are not clickable.
                           const pageHidden = offDept && cur.viewOff === true;
+                          const rowBg = i % 2 ? 'var(--bg3)' : 'var(--bg2)';
+                          // ADR-345: the line shows while the View box reads ticked.
+                          const showLogScope =
+                            f.key === 'activitylog_view' &&
+                            !pageHidden &&
+                            (fullAccess || auditor || base.view || own.view);
                           return (
-                            <div
-                              key={f.key}
-                              style={{
-                                display: 'grid',
-                                gridTemplateColumns: FORM_GRID,
-                                alignItems: 'center',
-                                padding: '4px 12px 4px 30px',
-                                background: i % 2 ? 'var(--bg3)' : 'var(--bg2)',
-                              }}
-                            >
-                              <span style={{ fontSize: 'var(--fs-sm)' }}>{f.label}</span>
-                              {ACTIONS.map((action) => {
-                                // ── ADR-335: the 🗑 Delete box. Only on Item /
-                                // Customer / Vendor Master; every other row keeps
-                                // an empty cell so the grid never shifts.
-                                if (action === 'delete') {
-                                  if (!isDeleteTickForm(f.key)) return <span key={action} />;
-                                  const delAuditorLock = auditor && !fullAccess;
-                                  const delForcedByHide = pageHidden;
-                                  const delChecked =
+                            <Fragment key={f.key}>
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: FORM_GRID,
+                                  alignItems: 'center',
+                                  padding: '4px 12px 4px 30px',
+                                  background: rowBg,
+                                }}
+                              >
+                                <span style={{ fontSize: 'var(--fs-sm)' }}>{f.label}</span>
+                                {ACTIONS.map((action) => {
+                                  // ── ADR-335: the 🗑 Delete box. Only on Item /
+                                  // Customer / Vendor Master; every other row keeps
+                                  // an empty cell so the grid never shifts.
+                                  if (action === 'delete') {
+                                    if (!isDeleteTickForm(f.key)) return <span key={action} />;
+                                    const delAuditorLock = auditor && !fullAccess;
+                                    const delForcedByHide = pageHidden;
+                                    const delChecked =
+                                      fullAccess ||
+                                      (!delAuditorLock && !delForcedByHide && cur.delete);
+                                    // Only L6 may GIVE it: an unticked box is locked
+                                    // for anyone else, a ticked one may still be
+                                    // unticked.
+                                    const delL6Lock = !callerIsL6 && !cur.delete;
+                                    const delLocked =
+                                      disabled ||
+                                      fullAccess ||
+                                      delAuditorLock ||
+                                      delForcedByHide ||
+                                      delL6Lock;
+                                    return (
+                                      <span key={action} style={{ textAlign: 'center' }}>
+                                        <input
+                                          type="checkbox"
+                                          aria-label={`${ACTION_LABEL.delete} — ${f.label}`}
+                                          disabled={delLocked}
+                                          checked={delChecked}
+                                          onChange={() => toggleAction(f.key, 'delete', false)}
+                                          title={
+                                            fullAccess
+                                              ? 'Included in L6 Super Admin'
+                                              : delAuditorLock
+                                                ? AUDITOR_LOCK_TITLE
+                                                : delForcedByHide
+                                                  ? 'Page is hidden (View removed). Tick View to use this page again.'
+                                                  : delL6Lock
+                                                    ? DELETE_LOCK_TITLE
+                                                    : cur.delete
+                                                      ? 'Delete given on this page. Click to take it away.'
+                                                      : ACTION_HINT.delete
+                                          }
+                                          style={{
+                                            width: 16,
+                                            height: 16,
+                                            accentColor: ACTION_COLOR.delete,
+                                          }}
+                                        />
+                                      </span>
+                                    );
+                                  }
+                                  const isPrice = action === 'price';
+                                  // Does the department TIER grant this action?
+                                  // (Money follows tierSeesPrice, already folded
+                                  // into `base.price`.)
+                                  const tierGrants =
                                     fullAccess ||
-                                    (!delAuditorLock && !delForcedByHide && cur.delete);
-                                  // Only L6 may GIVE it: an unticked box is locked
-                                  // for anyone else, a ticked one may still be
-                                  // unticked.
-                                  const delL6Lock = !callerIsL6 && !cur.delete;
-                                  const delLocked =
+                                    (auditor && (action === 'view' || isPrice)) ||
+                                    base[action];
+                                  // Which actions behave as a single per-page toggle
+                                  // against the tier: money everywhere (long-standing),
+                                  // everything on an OFF-switch department.
+                                  const offCapable = isPrice || offDept;
+                                  // Removed for this page = the OFF flag is set AND
+                                  // the tier actually grants it (nothing to remove
+                                  // otherwise).
+                                  const removed = tierGrants && cur[OFF_FIELD[action]] === true;
+                                  // Added above the tier = a hand tick where the tier
+                                  // gives nothing.
+                                  const added = !tierGrants && own[action];
+                                  // With the page hidden, the non-View boxes are
+                                  // forced off and not clickable.
+                                  const forcedByHide = pageHidden && action !== 'view';
+                                  // ADR-232: an L7 Auditor is view-only — every
+                                  // write box reads unticked and locked, whatever
+                                  // is stored (what is saved is not touched).
+                                  const auditorLock =
+                                    auditor &&
+                                    !fullAccess &&
+                                    AUDITOR_LOCKED_ACTIONS.includes(action);
+                                  // Locked: non-standard access levels lock the lot;
+                                  // a tier-granted box stays locked ONLY where it is
+                                  // not off-capable (the classic grey tick).
+                                  const locked =
                                     disabled ||
                                     fullAccess ||
-                                    delAuditorLock ||
-                                    delForcedByHide ||
-                                    delL6Lock;
+                                    auditorLock ||
+                                    forcedByHide ||
+                                    (tierGrants && !offCapable);
+                                  const checked =
+                                    !auditorLock &&
+                                    !forcedByHide &&
+                                    !removed &&
+                                    (tierGrants || own[action]);
+                                  // A quiet neutral cue — NOT the old red ✕ — on any box
+                                  // that differs from the tier, so "off on purpose" never
+                                  // looks like "off by default". Grey dot = switched off
+                                  // for this page (money-hide included, any department);
+                                  // blue dot = added above the tier (OFF-switch depts).
+                                  // A plain empty box is just the tier — no dot.
+                                  const marker = removed
+                                    ? 'removed'
+                                    : added && offDept
+                                      ? 'added'
+                                      : null;
                                   return (
                                     <span key={action} style={{ textAlign: 'center' }}>
                                       <input
                                         type="checkbox"
-                                        aria-label={`${ACTION_LABEL.delete} — ${f.label}`}
-                                        disabled={delLocked}
-                                        checked={delChecked}
-                                        onChange={() => toggleAction(f.key, 'delete', false)}
+                                        disabled={locked}
+                                        checked={checked}
+                                        onChange={() => toggleAction(f.key, action, tierGrants)}
                                         title={
-                                          fullAccess
-                                            ? 'Included in L6 Super Admin'
-                                            : delAuditorLock
-                                              ? AUDITOR_LOCK_TITLE
-                                              : delForcedByHide
-                                                ? 'Page is hidden (View removed). Tick View to use this page again.'
-                                                : delL6Lock
-                                                  ? DELETE_LOCK_TITLE
-                                                  : cur.delete
-                                                    ? 'Delete given on this page. Click to take it away.'
-                                                    : ACTION_HINT.delete
+                                          auditorLock
+                                            ? AUDITOR_LOCK_TITLE
+                                            : forcedByHide
+                                              ? 'Page is hidden (View removed). Tick View to use this page again.'
+                                              : removed
+                                                ? isPrice
+                                                  ? 'Money hidden on this page. Click to show it again.'
+                                                  : `Removed for this page. Click to restore what the ${f.dept} tier (${deptTierKey}) grants.`
+                                                : offCapable &&
+                                                    tierGrants &&
+                                                    deptTierKey &&
+                                                    !disabled
+                                                  ? isPrice
+                                                    ? `Shown by the ${f.dept} level (${deptTierKey}) — click to hide money on this page only`
+                                                    : `Granted by the ${f.dept} tier (${deptTierKey}) — click to remove it on this page only`
+                                                  : added
+                                                    ? 'Added for this page, above the tier. Click to remove.'
+                                                    : tierGrants && deptTierKey && !disabled
+                                                      ? `Granted by the ${f.dept} tier (${deptTierKey})`
+                                                      : ACTION_HINT[action]
                                         }
                                         style={{
                                           width: 16,
                                           height: 16,
-                                          accentColor: ACTION_COLOR.delete,
+                                          accentColor: ACTION_COLOR[action],
                                         }}
                                       />
+                                      {marker ? (
+                                        <span
+                                          aria-hidden
+                                          title={
+                                            marker === 'removed'
+                                              ? 'Switched off for this page'
+                                              : 'Added above the tier for this page'
+                                          }
+                                          style={{
+                                            display: 'inline-block',
+                                            width: 6,
+                                            height: 6,
+                                            borderRadius: '50%',
+                                            marginLeft: 3,
+                                            verticalAlign: 'middle',
+                                            background:
+                                              marker === 'removed' ? 'var(--text3)' : 'var(--blue)',
+                                          }}
+                                        />
+                                      ) : null}
                                     </span>
                                   );
-                                }
-                                const isPrice = action === 'price';
-                                // Does the department TIER grant this action?
-                                // (Money follows tierSeesPrice, already folded
-                                // into `base.price`.)
-                                const tierGrants =
-                                  fullAccess ||
-                                  (auditor && (action === 'view' || isPrice)) ||
-                                  base[action];
-                                // Which actions behave as a single per-page toggle
-                                // against the tier: money everywhere (long-standing),
-                                // everything on an OFF-switch department.
-                                const offCapable = isPrice || offDept;
-                                // Removed for this page = the OFF flag is set AND
-                                // the tier actually grants it (nothing to remove
-                                // otherwise).
-                                const removed = tierGrants && cur[OFF_FIELD[action]] === true;
-                                // Added above the tier = a hand tick where the tier
-                                // gives nothing.
-                                const added = !tierGrants && own[action];
-                                // With the page hidden, the non-View boxes are
-                                // forced off and not clickable.
-                                const forcedByHide = pageHidden && action !== 'view';
-                                // ADR-232: an L7 Auditor is view-only — every
-                                // write box reads unticked and locked, whatever
-                                // is stored (what is saved is not touched).
-                                const auditorLock =
-                                  auditor && !fullAccess && AUDITOR_LOCKED_ACTIONS.includes(action);
-                                // Locked: non-standard access levels lock the lot;
-                                // a tier-granted box stays locked ONLY where it is
-                                // not off-capable (the classic grey tick).
-                                const locked =
-                                  disabled ||
-                                  fullAccess ||
-                                  auditorLock ||
-                                  forcedByHide ||
-                                  (tierGrants && !offCapable);
-                                const checked =
-                                  !auditorLock &&
-                                  !forcedByHide &&
-                                  !removed &&
-                                  (tierGrants || own[action]);
-                                // A quiet neutral cue — NOT the old red ✕ — on any box
-                                // that differs from the tier, so "off on purpose" never
-                                // looks like "off by default". Grey dot = switched off
-                                // for this page (money-hide included, any department);
-                                // blue dot = added above the tier (OFF-switch depts).
-                                // A plain empty box is just the tier — no dot.
-                                const marker = removed
-                                  ? 'removed'
-                                  : added && offDept
-                                    ? 'added'
-                                    : null;
-                                return (
-                                  <span key={action} style={{ textAlign: 'center' }}>
-                                    <input
-                                      type="checkbox"
-                                      disabled={locked}
-                                      checked={checked}
-                                      onChange={() => toggleAction(f.key, action, tierGrants)}
-                                      title={
-                                        auditorLock
-                                          ? AUDITOR_LOCK_TITLE
-                                          : forcedByHide
-                                            ? 'Page is hidden (View removed). Tick View to use this page again.'
-                                            : removed
-                                              ? isPrice
-                                                ? 'Money hidden on this page. Click to show it again.'
-                                                : `Removed for this page. Click to restore what the ${f.dept} tier (${deptTierKey}) grants.`
-                                              : offCapable && tierGrants && deptTierKey && !disabled
-                                                ? isPrice
-                                                  ? `Shown by the ${f.dept} level (${deptTierKey}) — click to hide money on this page only`
-                                                  : `Granted by the ${f.dept} tier (${deptTierKey}) — click to remove it on this page only`
-                                                : added
-                                                  ? 'Added for this page, above the tier. Click to remove.'
-                                                  : tierGrants && deptTierKey && !disabled
-                                                    ? `Granted by the ${f.dept} tier (${deptTierKey})`
-                                                    : ACTION_HINT[action]
-                                      }
-                                      style={{
-                                        width: 16,
-                                        height: 16,
-                                        accentColor: ACTION_COLOR[action],
-                                      }}
-                                    />
-                                    {marker ? (
-                                      <span
-                                        aria-hidden
-                                        title={
-                                          marker === 'removed'
-                                            ? 'Switched off for this page'
-                                            : 'Added above the tier for this page'
-                                        }
-                                        style={{
-                                          display: 'inline-block',
-                                          width: 6,
-                                          height: 6,
-                                          borderRadius: '50%',
-                                          marginLeft: 3,
-                                          verticalAlign: 'middle',
-                                          background:
-                                            marker === 'removed' ? 'var(--text3)' : 'var(--blue)',
-                                        }}
-                                      />
-                                    ) : null}
-                                  </span>
-                                );
-                              })}
-                            </div>
+                                })}
+                              </div>
+                              {showLogScope ? (
+                                <ActivityLogScope
+                                  userId={userId}
+                                  userName={userName}
+                                  all={activityLogAll}
+                                  users={activityLogUsers}
+                                  locked={disabled}
+                                  background={rowBg}
+                                  onAllChange={setActivityLogAll}
+                                  onUsersChange={setActivityLogUsers}
+                                />
+                              ) : null}
+                            </Fragment>
                           );
                         })}
                       </div>
@@ -1799,60 +1843,4 @@ function fillForms(m: Record<string, AccessFormPerms>): Record<string, FormPerms
     filled[f.key] = existing ? { ...NO_PERMS, ...existing } : emptyFormPerms();
   }
   return filled;
-}
-
-// Segmented pill control — one visible choice per option, active filled blue.
-// Used for the access level and each department's tier. A level is a single
-// choice, so segments (not checkboxes) is the honest control.
-function Seg({
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  options: { value: string; label: string; title?: string }[];
-  value: string;
-  onChange: (v: string) => void;
-  disabled?: boolean;
-}): React.JSX.Element {
-  return (
-    <div
-      style={{
-        display: 'inline-flex',
-        border: '1px solid var(--border2)',
-        borderRadius: 'var(--radius)',
-        overflow: 'hidden',
-        background: 'var(--bg2)',
-      }}
-    >
-      {options.map((o, i) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            disabled={disabled}
-            title={o.title}
-            onClick={() => onChange(o.value)}
-            style={{
-              padding: 'var(--sp-1) var(--sp-3)',
-              fontSize: 'var(--fs-xs)',
-              fontWeight: 700,
-              fontFamily: 'var(--mono)',
-              border: 'none',
-              borderLeft: i ? '1px solid var(--border2)' : 'none',
-              background: active ? 'var(--blue)' : 'transparent',
-              color: active ? 'var(--bg2)' : 'var(--text2)',
-              cursor: disabled ? 'not-allowed' : 'pointer',
-              opacity: disabled && !active ? 0.5 : 1,
-              transition: 'background .12s',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
-  );
 }

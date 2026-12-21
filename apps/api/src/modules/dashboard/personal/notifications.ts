@@ -39,6 +39,7 @@ import {
 } from './note-rules';
 import { addDays, codePart, str } from './util';
 import { type ExtraNote, readSources } from './note-sources';
+import { proCloseSources } from './pro-close-notes';
 import { taskSources } from './task-notes';
 import { workSources } from './work-notes';
 
@@ -426,6 +427,8 @@ export async function readNoteCandidates(
       // ADR-309: the caller's own task notices (personal — no seeAll);
       // ADR-257: none when their Task Board is hidden.
       ...(hasTick(a, 'taskboard_view', 'view') ? taskSources(c.cid, me, since) : []),
+      // ADR-344: orders ready to close, while the caller may close them.
+      ...(hasTick(a, 'prodorder_create', 'advance') ? proCloseSources(c.cid, me, since) : []),
     ])
   ).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts));
   // 2. Seen time + activity events in ONE statement, with the Day Log

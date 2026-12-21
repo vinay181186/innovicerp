@@ -2,17 +2,15 @@
 // (approved mockup 2026-11-18, panel 4). Hidden when the server is not set up
 // for pop-ups or the browser cannot show them.
 
-import { useCanOpen } from '@/components/shared/action-link';
 import { useDesktopPopups } from '@/lib/push/api';
 import { Badge, Button } from '@/ui/core';
 import { useToast } from '@/ui/feedback';
-import { ALLOW_HINT, BLOCKED_HINT } from './desktop-popups-banner';
+import { ALLOW_HINT, BLOCKED_HINT, useGetsPopups } from './desktop-popups-banner';
 
 export function DesktopPopupsRow(): React.JSX.Element | null {
   const popups = useDesktopPopups();
   const toast = useToast();
-  // Same gate as the band: no Task Board means no pop-up would reach them.
-  const allowed = useCanOpen()('/task-board');
+  const allowed = useGetsPopups();
 
   if (!allowed || popups.state === 'unsupported' || popups.state === 'not-ready') return null;
 

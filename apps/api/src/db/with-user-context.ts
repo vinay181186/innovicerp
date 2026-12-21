@@ -28,6 +28,10 @@ export type FrozenAccess = Readonly<{
   drawingPrint: boolean;
   drawingRelease: boolean;
   undoChain: boolean;
+  activityLogAll?: EffectiveAccess['activityLogAll'];
+  // Frozen at runtime. Typed as in EffectiveAccess: a readonly array could not
+  // be passed to the shared helpers that take an EffectiveAccess.
+  activityLogUsers?: EffectiveAccess['activityLogUsers'];
   departments: Readonly<EffectiveAccess['departments']>;
   forms: Readonly<{
     [K in keyof EffectiveAccess['forms']]: Readonly<EffectiveAccess['forms'][K]>;

@@ -1,5 +1,6 @@
-// ADR-309 — the task pop-up sender. Reads pending task_notices and sends each
-// to the recipient's switched-on browsers via Web Push (VAPID).
+// ADR-309 — the pop-up sender. Reads pending task_notices and, since ADR-344,
+// pro_close_notices, and sends each to the recipient's switched-on browsers via
+// Web Push (VAPID). A NoticeSource says how one table's row becomes a pop-up.
 //
 // - Woken by kickPushSender() (after the task write commits, debounced 150 ms)
 //   and by a retry tick every PUSH_RETRY_INTERVAL_MS — the tick also picks up
@@ -25,6 +26,7 @@ import {
   PUSH_RETRY_BACKOFF_MS,
   PUSH_RETRY_INTERVAL_MS,
   type TaskNoticeKind,
+  type ProCloseNoticeKind,
   type TaskPriority,
   type TaskPushPayload,
 } from '@innovic/shared';
@@ -33,9 +35,16 @@ import webpush from 'web-push';
 import { db } from '../../db/client';
 import { env } from '../../lib/env';
 import { type Logger, logger as rootLogger } from '../../lib/logger';
-import { claimPendingSql } from './claim';
+import { finishedQtyByJcSql, proAvailableToCloseSql } from '../production-orders/close-progress';
+import { claimPendingSql, type NoticeTable, noticeTable } from './claim';
 import { setPushKicker } from './kick';
-import { type VapidConfig, buildTaskPushPayload, pushDecision, vapidFrom } from './payload';
+import {
+  type VapidConfig,
+  buildProClosePushPayload,
+  buildTaskPushPayload,
+  pushDecision,
+  vapidFrom,
+} from './payload';
 import { vapidProblem } from './vapid';
 
 const CLAIM_BATCH = 50;
@@ -160,21 +169,123 @@ async function inPool<T>(
 type Settled = 'sent' | 'failed' | 'off';
 
 /** Write one outcome for some claimed notices (own statement). */
-async function settle(status: Settled, which: readonly string[]): Promise<void> {
+async function settle(
+  table: NoticeTable,
+  status: Settled,
+  which: readonly string[],
+): Promise<void> {
   if (which.length === 0) return;
-  await db.execute(sql`UPDATE public.task_notices
+  await db.execute(sql`UPDATE ${noticeTable(table)}
     SET push_status = ${status}, sent_at = ${status === 'sent' ? sql`now()` : sql`sent_at`}
     WHERE id = ANY(${sql.param([...which])}::uuid[]) AND push_status = 'pending'`);
 }
 
-/** One flush: claim, send outside any transaction, settle. Returns how many
+/** One notice table: its rows' pop-ups. A claimed id that is missing from the
+ *  result has nothing left to tell and is settled 'off'. */
+interface NoticeSource {
+  table: NoticeTable;
+  payloads: (ids: readonly string[]) => Promise<Map<string, TaskPushPayload>>;
+}
+
+const TASK_SOURCE: NoticeSource = {
+  table: 'task_notices',
+  payloads: async (ids) => {
+    const rows = rowsOf(
+      await db.execute(sql`
+        SELECT n.id::text AS id, n.kind, t.id::text AS task_id, t.code, t.title, t.due_date,
+          t.priority, t.completion_remark, (t.created_by = n.recipient_id) AS recipient_is_creator,
+          COALESCE(NULLIF(btrim(u.full_name), ''), u.email) AS actor
+        FROM public.task_notices n
+        JOIN public.tasks t ON t.id = n.task_id AND t.company_id = n.company_id
+          AND t.deleted_at IS NULL
+        LEFT JOIN public.users u ON u.id = n.actor_id
+        WHERE n.id = ANY(${sql.param([...ids])}::uuid[])`),
+    );
+    return new Map(
+      rows.map((d) => [
+        String(d['id']),
+        buildTaskPushPayload({
+          noticeId: String(d['id']),
+          kind: String(d['kind']) as TaskNoticeKind,
+          taskId: String(d['task_id']),
+          recipientIsCreator: d['recipient_is_creator'] === true,
+          code: String(d['code'] ?? ''),
+          title: String(d['title'] ?? ''),
+          dueDate: dayOf(d['due_date']),
+          priority: s(d['priority']) as TaskPriority | null,
+          actorName: s(d['actor']),
+          completionRemark: s(d['completion_remark']),
+        }),
+      ]),
+    );
+  },
+};
+
+/** ADR-344: only while something is still available to close, with the figures
+ *  of this moment. */
+const PRO_CLOSE_SOURCE: NoticeSource = {
+  table: 'pro_close_notices',
+  payloads: async (ids) => {
+    const claimed = sql`${sql.param([...ids])}::uuid[]`;
+    const company = rowsOf(
+      await db.execute(sql`SELECT DISTINCT company_id::text AS id
+        FROM public.pro_close_notices WHERE id = ANY(${claimed})`),
+    );
+    const out = new Map<string, TaskPushPayload>();
+    for (const c of company) {
+      const cid = String(c['id']);
+      const finished = sql`COALESCE(jf.finished_qty, 0)`;
+      const available = proAvailableToCloseSql({
+        status: sql`pro.status`,
+        cancelledAt: sql`pro.cancelled_at`,
+        creditedQty: sql`pro.credited_qty`,
+        jcFinishedQty: finished,
+      });
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT n.id::text AS id, n.kind, pro.id::text AS order_id, pro.code, pro.order_qty,
+            ${finished}::int AS finished_qty, ${available} AS available,
+            COALESCE(pro.item_name_text, i.name) AS item_name
+          FROM public.pro_close_notices n
+          JOIN public.production_orders pro ON pro.id = n.production_order_id
+            AND pro.company_id = n.company_id AND pro.deleted_at IS NULL
+          LEFT JOIN public.items i ON i.id = pro.item_id
+          LEFT JOIN (${finishedQtyByJcSql(cid)}) jf ON jf.job_card_id = pro.job_card_id
+          WHERE n.company_id = ${cid}::uuid AND n.id = ANY(${claimed}) AND ${available} > 0`),
+      );
+      for (const d of rows) {
+        const id = String(d['id']);
+        out.set(
+          id,
+          buildProClosePushPayload({
+            noticeId: id,
+            kind: String(d['kind']) as ProCloseNoticeKind,
+            orderId: String(d['order_id']),
+            code: String(d['code'] ?? ''),
+            itemName: s(d['item_name']),
+            orderQty: Number(d['order_qty']),
+            finishedQty: Number(d['finished_qty']),
+            availableToClose: Number(d['available']),
+          }),
+        );
+      }
+    }
+    return out;
+  },
+};
+
+const NOTICE_SOURCES: readonly NoticeSource[] = [TASK_SOURCE, PRO_CLOSE_SOURCE];
+
+/** One flush of one table: claim, send outside any transaction, settle. Returns how many
  *  rows it claimed (a row left pending is leased, so the loop calling this
  *  does not re-claim it). */
-async function flushBatch(log: Logger): Promise<number> {
-  const all = rowsOf(await db.execute(claimPendingSql(CLAIM_BATCH, PUSH_RETRY_BACKOFF_MS)));
+async function flushBatch(source: NoticeSource, log: Logger): Promise<number> {
+  const { table } = source;
+  const all = rowsOf(await db.execute(claimPendingSql(CLAIM_BATCH, PUSH_RETRY_BACKOFF_MS, table)));
   if (all.length === 0) return 0;
   // ADR-314 — recipient's Desktop Pop-ups disabled: settle 'off', never send.
   await settle(
+    table,
     'off',
     all.filter((r) => r['popups_off'] === true).map((r) => String(r['id'])),
   );
@@ -183,28 +294,19 @@ async function flushBatch(log: Logger): Promise<number> {
   const ids = claimed.map((r) => String(r['id']));
   const keys = vapid();
   if (!keys) {
-    await settle('off', ids);
+    await settle(table, 'off', ids);
     return all.length;
   }
 
   const recipients = [...new Set(claimed.map((r) => String(r['recipient_id'])))];
-  const [details, subRows] = await Promise.all([
-    db.execute(sql`
-      SELECT n.id::text AS id, n.kind, t.id::text AS task_id, t.code, t.title, t.due_date,
-        t.priority, t.completion_remark, (t.created_by = n.recipient_id) AS recipient_is_creator,
-        COALESCE(NULLIF(btrim(u.full_name), ''), u.email) AS actor
-      FROM public.task_notices n
-      JOIN public.tasks t ON t.id = n.task_id AND t.company_id = n.company_id
-        AND t.deleted_at IS NULL
-      LEFT JOIN public.users u ON u.id = n.actor_id
-      WHERE n.id = ANY(${sql.param(ids)}::uuid[])`),
+  const [payloads, subRows] = await Promise.all([
+    source.payloads(ids),
     db.execute(sql`
       SELECT ps.id::text AS id, ps.company_id::text AS company_id, ps.user_id::text AS user_id,
         ps.endpoint, ps.p256dh, ps.auth
       FROM public.push_subscriptions ps
       WHERE ps.deleted_at IS NULL AND ps.user_id = ANY(${sql.param(recipients)}::uuid[])`),
   ]);
-  const detailById = new Map(rowsOf(details).map((d) => [String(d['id']), d]));
   const subsByUser = new Map<string, Array<PushSub & { companyId: string }>>();
   for (const r of rowsOf(subRows)) {
     const k = String(r['user_id']);
@@ -224,9 +326,9 @@ async function flushBatch(log: Logger): Promise<number> {
   const now = new Date();
   await inPool(claimed, SEND_CONCURRENCY, async (c) => {
     const id = String(c['id']);
-    const d = detailById.get(id);
-    // The task is gone (soft-deleted) → nothing to tell.
-    if (!d) {
+    const payload = payloads.get(id);
+    // The task is gone, or nothing is left to close → nothing to tell.
+    if (!payload) {
       out.off.push(id);
       return;
     }
@@ -243,18 +345,6 @@ async function flushBatch(log: Logger): Promise<number> {
       out[decision].push(id);
       return;
     }
-    const payload = buildTaskPushPayload({
-      noticeId: id,
-      kind: String(d['kind']) as TaskNoticeKind,
-      taskId: String(d['task_id']),
-      recipientIsCreator: d['recipient_is_creator'] === true,
-      code: String(d['code'] ?? ''),
-      title: String(d['title'] ?? ''),
-      dueDate: dayOf(d['due_date']),
-      priority: s(d['priority']) as TaskPriority | null,
-      actorName: s(d['actor']),
-      completionRemark: s(d['completion_remark']),
-    });
     const results = await sendToSubscriptions(subs, payload, keys, log);
     await applySendResults(subs, results);
     const vals = [...results.values()];
@@ -263,9 +353,9 @@ async function flushBatch(log: Logger): Promise<number> {
     else if (Number(c['push_attempts']) >= PUSH_MAX_ATTEMPTS) out.failed.push(id);
     // else: stays pending (leased); tried again after PUSH_RETRY_BACKOFF_MS.
   });
-  await settle('sent', out.sent);
-  await settle('failed', out.failed);
-  await settle('off', out.off);
+  await settle(table, 'sent', out.sent);
+  await settle(table, 'failed', out.failed);
+  await settle(table, 'off', out.off);
   return all.length;
 }
 
@@ -282,15 +372,20 @@ export async function flushPendingPushes(log: Logger = rootLogger): Promise<void
   try {
     do {
       again = false;
-      let claimedCount: number;
-      let rounds = 0;
-      do {
-        claimedCount = await flushBatch(log);
-        rounds += 1;
-      } while (claimedCount >= CLAIM_BATCH && rounds < 20);
+      for (const source of NOTICE_SOURCES) {
+        // One table failing never holds back the other's pop-ups.
+        try {
+          let claimedCount: number;
+          let rounds = 0;
+          do {
+            claimedCount = await flushBatch(source, log);
+            rounds += 1;
+          } while (claimedCount >= CLAIM_BATCH && rounds < 20);
+        } catch (err) {
+          log.error({ err, table: source.table }, 'push sender flush failed');
+        }
+      }
     } while (again);
-  } catch (err) {
-    log.error({ err }, 'push sender flush failed');
   } finally {
     running = false;
   }
@@ -330,8 +425,9 @@ export function testPayload(): TaskPushPayload {
     noticeId: randomUUID(),
     kind: 'task_assigned',
     title: 'Test pop-up · Innovic ERP',
-    body: 'Task pop-ups are working on this computer.',
-    href: '/task-board',
+    body: 'Desktop pop-ups are working on this computer.',
+    // A page everyone may open: not every pop-up user has the Task Board (ADR-344).
+    href: '/',
     actorInitials: null,
   };
 }

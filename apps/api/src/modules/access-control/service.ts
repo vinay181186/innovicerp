@@ -42,7 +42,7 @@ import {
   type UserAccess,
   type UserAccessListItem,
 } from '@innovic/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { userAccess, users } from '../../db/schema';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
@@ -60,7 +60,7 @@ import {
   deleteTickLogDetail,
   stripNonTickDeletes,
 } from './delete-tick';
-import { asJsonMap, getMyAccess, toEffectiveAccess } from './my-access';
+import { asJsonMap, cleanActivityLogUsers, getMyAccess, toEffectiveAccess } from './my-access';
 import { ACCESS_SF_COLUMNS } from './sf-columns';
 import { syncTokenIdentity } from '../../lib/sync-token-identity';
 
@@ -79,6 +79,8 @@ function rowToUserAccess(r: {
   drawingPrint: boolean;
   drawingRelease: boolean;
   undoChain: boolean;
+  activityLogAll: boolean;
+  activityLogUsers: string[];
   mainDept: string | null;
   departments: unknown;
   forms: unknown;
@@ -101,6 +103,9 @@ function rowToUserAccess(r: {
     drawingRelease: r.drawingRelease,
     // 0266 — "Undo chain" Special Right, stored raw (canUndoChain decides).
     undoChain: r.undoChain,
+    // ADR-345 — stored raw (activityLogUserIds decides).
+    activityLogAll: r.activityLogAll,
+    activityLogUsers: r.activityLogUsers,
     mainDept: r.mainDept,
     fullAccess: r.fullAccess,
     departments: asJsonMap<AccessDeptsMap>(r.departments),
@@ -563,6 +568,8 @@ export async function getUserAccess(userId: string, user: AuthContext): Promise<
       drawingPrint: false,
       drawingRelease: false,
       undoChain: false,
+      activityLogAll: false,
+      activityLogUsers: [],
       mainDept: null,
       departments: {},
       forms: {},
@@ -768,6 +775,47 @@ export async function saveUserAccess(
     );
     assertDeleteTickLock(deleteTicks.given, callerIsL6);
 
+    // ADR-345 — whose Activity Log entries they see. A field the body does not
+    // carry (an old tab) keeps what is stored.
+    const storedLogAll = existing?.activityLogAll ?? false;
+    const storedLogUsers = existing?.activityLogUsers ?? [];
+    const activityLogAll = input.activityLogAll ?? storedLogAll;
+    let activityLogUsers = activityLogAll
+      ? []
+      : cleanActivityLogUsers(input.activityLogUsers ?? storedLogUsers, userId);
+    let logUsersAdded = activityLogUsers.filter((id) => !storedLogUsers.includes(id));
+    const logUsersRemoved = storedLogUsers.filter((id) => !activityLogUsers.includes(id));
+    const logUserNames = new Map<string, string>();
+    if (logUsersAdded.length + logUsersRemoved.length > 0) {
+      const people = await tx
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          email: users.email,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(
+          and(
+            eq(users.companyId, companyId),
+            inArray(users.id, [...logUsersAdded, ...logUsersRemoved]),
+          ),
+        );
+      const known = new Set(people.map((p) => p.id));
+      if (logUsersAdded.some((id) => !known.has(id))) {
+        throw new ValidationError(
+          'One of the chosen users no longer exists. Reload and choose again.',
+        );
+      }
+      // A list copied from another person can hold someone deleted since. They
+      // are left out, so the copy still saves.
+      const gone = new Set(people.filter((p) => p.deletedAt !== null).map((p) => p.id));
+      const stillHere = (id: string) => !(gone.has(id) && logUsersAdded.includes(id));
+      activityLogUsers = activityLogUsers.filter(stillHere);
+      logUsersAdded = logUsersAdded.filter((id) => !gone.has(id));
+      for (const p of people) logUserNames.set(p.id, p.fullName ?? p.email);
+    }
+
     if (targetUser.role !== derivedRole) {
       await tx
         .update(users)
@@ -794,6 +842,8 @@ export async function saveUserAccess(
           drawingPrint,
           drawingRelease,
           undoChain,
+          activityLogAll,
+          activityLogUsers,
           mainDept,
           departments: cleanDepts,
           forms: cleanForms,
@@ -815,6 +865,8 @@ export async function saveUserAccess(
           drawingPrint,
           drawingRelease,
           undoChain,
+          activityLogAll,
+          activityLogUsers,
           mainDept,
           departments: cleanDepts,
           forms: cleanForms,
@@ -885,6 +937,29 @@ export async function saveUserAccess(
           detail: canUndoAfter
             ? `Undo chain GIVEN to ${targetName}${via}`
             : `Undo chain TAKEN from ${targetName}${via}`,
+          refId: userId,
+        },
+        companyId,
+        user,
+      );
+    }
+
+    // ADR-345 — a changed Activity Log choice gets its own line too.
+    if (activityLogAll !== storedLogAll || logUsersAdded.length > 0 || logUsersRemoved.length > 0) {
+      const names = (ids: string[]) => ids.map((id) => logUserNames.get(id) ?? id).join(', ');
+      const now = activityLogAll
+        ? 'All users'
+        : [
+            (activityLogUsers.length > 0 ? 'Selected users' : 'Own entries only') +
+              (logUsersAdded.length > 0 ? ` — added ${names(logUsersAdded)}` : ''),
+            ...(logUsersRemoved.length > 0 ? [`removed ${names(logUsersRemoved)}`] : []),
+          ].join('; ');
+      await emitActivityLog(
+        tx,
+        {
+          action: 'ACCESS',
+          entity: 'Access Control',
+          detail: `Activity Log entries for ${targetUser.fullName ?? targetUser.email}: ${now}`,
           refId: userId,
         },
         companyId,

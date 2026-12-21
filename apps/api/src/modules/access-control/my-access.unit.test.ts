@@ -17,7 +17,7 @@ vi.mock('../../db/client', async () =>
   (await import('../../../test/unit/fake-db')).fakeDbClientModule(),
 );
 
-const { getMyAccess } = await import('./my-access');
+const { cleanActivityLogUsers, getMyAccess } = await import('./my-access');
 const { openRequestScope } = await import('../../db/with-user-context');
 const { personEffectiveAccess } = await import('./users-with-right');
 
@@ -123,6 +123,8 @@ describe('getMyAccess — once per request (ADR-229)', () => {
       drawingPrint: false,
       drawingRelease: false,
       undoChain: false,
+      activityLogAll: false,
+      activityLogUsers: [],
       departments: {},
       forms: {},
     });
@@ -185,5 +187,27 @@ describe('getMyAccess — undoChain (0266)', () => {
     expect(
       canUndoChain(personEffectiveAccess({ ...base, acFullAccess: true, acUndoChain: null })),
     ).toBe(true);
+  });
+});
+
+// ADR-345 — /access-control/me carries whose Activity Log entries they see.
+describe('getMyAccess — Activity Log choice (ADR-345)', () => {
+  it('carries the stored choice, and the shared list is frozen', async () => {
+    h.next.push({ ...row(false), activityLogAll: true, activityLogUsers: ['a', 'b'] });
+    const my = await getMyAccess(requestCtx());
+    expect(my.activityLogAll).toBe(true);
+    expect(my.activityLogUsers).toEqual(['a', 'b']);
+    expect(Object.isFrozen(my.activityLogUsers)).toBe(true);
+  });
+
+  it('a row without the columns reads own entries only — fail closed', async () => {
+    h.next.push(row(false));
+    const my = await getMyAccess(requestCtx());
+    expect(my.activityLogAll).toBe(false);
+    expect(my.activityLogUsers).toEqual([]);
+  });
+
+  it('the saved list holds each user once and never the person themselves', () => {
+    expect(cleanActivityLogUsers(['AA', 'aa', 'bb', 'ME'], 'me')).toEqual(['aa', 'bb']);
   });
 });
