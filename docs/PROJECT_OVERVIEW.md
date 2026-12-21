@@ -25,12 +25,12 @@ record — `CLAUDE.md:37-48`).
 
 **Deployment**
 
-| Piece                        | TEST                                                                                           | PRODUCTION                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Web (Cloudflare Pages)       | `innovic-erp.pages.dev`, built from branch `test` (`.github/workflows/deploy-web-test.yml:20`) | `innovicerp.com`, built from branch `main` (`.github/workflows/deploy-web.yml:17`) |
-| API (Railway, Docker)        | `api-test-production-19ca.up.railway.app` (`deploy-web-test.yml:54`)                           | `api-production-06c90.up.railway.app` (`deploy-web.yml:11`)                        |
-| Database (Supabase Postgres) | its own project                                                                                | a **separate** project                                                             |
-| File storage                 | Supabase Storage bucket `qc-docs`                                                              | same bucket name, own project                                                      |
+| Piece                        | TEST                                                                        | PRODUCTION                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Web (Cloudflare Pages)       | `test.innovicerp.com`, branch `test`, by `release/deploy-test.sh` (ADR-343) | `innovicerp.com`, built from branch `main` (`.github/workflows/deploy-web.yml:17`) |
+| API (Railway, Docker)        | `api-test-production-19ca.up.railway.app` (`deploy-web-test.yml:54`)        | `api-production-06c90.up.railway.app` (`deploy-web.yml:11`)                        |
+| Database (Supabase Postgres) | its own project                                                             | a **separate** project                                                             |
+| File storage                 | Supabase Storage bucket `qc-docs`                                           | same bucket name, own project                                                      |
 
 The two databases are separate, so **every migration must be run twice, by hand**
 (`apps/api/src/db/migrations/README.md:37-46`).

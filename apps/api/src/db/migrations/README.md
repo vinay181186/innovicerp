@@ -34,8 +34,9 @@ Use the project's own runner, `apps/api/src/db/apply-sql.ts` (its header is the 
 splits on `--> statement-breakpoint`, runs the file in ONE transaction (unless the file carries
 `-- no-transaction`, has its own `BEGIN;`/`COMMIT;`, or adds an enum value), and records the file
 in `public.schema_migrations`. **`DB_TARGET` is required** and the run is refused when
-`DATABASE_URL` is not the project it names (TEST = `uitsrhyulidubnddzcex`,
-PROD = `ctbrlcdwfddhlscnoyos`):
+`DATABASE_URL` is not the database it names (TEST = `localhost:15432`, PROD = `localhost:15433`; the
+old cloud projects were TEST = `uitsrhyulidubnddzcex`, PROD = `ctbrlcdwfddhlscnoyos`).
+`release/deploy-test.sh` applies new files to TEST by itself (CLAUDE.md §19). By hand:
 
 ```
 DB_TARGET=TEST pnpm --filter @innovic/api exec dotenv -e <test.env> -- tsx src/db/apply-sql.ts src/db/migrations/NNNN_x.sql

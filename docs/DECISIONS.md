@@ -17439,3 +17439,38 @@ read as "still to be made" although it also counts finished pieces that nobody h
 - The system can say when a qty is ready to close, not when to Short Close: only the user knows whether
   the balance will still be made.
 - Display only: no migration, and Close / Finish Short / Short Close are unchanged. Rollback = revert.
+
+---
+
+## ADR-343: One TEST site, test.innovicerp.com, updated by one command (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+Production moved to our own server, but a push to `test` still updated only the old cloud TEST site,
+with another database. The new TEST site fell behind, and the release script updated its code without
+its migrations.
+
+### Decision
+
+- TEST = `test.innovicerp.com`. Every terminal updates it with `release/deploy-test.sh --push`.
+- One update at a time (lock on the server). An older version never replaces a newer one.
+- It adds each migration from 0276 on that `schema_migrations` on TEST does not list, before the code.
+  A failed migration or build leaves the running version in place.
+- The TEST database is reached through `localhost:15432` (`release/vps-test-tunnel.sh`). The API test
+  suite now refuses `localhost:15433`, the production tunnel: before, any localhost address passed.
+- `release-prod.sh` brings TEST up to date with the same command.
+- The old site stays for one week as a fallback, then forwards to the new address.
+
+### Alternatives Considered
+
+- GitHub updating the server: rejected. It needs a server key stored outside, on the machine that also
+  runs production.
+- Keeping both sites current: rejected. They drift apart again.
+
+### Consequences
+
+- The scripts live in `release/`, outside the repo, and work from this PC only.
+- Old e2e specs still name the old address; change each when it is next used.

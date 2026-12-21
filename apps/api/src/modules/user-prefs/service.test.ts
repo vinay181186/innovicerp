@@ -14,7 +14,7 @@ import * as service from './service';
 const ADMIN_EMAIL = 'innovic.technology@gmail.com';
 const TABLE_KEY = 'test-user-prefs-service';
 /** TEST Supabase project ref — DB tests are skipped against any other database. */
-const ON_TEST_DB = (process.env.DATABASE_URL ?? '').includes('uitsrhyulidubnddzcex');
+const ON_TEST_DB = /uitsrhyulidubnddzcex|localhost:15432/.test(process.env.DATABASE_URL ?? '');
 
 describe('user-prefs pure helpers', () => {
   it('toDensity falls back to comfortable for unknown / missing values', () => {

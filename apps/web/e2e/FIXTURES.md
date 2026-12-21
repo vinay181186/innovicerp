@@ -13,7 +13,7 @@ So: **build once, reuse, and record it here.**
 
 ## Where this applies
 
-**The TEST stack only** — `https://innovic-erp.pages.dev`, config `e2e/testsite.config.ts`,
+**The TEST stack only** — `https://test.innovicerp.com`, config `e2e/testsite.config.ts`,
 credentials from `TESTSITE_EMAIL` / `TESTSITE_PASSWORD` in the shell.
 
 That stack has **its own database**, separate from production. That separation is what makes a
