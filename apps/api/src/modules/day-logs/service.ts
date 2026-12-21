@@ -8,6 +8,7 @@
 //   detail.ts  — the DayLogDetail                   lock.ts  — the day lock
 //   sheet.ts   — many new rows at once (one sheet)
 //   text.ts    — Working On edited directly + revisions, replies seen (ADR-255)
+//   files.ts   — files on Working On: upload ticket, save helpers, links (ADR-341)
 //   replies.ts — Super Admin replies
 //   day-replies.ts — replies on a blank day          pending.ts — Pending Entries
 //   holidays.ts — holidays, tab access            access.ts — who sees and manages whose day
@@ -20,6 +21,7 @@
 export { addEntry, updateEntry } from './entries';
 export { addEntries } from './sheet';
 export { markRepliesSeen, updateWork } from './text';
+export { fileUrl, fileUrls, uploadTicket } from './files';
 export { editReply, sendReply } from './replies';
 export { editDayReply, markDayRepliesSeen, sendDayReply } from './day-replies';
 export { getMyPending, getPending, getPendingCalendar } from './pending';

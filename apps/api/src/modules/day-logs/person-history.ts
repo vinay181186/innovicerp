@@ -1,6 +1,7 @@
 // Day Log — History (ADR-278, owner 2026-11-06): one person's From-To range,
 // Super Admin only, for the History screen and PDF. ONE statement carries the
-// access, person, lines, day headers, holidays, revisions and replies, so an edit
+// access, person, lines (with files), day headers, holidays, revisions, replies and
+// removed files (ADR-341), so an edit
 // in flight cannot give a half-old PDF; no per-day or per-line query. Nothing is
 // written. Figures read the same as Team Day Logs (summaryOf) and the person page
 // (toPersonDayEntry); the Not entered rule is pending.ts's isNotEntered.
@@ -31,9 +32,11 @@ import {
 import { type DayLine, holidaysJson, linesByReport, linesJson, toHolidays, toLines } from './day';
 import { summaryOf } from './detail';
 import {
+  type RemovedFileRow,
   dayRepliesAdminJson,
   groupBy,
   lineFactsOf,
+  lineRemovedFilesJson,
   lineRepliesJson,
   lineRevisionsJson,
   toPersonDayEntry,
@@ -111,6 +114,7 @@ export async function getPersonHistory(
       ${holidaysJson(companyId, from, to)} AS holidays,
       ${lineRevisionsJson(companyId, lineIds)} AS revs,
       ${lineRepliesJson(companyId, lineIds)} AS replies,
+      ${lineRemovedFilesJson(companyId, lineIds)} AS removed_files,
       ${dayRepliesAdminJson(companyId, period)} AS day_replies
   `)) as unknown as Array<Record<string, unknown>>;
   const v = viewerOf(user, await resolveAccess(user, r?.['access']));
@@ -135,6 +139,11 @@ export async function getPersonHistory(
   );
   const linesBy = linesByReport(toLines(r?.['lines'])); // each day in time order
   const facts = lineFactsOf(r?.['revs'], r?.['replies'], user.id);
+  const removedBy = groupBy(
+    (r?.['removed_files'] ?? []) as RemovedFileRow[],
+    (q) => q.lineId,
+    (q) => q.file,
+  );
   const dayRepliesBy = groupBy(
     (r?.['day_replies'] ?? []) as Array<Record<string, unknown>>,
     (q) => String(q['report_date']),
@@ -156,6 +165,7 @@ export async function getPersonHistory(
         ...toPersonDayEntry(l, i + 1, facts, { nowMin, admin: true, canReply }),
         kind: l.kind,
         pending: l.pending,
+        removedFiles: removedBy.get(l.id) ?? [],
         savedLaterOn: laterSave(l.loggedAt, date),
       }));
     const dayReplies = dayRepliesBy.get(date) ?? [];

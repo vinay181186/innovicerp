@@ -17,7 +17,8 @@
 // Print (ADR-288, owner 2026-11-07), read again at the click: a Super Admin gets the
 // History PDF of this date; anyone else the same layout without the edit history,
 // which only a Super Admin may read. Print is always the whole day; CSV / Excel
-// hold the entries shown after the search and the ▾ filters (ADR-336).
+// hold the entries shown after the search and the ▾ filters (ADR-336). Files
+// (ADR-341): 📎 n on the row, buttons when opened, for everyone who sees the entry.
 
 import type { DayLogPersonDay, DayLogPersonDayEntry } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
@@ -30,14 +31,16 @@ import { Banner } from '@/ui/feedback';
 import { Input } from '@/ui/forms';
 import { PageState } from '@/ui/layout';
 import { runPrint } from '@/lib/print/preview-host';
-import { dayLogDayQuery, usePersonDay } from '../api';
+import { dayLogDayQuery, dayLogFileUrls, usePersonDay } from '../api';
 import { personDayTable, fileSlug } from '../lib/export';
 import { fmtDate } from '@/lib/date';
 import { errText, firstName, istStamp } from '../lib/format';
 import { filterWords } from '../lib/print-day-log';
+import { loadPrintPictures } from '../lib/print-files';
 import { dayLogFileName, printDayLog } from '../lib/print-my-day-log';
 import { sortEntries } from '../lib/sheet';
 import { printHistoryAtClick, readCompany } from './day-log-history';
+import { EntryFiles, FilesMark } from './entry-files';
 import { EntrySearch } from './entry-search';
 import { logColumns } from './log-columns';
 import { DayReplies, PersonReplies } from './person-replies';
@@ -136,6 +139,7 @@ export function personDayColumns(): DataTableColumn<Entry>[] {
               ✎ {r.entryRevNo}
             </span>
           ) : null}
+          <FilesMark files={r.files} />
           {r.description}
         </>
       ),
@@ -149,12 +153,14 @@ function PersonExpand({ r, p }: { r: Entry; p: DayLogPersonDay }): React.JSX.Ele
       <div className="dl-expand">
         <span className="dl-xl">Working On</span>
         <div className="dl-full">{r.description}</div>
+        <EntryFiles files={r.files} />
       </div>
     );
   }
   return (
     <div className="dl-expand">
       <WorkingOnBox description={r.description} revisions={r.revisions} />
+      <EntryFiles files={r.files} />
       {/* A Super Admin's own day: the versions only — nobody replies to themself. */}
       {p.canReply ? (
         <div className="dl-panes">
@@ -187,7 +193,9 @@ function printPerson(qc: QueryClient, p: DayLogPersonDay): boolean {
     ]);
     // Something may have gone since the screen last read; never an empty sheet.
     if (day.entries.length === 0) throw new Error(`Nothing logged on ${fmtDate(date)}.`);
-    return () => printDayLog(day, company);
+    const files = day.entries.flatMap((e) => e.files);
+    const pictures = await loadPrintPictures(files, dayLogFileUrls);
+    return () => printDayLog(day, company, pictures);
   });
   return true;
 }

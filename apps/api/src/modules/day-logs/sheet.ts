@@ -6,9 +6,14 @@
 // rows of one batch cannot overlap either). The first failing row refuses
 // the lot with "Row N: …". A resent batch is the Idempotency-Key plugin's
 // (ADR-172). One snapshot, one multi-row INSERT — six round trips whatever
-// the row count.
+// the row count. Rows with files (ADR-341) add two: read the uploads, insert
+// their rows (files.ts).
 
-import { type AddDayLogEntriesInput, type DayLogDetail } from '@innovic/shared';
+import {
+  type AddDayLogEntriesInput,
+  type DayLogDetail,
+  type DayLogFileInput,
+} from '@innovic/shared';
 import type { AuthContext } from '../../db/with-user-context';
 import { AppError, ValidationError } from '../../lib/errors';
 import { closeDayLogDateTask } from '../tasks/day-log-task';
@@ -26,6 +31,7 @@ import {
   revisionAfter,
   writeLines,
 } from './entry-write';
+import { type FileOwner, checkNewFiles, insertFiles, readUploads } from './files';
 import { dayTx, openDayLocked } from './lock';
 import { type DayLogClock, dmy, istClock } from './rules';
 import { readSnapshot } from './snapshot';
@@ -82,11 +88,19 @@ export async function addEntries(
     guardNotLeave(h);
     const lines = snap.lines;
     const leave = halfLeaveOf(h);
+    const who: FileOwner = { companyId, userId: user.id };
+    const uploads = await readUploads(
+      tx,
+      input.rows.flatMap((r) => r.files ?? []),
+    );
+    const seen = new Set<string>();
+    const rowFiles: DayLogFileInput[][] = [];
     const rows: Row[] = [];
     for (const [i, row] of input.rows.entries()) {
       const before = [...lines, ...rows.map((r, j) => asLine(r, j, h.id))];
       try {
         rows.push(prepare(h.date, before, row, null, clock, snap, leave));
+        rowFiles.push(checkNewFiles(row.files ?? [], uploads, who, seen));
       } catch (e) {
         rowError(i + 1, e);
       }
@@ -98,12 +112,17 @@ export async function addEntries(
       insertSql(companyId, h, user, rows, nextLineNo(lines)),
       revisionAfter(user.id), // ADR-255/256 — every row's Entry Rev 0, same statement
     );
+    // RETURNING is ordered by line_no, the order the rows were given.
+    const files = await insertFiles(
+      tx,
+      who,
+      written.map((w, i) => ({ lineId: w.id, files: rowFiles[i]! })),
+    );
     const names = rows.map((r) => `${label(r)}${r.orderCode ? ` (${r.orderCode})` : ''}`);
     await log(tx, companyId, user, h, 'CREATE', `added ${rows.length} rows: ${names.join('; ')}`);
     // Pending Entries: same transaction, still under the day lock.
     await closeDayLogDateTask(tx, { companyId, dailyReportId: h.id, date: h.date }, user);
-    // RETURNING is ordered by line_no, the order the rows were given.
-    const added = rows.map((r, i) => lineOf(r, written[i]!, h.id));
+    const added = rows.map((r, i) => lineOf(r, written[i]!, h.id, files.get(written[i]!.id)));
     return ownerDetailAfter(snap, h, [...lines, ...added], viewerOf(user, eff), clock);
   });
 }

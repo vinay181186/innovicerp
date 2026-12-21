@@ -61,6 +61,7 @@ import { customerDispatchNewRoute } from './modules/customer-dispatches/routes/c
 import { customerDispatchDetailRoute } from './modules/customer-dispatches/routes/detail';
 import { customerDispatchEditRoute } from './modules/customer-dispatches/routes/edit';
 import { taskBoardRoute } from './modules/tasks/routes/board';
+import { dayLogFileRoute } from './modules/day-logs/routes/file';
 import { dailyTaskReportsRoute } from './modules/daily-task-reports/routes/list';
 import { invoiceListRoute } from './modules/invoices/routes/list';
 import { invoiceNewRoute } from './modules/invoices/routes/create';
@@ -406,6 +407,7 @@ const routeTree = rootRoute.addChildren([
     customerDispatchDetailRoute,
     customerDispatchEditRoute,
     taskBoardRoute,
+    dayLogFileRoute,
     dailyTaskReportsRoute,
     invoiceListRoute,
     invoiceNewRoute,

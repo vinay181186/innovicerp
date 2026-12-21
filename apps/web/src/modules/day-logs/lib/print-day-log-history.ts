@@ -39,6 +39,7 @@ import {
   td,
   tr,
 } from './print-history-cells';
+import { FILES_STYLE, NO_PICTURES, type PrintPictures } from './print-files';
 import { dayRows } from './print-history-detail';
 import { HEADER_STYLE, type HistoryPrintContext, rangeHeaderRow } from './print-history-header';
 
@@ -60,6 +61,7 @@ const HISTORY_STYLE = `
   ins{text-decoration:underline;font-weight:700}
   ${HEADER_STYLE}
   ${CALENDAR_STYLE}
+  ${FILES_STYLE}
 `;
 
 const CALENDAR_NOTE =
@@ -128,6 +130,7 @@ export function dayLogHistoryHtml(
   h: DayLogHistory,
   company: Company | null | undefined,
   now: Date = new Date(),
+  pictures: PrintPictures = NO_PICTURES,
 ): string {
   const doc = buildDocCompany(company);
   const letterhead = sheetLetterheadHtml({
@@ -146,7 +149,7 @@ export function dayLogHistoryHtml(
         dateByDateRows(h);
   const dates = h.days
     .filter(hasDetail)
-    .map((d) => dayRows(d, ctx))
+    .map((d) => dayRows(d, ctx, pictures))
     .join('');
   const foot = `${h.userName} · ${periodText(h)} · Printed ${printed}`;
   return `<article class="sheet" data-page-foot="${esc(foot)}">
@@ -160,10 +163,14 @@ export function dayLogHistoryHtml(
 }
 
 /** Shows the sheet in the Preview box (Print, Download). */
-export function printDayLogHistory(h: DayLogHistory, company: Company | null | undefined): boolean {
+export function printDayLogHistory(
+  h: DayLogHistory,
+  company: Company | null | undefined,
+  pictures: PrintPictures,
+): boolean {
   return openSheetHtmlWindow(
     'History',
-    dayLogHistoryHtml(h, company),
+    dayLogHistoryHtml(h, company, new Date(), pictures),
     HISTORY_STYLE,
     undefined,
     historyFileName(h.userName, h.from, h.to),

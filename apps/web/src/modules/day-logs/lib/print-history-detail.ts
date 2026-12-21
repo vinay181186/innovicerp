@@ -5,6 +5,7 @@ import type { DayLogAdminReply, DayLogHistoryDay, DayLogHistoryEntry } from '@in
 import { fmt12, fmtDuration } from '@innovic/shared';
 import { esc } from '@/lib/print/doc-print';
 import { fmtStamp, istStamp, orderText, spanChanges, stopText } from './format';
+import { fileRows, type PrintPictures } from './print-files';
 import {
   cellsOn,
   editsOf,
@@ -51,7 +52,24 @@ const LONG_TEXT = 2000;
 
 const NOT_CHANGED = '<i>Working On not changed</i>';
 
-/** Every Entry Rev and reply of an entry merged by time, a waiting edit last. */
+/** Files added after the entry's first save, and every file taken off (which
+ *  shows nowhere else). ADR-341. */
+function fileEvents(e: DayLogHistoryEntry): TimelineRow[] {
+  const event = (action: string, at: string, fileName: string): TimelineRow => ({
+    action,
+    at,
+    changed: [fileName],
+    text: '',
+  });
+  const added = [...e.files, ...e.removedFiles]
+    // The first save's own files are stamped microseconds apart, so not "later".
+    .filter((f) => Date.parse(f.addedAt) - Date.parse(e.loggedAt) >= 1000)
+    .map((f) => event('File added', f.addedAt, f.fileName));
+  return [...added, ...e.removedFiles.map((f) => event('File removed', f.removedAt, f.fileName))];
+}
+
+/** Every Entry Rev, reply and file change of an entry merged by time, a waiting
+ *  edit last. */
 function timelineOf(e: DayLogHistoryEntry, person: string): TimelineRow[] {
   const oldestFirst = [...e.revisions].reverse();
   const revs: TimelineRow[] = oldestFirst.map((r, i) => {
@@ -78,7 +96,7 @@ function timelineOf(e: DayLogHistoryEntry, person: string): TimelineRow[] {
       text: textChanged ? diffHtml(prev.description, r.description) : NOT_CHANGED,
     };
   });
-  const merged = [...revs, ...e.replies.map((r) => replyRow(r, person))].sort(
+  const merged = [...revs, ...e.replies.map((r) => replyRow(r, person)), ...fileEvents(e)].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   );
   if (!e.pending) return merged;
@@ -133,11 +151,19 @@ function timelineRows(items: readonly TimelineRow[], dayKey: string, key: string
   return head + rows.join('');
 }
 
-function entryRows(e: DayLogHistoryEntry, dayKey: string, person: string): string {
+function entryRows(
+  e: DayLogHistoryEntry,
+  dayKey: string,
+  person: string,
+  pictures: PrintPictures,
+): string {
   const logged = istStamp(e.loggedAt);
   const edits = editsOf(e);
   const flag = edits > 0 ? `<b>[Edited ${timesText(edits)}]</b> ` : '';
-  const timeline = edits > 0 || e.replies.length > 0 || e.pending ? timelineOf(e, person) : [];
+  const happened =
+    edits > 0 || e.replies.length > 0 || e.pending !== null || fileEvents(e).length > 0;
+  const timeline = happened ? timelineOf(e, person) : [];
+  const files = fileRows(e.files, pictures, { carry: dayKey, keepNext: happened });
   const row = tr(
     cellsOn(SPAN.day, [
       [String(e.srNo), 'b'],
@@ -151,14 +177,18 @@ function entryRows(e: DayLogHistoryEntry, dayKey: string, person: string): strin
     ]),
     {
       cls: e.kind === 'work' ? undefined : 'nw',
-      keepNext: timeline.length > 0,
+      keepNext: happened || files !== '',
       carry: dayKey,
     },
   );
-  return row + (timeline.length ? timelineRows(timeline, dayKey, `tl-${e.id}`) : '');
+  return row + files + (timeline.length ? timelineRows(timeline, dayKey, `tl-${e.id}`) : '');
 }
 
-export function dayRows(d: DayLogHistoryDay, ctx: HistoryPrintContext): string {
+export function dayRows(
+  d: DayLogHistoryDay,
+  ctx: HistoryPrintContext,
+  pictures: PrintPictures,
+): string {
   const dayKey = `day-${d.date}`;
   const replies = d.dayReplies.length
     ? timelineRows(
@@ -194,7 +224,7 @@ export function dayRows(d: DayLogHistoryDay, ctx: HistoryPrintContext): string {
   return (
     dateHeaderRow(d, dayKey, ctx) +
     head +
-    d.entries.map((e) => entryRows(e, dayKey, ctx.person)).join('') +
+    d.entries.map((e) => entryRows(e, dayKey, ctx.person, pictures)).join('') +
     replies +
     sign
   );

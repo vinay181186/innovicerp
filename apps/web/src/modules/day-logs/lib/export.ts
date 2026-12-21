@@ -6,14 +6,17 @@
 
 import type {
   DayLogDetail,
+  DayLogFile,
   DayLogPendingRow,
   DayLogPersonDay,
   DayLogPersonDayEntry,
   TeamDayLogRow,
 } from '@innovic/shared';
 import { fmt12, fmtDuration } from '@innovic/shared';
+import type * as Xlsx from 'xlsx';
 import { downloadCsv, rowsToCsv } from '@/modules/reports/lib/csv';
 import { fmtDate } from '@/lib/date';
+import { dayLogFileHref } from './files';
 import { istStamp, weekday } from './format';
 import { sortEntries } from './sheet';
 import { postExportLog } from '@/lib/excel-export';
@@ -23,6 +26,25 @@ export interface ExportTable {
    *  re-labels such columns as report codes. */
   columns: { key: string; label: string }[];
   rows: Record<string, string>[];
+  /** Excel only: row by row, a cell's link by column key. */
+  links?: Record<string, string>[];
+}
+
+/** The table with File 1, File 2 … at the end, as many as its fullest row needs
+ *  (none without files). A CSV holds the names; Excel links each (ADR-341).
+ *  `files`: each row's, in row order. */
+function withFiles(t: ExportTable, files: readonly (readonly DayLogFile[])[]): ExportTable {
+  const most = Math.max(0, ...files.map((f) => f.length));
+  const byColumn = (list: readonly DayLogFile[], value: (f: DayLogFile) => string) =>
+    Object.fromEntries(list.map((f, i) => [`file_${i + 1}`, value(f)]));
+  return {
+    columns: [
+      ...t.columns,
+      ...Array.from({ length: most }, (_, i) => ({ key: `file_${i + 1}`, label: `File ${i + 1}` })),
+    ],
+    rows: t.rows.map((r, i) => ({ ...r, ...byColumn(files[i] ?? [], (f) => f.fileName) })),
+    links: files.map((list) => byColumn(list, dayLogFileHref)),
+  };
 }
 
 /** My Day Log: Sr No · Log Date · Log Time · Start Time · Stop Time · Working
@@ -48,7 +70,8 @@ export const DAY_CENTRE_KEYS = [
   'work_hours',
 ] as const;
 
-export function dayTable(day: DayLogDetail): ExportTable {
+/** What the print reads: the eight columns, never the files'. */
+export function dayPrintTable(day: DayLogDetail): ExportTable {
   const rows = sortEntries(day.entries).map((e, i) => ({
     sr_no: String(i + 1),
     log_date: istStamp(e.loggedAt).date,
@@ -60,6 +83,12 @@ export function dayTable(day: DayLogDetail): ExportTable {
     work: e.description,
   }));
   return { columns: DAY_COLUMNS, rows };
+}
+
+/** My Day Log's CSV / Excel: the print's columns, then the files. */
+export function dayTable(day: DayLogDetail): ExportTable {
+  const files = sortEntries(day.entries).map((e) => e.files);
+  return withFiles(dayPrintTable(day), files);
 }
 
 /** Team Day Logs › a person, one day: Sr No · Log Date · Log Time · Start Time ·
@@ -94,7 +123,8 @@ export function personDayTable(
       work: e.description,
     };
   });
-  return { columns, rows };
+  const files = entries.map((e) => e.files);
+  return withFiles({ columns, rows }, files);
 }
 
 /** Team Day Logs: User · First start · Last stop · Working hours · Entries
@@ -179,19 +209,35 @@ export function exportCsv(t: ExportTable, baseName: string, filter = ''): void {
   logExport(t, baseName, filter);
 }
 
+/** The Excel sheet: the Filter line if any, the headings, the rows and the links. */
+export function buildWorksheet(XLSX: typeof Xlsx, t: ExportTable, filter: string): Xlsx.WorkSheet {
+  const data = t.rows.map((r) => Object.fromEntries(t.columns.map((c) => [c.label, r[c.key]])));
+  const ws = XLSX.utils.aoa_to_sheet(filter ? [[`Filter: ${filter}`], []] : []);
+  const headRow = filter ? 2 : 0;
+  XLSX.utils.sheet_add_json(ws, data, {
+    header: t.columns.map((c) => c.label),
+    origin: { r: headRow, c: 0 },
+  });
+  t.links?.forEach((row, i) =>
+    t.columns.forEach(({ key }, c) => {
+      const href = row[key];
+      const cell = ws[XLSX.utils.encode_cell({ r: headRow + 1 + i, c })] as
+        | Xlsx.CellObject
+        | undefined;
+      if (href && cell) cell.l = { Target: href };
+    }),
+  );
+  return ws;
+}
+
 export async function exportXlsx(
   t: ExportTable,
   baseName: string,
   sheet: string,
   filter = '',
 ): Promise<void> {
-  const data = t.rows.map((r) => Object.fromEntries(t.columns.map((c) => [c.label, r[c.key]])));
   const XLSX = await import('xlsx');
-  const ws = XLSX.utils.aoa_to_sheet(filter ? [[`Filter: ${filter}`], []] : []);
-  XLSX.utils.sheet_add_json(ws, data, {
-    header: t.columns.map((c) => c.label),
-    origin: filter ? 'A3' : 'A1',
-  });
+  const ws = buildWorksheet(XLSX, t, filter);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheet);
   XLSX.writeFile(wb, `${fileBase(baseName, filter)}.xlsx`);

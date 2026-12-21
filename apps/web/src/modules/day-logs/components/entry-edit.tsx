@@ -2,7 +2,7 @@
 //   EditWorkForm  — ⋯ "Edit Working on": the Working On box + Save / Cancel.
 //                   A DIRECT save (PATCH /day-logs/entries/:id/work), no
 //                   approval and no mark of any kind on the row. Save is off
-//                   while the box is empty or unchanged.
+//                   while the box is empty, or neither text nor files changed.
 //   EditTimesForm — ⋯ "Edit times / SO": Start, Stop, SO / JWSO with Save /
 //                   Cancel. A DIRECT save too (ADR-256, PATCH
 //                   /day-logs/entries/:id) — no approval; a Super Admin sees
@@ -13,9 +13,10 @@
 
 import type { DayLogEntry, DayLogOrder, UpdateDayLogEntryInput } from '@innovic/shared';
 import { fmt12, fmtDuration, parseTime, updateDayLogEntryInputSchema } from '@innovic/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSaveKey } from '@/lib/use-save-key';
-import { useUpdateDayLogEntry, useUpdateDayLogWork, type DayQuery } from '../api';
+import { uploadDayLogFile, useUpdateDayLogEntry, useUpdateDayLogWork, type DayQuery } from '../api';
+import { type PickedFile, uploadPicked, withPath } from '../lib/files';
 import { errText } from '../lib/format';
 import { useReportDayDirty } from './day-dirty';
 import { spanMinutes } from '../lib/sheet';
@@ -75,30 +76,60 @@ export function EditWorkForm({
   const [desc, setDesc] = useState(e.description);
   const [loadedAt] = useState(e.updatedAt);
   const [err, setErr] = useState<string | null>(null);
+  // The files as they were when the edit opened, like updatedAt.
+  const [loadedFiles] = useState(e.files);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [picked, setPicked] = useState<PickedFile[]>([]);
+  const [sending, setSending] = useState(false);
+  // Set in the click itself, before any redraw: a second click does nothing.
+  const busy = useRef(false);
   const text = desc.trim();
-  const off = !text || text === e.description.trim();
-  useReportDayDirty(`work-${e.id}`, text !== e.description.trim());
+  const changed = text !== e.description.trim() || picked.length > 0 || removed.length > 0;
+  const off = !text || !changed;
+  useReportDayDirty(`work-${e.id}`, changed);
 
   async function send(): Promise<void> {
-    if (save.isPending || off) return;
+    if (busy.current || off) return;
+    busy.current = true;
+    setSending(true);
     setErr(null);
     try {
-      await save.mutateAsync({ id: e.id, description: text, updatedAt: loadedAt });
+      const addFiles = await uploadPicked(picked, uploadDayLogFile, (key, path) =>
+        setPicked((ps) => withPath(ps, key, path)),
+      );
+      await save.mutateAsync({
+        id: e.id,
+        description: text,
+        ...(addFiles.length ? { addFiles } : {}),
+        ...(removed.length ? { removeFileIds: removed } : {}),
+        updatedAt: loadedAt,
+      });
       toast.ok('Day Log entry saved');
       onDone();
     } catch (x) {
       setErr(errText(x));
+    } finally {
+      busy.current = false;
+      setSending(false);
     }
   }
 
   return (
     <div>
       <span className="dl-xl">Working On</span>
-      <WorkBox value={desc} onChange={setDesc} disabled={save.isPending}>
+      <WorkBox
+        value={desc}
+        onChange={setDesc}
+        picked={picked}
+        onPicked={setPicked}
+        saved={loadedFiles.filter((f) => !removed.includes(f.id))}
+        onRemoveSaved={(id) => setRemoved((ids) => [...ids, id])}
+        disabled={sending}
+      >
         <Buttons
           label="Save"
           busyLabel="Saving…"
-          busy={save.isPending}
+          busy={sending}
           off={off}
           offReason={!text ? 'Type what you worked on first' : 'No changes to save'}
           onSave={() => void send()}

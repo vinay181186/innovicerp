@@ -7,10 +7,12 @@
 import type {
   AddDayLogEntriesInput,
   DayLogEntry,
+  DayLogFileInput,
   DayLogOrder,
   DayLogSheetRow,
 } from '@innovic/shared';
 import { addDayLogEntriesInputSchema, fmt12, hhmmToMin, parseTime } from '@innovic/shared';
+import type { PickedFile } from './files';
 
 /** A new row, not saved yet. `desc` is Working on. */
 export interface Draft {
@@ -19,6 +21,8 @@ export interface Draft {
   stop: string;
   desc: string;
   order: DayLogOrder | null;
+  /** Picked or pasted in Working On; sent on Save (ADR-341). */
+  files: PickedFile[];
   /** The Start it was opened with (the previous Stop) — alone it is not "typed". */
   auto: string;
 }
@@ -27,7 +31,7 @@ let nextKey = 1;
 
 /** A new empty row; `start` prefills Start (the previous row's Stop). */
 export function blankDraft(start = ''): Draft {
-  return { key: nextKey++, start, stop: '', desc: '', order: null, auto: start };
+  return { key: nextKey++, start, stop: '', desc: '', order: null, files: [], auto: start };
 }
 
 /** The Start a new row gets: the given Stop when it is a time, else ''. */
@@ -45,7 +49,7 @@ export function sortEntries<T extends Pick<DayLogEntry, 'fromTime'>>(entries: re
  *  alone does not count). */
 export function isFilled(d: Draft): boolean {
   const start = d.start.trim() && d.start !== d.auto;
-  return Boolean(start || d.stop.trim() || d.desc.trim() || d.order);
+  return Boolean(start || d.stop.trim() || d.desc.trim() || d.order || d.files.length);
 }
 
 /** Minutes between two typed times, or null while either is not a time yet. */
@@ -57,14 +61,16 @@ export function spanMinutes(start: string, stop: string): number | null {
   return m > 0 ? m : null;
 }
 
-/** The batch body's row for a draft (times already checked by checkDrafts). */
-export function toSheetRow(d: Draft): DayLogSheetRow {
+/** The batch body's row for a draft (times already checked by checkDrafts);
+ *  `files` = its files once uploaded. */
+export function toSheetRow(d: Draft, files: DayLogFileInput[] = []): DayLogSheetRow {
   return {
     startTime: parseTime(d.start) ?? '',
     stopTime: parseTime(d.stop) ?? '',
     description: d.desc.trim(),
     orderType: d.order?.type ?? null,
     orderId: d.order?.id ?? null,
+    ...(files.length ? { files } : {}),
   };
 }
 
@@ -75,12 +81,14 @@ export function checkDrafts(
 ): { index: number; text: string } | null {
   for (let i = 0; i < rows.length; i += 1) {
     const d = rows[i]!;
+    // A file alone is not an entry: say so before anything else.
+    if (d.files.length && !d.desc.trim()) return { index: i, text: 'Write what you worked on' };
     if (!parseTime(d.start))
       return { index: i, text: 'Start time is compulsory — type 930 or pick it.' };
     if (!parseTime(d.stop))
       return { index: i, text: 'Stop time is compulsory — type 1030 or pick it.' };
   }
-  const body: AddDayLogEntriesInput = { date, rows: rows.map(toSheetRow) };
+  const body: AddDayLogEntriesInput = { date, rows: rows.map((d) => toSheetRow(d)) };
   const check = addDayLogEntriesInputSchema.safeParse(body);
   if (check.success) return null;
   const issue = check.error.issues[0];

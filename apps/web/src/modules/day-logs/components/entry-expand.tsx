@@ -1,5 +1,5 @@
 // My Day Log — what ▸ opens under a saved entry (ADR-255): the full Working On
-// text (or one of the two edit forms), the "⏳ times / SO edit waiting" or
+// text and its files (or one of the two edit forms), the "⏳ times / SO edit waiting" or
 // "Edit rejected" line, and the Super Admin replies under it
 // ("💬 Reply from <author> · dd-mm-yyyy hh:mm AM · edited hh:mm AM").
 // Opening an entry that has unread replies marks them seen — once per open.
@@ -11,6 +11,7 @@ import { useMarkDayLogRepliesSeen } from '../reply-api';
 import { fmtStamp, istStamp } from '../lib/format';
 import { spanText } from '../lib/sheet';
 import { EditTimesForm, EditWorkForm } from './entry-edit';
+import { EntryFiles } from './entry-files';
 
 export type EntryMode = 'view' | 'work' | 'times';
 
@@ -101,6 +102,7 @@ export function EntryExpand({
         <>
           <span className="dl-xl">Working On</span>
           <div className="dl-full">{e.description}</div>
+          <EntryFiles files={e.files} />
         </>
       )}
       {mode !== 'times' ? <ApprovalLines e={e} /> : null}

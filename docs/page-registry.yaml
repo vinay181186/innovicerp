@@ -1169,6 +1169,15 @@ pages:
     render_fn_line: 14255
     theme_css: apps/web/src/styles/innovic-theme.css
     status: Refactored
+  - module: Tasks & Alerts
+    page_name: Day Log file
+    route: /day-log-file/$id
+    react_file: apps/web/src/modules/day-logs/routes/file.tsx
+    # New in the ERP (ADR-341): opened from a file name in the Day Log Excel. No legacy page.
+    render_fn: null
+    render_fn_line: null
+    theme_css: apps/web/src/styles/innovic-theme.css
+    status: No Legacy Counterpart
   # ─── Purchase ──────────────────────────────────────────────────────────────
   - module: Purchase
     page_name: Purchase Orders — Create

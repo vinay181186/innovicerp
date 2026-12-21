@@ -10,6 +10,9 @@ import type {
   DayLogAccess,
   DayLogApprovalsResponse,
   DayLogDetail,
+  DayLogFileUrl,
+  DayLogFileUrlQuery,
+  DayLogFileUrls,
   DayLogHistory,
   DayLogHistoryQuery,
   DayLogLeaveInput,
@@ -25,13 +28,17 @@ import type {
   DayLogRejectInput,
   DayLogTeamMatesResponse,
   DayLogTeamPeopleResponse,
+  DayLogUploadTicket,
+  DayLogUploadTicketInput,
   AddDayLogTeamMateInput,
   TeamDayLogResponse,
   UpdateDayLogEntryInput,
   UpdateDayLogWorkInput,
 } from '@innovic/shared';
+import { DAY_LOG_FILE_BUCKET } from '@innovic/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { dashboardKeys, notificationKeys } from '@/modules/dashboard/api';
 import { taskKeys } from '@/modules/tasks/api';
@@ -78,6 +85,8 @@ export const dayLogKeys = {
   /** Team Day Logs › ⋯ History: one person, From Date to To Date (ADR-278). */
   history: (q: DayLogHistoryQuery) =>
     [...dayLogKeys.all, 'person-history', q.userId, q.from, q.to] as const,
+  /** One attached file's name and type (ADR-341). */
+  file: (id: string) => [...dayLogKeys.all, 'file', id] as const,
 };
 
 /** The team table reads again every minute (Working / Idle move on). */
@@ -248,6 +257,41 @@ export function dayLogHistoryQuery(q: DayLogHistoryQuery) {
 
 export function useDayLogHistory(q: DayLogHistoryQuery, enabled: boolean) {
   return useQuery<DayLogHistory>({ ...dayLogHistoryQuery(q), enabled });
+}
+
+// ── Files (ADR-341) ──
+
+/** A short-lived link to one file: `view` shows it, `download` saves it. */
+export const dayLogFileUrl = (
+  id: string,
+  mode: DayLogFileUrlQuery['mode'],
+): Promise<DayLogFileUrl> =>
+  apiFetch<DayLogFileUrl>(`/day-logs/files/${encodeURIComponent(id)}/url?mode=${mode}`);
+
+/** View links for a print's pictures, DAY_LOG_FILE_URLS_MAX ids at most. */
+export const dayLogFileUrls = (ids: readonly string[]): Promise<DayLogFileUrls> =>
+  apiFetch<DayLogFileUrls>(`/day-logs/files/urls?ids=${ids.join(',')}`);
+
+/** The file page: the file's name, or the server's refusal. */
+export function dayLogFileQuery(id: string) {
+  return {
+    queryKey: dayLogKeys.file(id),
+    queryFn: () => dayLogFileUrl(id, 'view'),
+  };
+}
+
+/** Send one file's bytes on a one-time ticket; answers the path the save sends. */
+export async function uploadDayLogFile(file: File): Promise<string> {
+  const input: DayLogUploadTicketInput = { fileName: file.name, fileSize: file.size };
+  const { storagePath, token } = await apiFetch<DayLogUploadTicket>(
+    '/day-logs/files/upload-ticket',
+    { method: 'POST', json: input },
+  );
+  const { error } = await supabase.storage
+    .from(DAY_LOG_FILE_BUCKET)
+    .uploadToSignedUrl(storagePath, token, file);
+  if (error) throw new Error(error.message);
+  return storagePath;
 }
 
 // ── Writes ──

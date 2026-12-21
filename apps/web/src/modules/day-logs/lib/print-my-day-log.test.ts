@@ -26,6 +26,7 @@ function entry(over: Partial<Entry> = {}): Entry {
     updatedAt: '2026-11-06T05:32:00Z',
     loggedAt: '2026-11-06T05:32:00Z',
     replies: [],
+    files: [],
     pending: null,
     rejectReason: null,
     ...over,

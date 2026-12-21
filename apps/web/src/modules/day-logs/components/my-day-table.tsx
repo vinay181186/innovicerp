@@ -19,6 +19,7 @@ import type { DayQuery } from '../api';
 import { fmtDate } from '@/lib/date';
 import { sortEntries } from '../lib/sheet';
 import { EntryExpand, entryAreaId, type EntryMode } from './entry-expand';
+import { FilesMark } from './entry-files';
 import { EntrySearch } from './entry-search';
 import { logColumns } from './log-columns';
 
@@ -95,6 +96,7 @@ const COLUMNS: DataTableColumn<Row>[] = [
         {r.replies.some((x) => x.unread) ? (
           <span title="New reply — open the entry to read it">🔔 </span>
         ) : null}
+        <FilesMark files={r.files} />
         {r.description}
       </>
     ),

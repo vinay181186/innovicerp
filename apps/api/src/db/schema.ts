@@ -7514,6 +7514,49 @@ export const dailyReportLineReplies = pgTable(
   ],
 ).enableRLS();
 
+// ─── Day Log: files on an entry (0277, ADR-341). Read and written by the API
+// only (deny-all SELECT for client roles, not in Realtime); the objects sit in
+// the private bucket 'day-log-files'.
+export const dailyReportLineFiles = pgTable(
+  'daily_report_line_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    lineId: uuid('line_id')
+      .notNull()
+      .references(() => dailyReportLines.id),
+    // Never leaves the API.
+    storagePath: text('storage_path').notNull(),
+    fileName: text('file_name').notNull(),
+    fileSize: integer('file_size').notNull(),
+    fileType: text('file_type'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by')
+      .notNull()
+      .references(() => users.id),
+    // Taken off the entry: hidden, kept for the Super Admin's History.
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    check('dl_files_size_chk', sql`${t.fileSize} > 0`),
+    // Unique outright: a stored file belongs to one entry only, removed or not.
+    uniqueIndex('dl_files_storage_path_uq').on(t.storagePath),
+    index('dl_files_company_line_idx').on(t.companyId, t.lineId),
+    pgPolicy('dl_files_no_client_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`false`,
+    }),
+  ],
+).enableRLS();
+
 // A Super Admin's reply on a person's BLANK day (0239, Pending Entries): on the
 // day header, no line to hang it on. API only, like the line replies above.
 export const dailyReportDayReplies = pgTable(

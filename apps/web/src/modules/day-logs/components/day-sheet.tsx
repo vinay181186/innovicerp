@@ -9,12 +9,14 @@
 // and every draft is kept. On success ONLY the rows that batch carried leave
 // the drafts (none left = the form closes). One Idempotency-Key per save
 // (useSaveKey): a double click or a resend after a timeout saves once.
-// While a save runs only the rows it carries are locked.
+// While a save runs only the rows it carries are locked. Their files go up first,
+// inside that same "Saving…" (ADR-341); one that fails to upload saves nothing.
 
-import type { DayLogDetail } from '@innovic/shared';
-import { useEffect, useState } from 'react';
+import type { DayLogDetail, DayLogSheetRow } from '@innovic/shared';
+import { useEffect, useRef, useState } from 'react';
 import { useSaveKey } from '@/lib/use-save-key';
-import { useAddDayLogEntries, type DayQuery } from '../api';
+import { uploadDayLogFile, useAddDayLogEntries, type DayQuery } from '../api';
+import { uploadPicked, withPath } from '../lib/files';
 import { errText } from '../lib/format';
 import {
   blankDraft,
@@ -92,6 +94,8 @@ export function DaySheet({
   const [focusKey, setFocusKey] = useState<number | null>(null);
   // Draft keys the in-flight batch carries — only those rows are locked.
   const [savingKeys, setSavingKeys] = useState<ReadonlySet<number>>(() => new Set());
+  // Set in the click itself, before any redraw: a second click does nothing.
+  const busy = useRef(false);
   const saving = addRows.isPending || savingKeys.size > 0;
   const filled = drafts.filter(isFilled);
   const dirty = canWrite && filled.length > 0;
@@ -134,7 +138,7 @@ export function DaySheet({
   };
 
   async function save(): Promise<void> {
-    if (saving || !filled.length) return;
+    if (busy.current || saving || !filled.length) return;
     setErr(null);
     setRowErrs({});
     const bad = checkDrafts(day.date, filled);
@@ -145,9 +149,19 @@ export function DaySheet({
       return;
     }
     const sent = new Set(filled.map((d) => d.key));
+    busy.current = true;
     setSavingKeys(sent);
     try {
-      await addRows.mutateAsync({ date: day.date, rows: filled.map(toSheetRow) });
+      const rows: DayLogSheetRow[] = [];
+      for (const d of filled) {
+        const files = await uploadPicked(d.files, uploadDayLogFile, (key, path) =>
+          setDrafts((ds) =>
+            ds.map((x) => (x.key === d.key ? { ...x, files: withPath(x.files, key, path) } : x)),
+          ),
+        );
+        rows.push(toSheetRow(d, files));
+      }
+      await addRows.mutateAsync({ date: day.date, rows });
       // Only the rows this batch carried are saved — keep anything typed meanwhile.
       setDrafts((ds) => {
         const rest = ds.filter((d) => !sent.has(d.key));
@@ -166,6 +180,7 @@ export function DaySheet({
         setErr(text);
       }
     } finally {
+      busy.current = false;
       setSavingKeys(new Set());
     }
   }

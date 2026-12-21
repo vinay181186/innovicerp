@@ -4,7 +4,7 @@
 // line adds its Entry Rev — the whole line after the save — in that same
 // statement, through the ONE writer here (revisionAfter).
 
-import { type DayLogOrder, type DayLogOrderType, fmt12 } from '@innovic/shared';
+import { type DayLogFile, type DayLogOrder, type DayLogOrderType, fmt12 } from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ValidationError } from '../../lib/errors';
@@ -173,7 +173,12 @@ export const orderOfRow = (r: Row): DayLogOrder | null =>
       : null;
 
 /** A newly written Row as linesJson would now read it. */
-export const lineOf = (r: Row, w: Written, reportId: string): DayLine => ({
+export const lineOf = (
+  r: Row,
+  w: Written,
+  reportId: string,
+  files: DayLogFile[] = [],
+): DayLine => ({
   id: w.id,
   reportId,
   kind: 'work',
@@ -188,6 +193,7 @@ export const lineOf = (r: Row, w: Written, reportId: string): DayLine => ({
   lineNo: w.lineNo,
   pending: null,
   rejectReason: null,
+  files,
 });
 
 /** The RETURNING the revision writer (revisionAfter) reads from `w`: the

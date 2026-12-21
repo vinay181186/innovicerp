@@ -95,6 +95,7 @@ export function FilePreviewModal({
   kind = 'file',
   source,
   refCode,
+  linkFor,
   onClose,
 }: {
   storagePath: string;
@@ -111,6 +112,9 @@ export function FilePreviewModal({
   source?: DrawingSource;
   /** Drawings only: that document's own code (SO/JWSO/JC number, item code). */
   refCode?: string | null;
+  /** Supplies both links itself (Day Log files, ADR-341: the server mints them).
+   *  Keep it stable between renders: a new function asks for a new link. */
+  linkFor?: (mode: 'view' | 'download') => Promise<string>;
   onClose: () => void;
 }): React.JSX.Element {
   const name = fileName ?? fileNameFromPath(storagePath);
@@ -139,13 +143,15 @@ export function FilePreviewModal({
         // Opening the preview is a VIEW and is asked for as one. Never mint a
         // `download` link to fill an <img>/<iframe>: the log would record a save
         // that never happened, and the server would refuse it for most people.
-        const u = isDrawing
-          ? await drawingViewUrl({
-              path: storagePath,
-              ...(source ? { source } : {}),
-              ...(refCode ? { refCode } : {}),
-            })
-          : await signedUrl(storagePath, { expiresIn: 600, ...(bucket ? { bucket } : {}) });
+        const u = linkFor
+          ? await linkFor('view')
+          : isDrawing
+            ? await drawingViewUrl({
+                path: storagePath,
+                ...(source ? { source } : {}),
+                ...(refCode ? { refCode } : {}),
+              })
+            : await signedUrl(storagePath, { expiresIn: 600, ...(bucket ? { bucket } : {}) });
         if (alive) setUrl(u);
       } catch (e) {
         if (alive) setErr(e instanceof Error ? e.message : 'Could not open file');
@@ -154,7 +160,7 @@ export function FilePreviewModal({
     return () => {
       alive = false;
     };
-  }, [storagePath, bucket, preview, isDrawing, source, refCode]);
+  }, [storagePath, bucket, preview, isDrawing, source, refCode, linkFor]);
 
   /** The only path that writes to disk. A SECOND signed URL, minted with
    *  `download` so Supabase answers with an attachment disposition; the
@@ -163,17 +169,19 @@ export function FilePreviewModal({
     setSaving(true);
     setErr(null);
     try {
-      const u = isDrawing
-        ? await drawingDownloadUrl({
-            path: storagePath,
-            fileName: name,
-            ...(source ? { source } : {}),
-            ...(refCode ? { refCode } : {}),
-          })
-        : await signedUrl(storagePath, {
-            download: name,
-            ...(bucket ? { bucket } : {}),
-          });
+      const u = linkFor
+        ? await linkFor('download')
+        : isDrawing
+          ? await drawingDownloadUrl({
+              path: storagePath,
+              fileName: name,
+              ...(source ? { source } : {}),
+              ...(refCode ? { refCode } : {}),
+            })
+          : await signedUrl(storagePath, {
+              download: name,
+              ...(bucket ? { bucket } : {}),
+            });
       const a = document.createElement('a');
       a.href = u;
       a.download = name;
