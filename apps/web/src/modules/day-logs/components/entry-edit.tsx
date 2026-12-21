@@ -13,7 +13,7 @@
 
 import type { DayLogEntry, DayLogOrder, UpdateDayLogEntryInput } from '@innovic/shared';
 import { fmt12, fmtDuration, parseTime, updateDayLogEntryInputSchema } from '@innovic/shared';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSaveKey } from '@/lib/use-save-key';
 import { uploadDayLogFile, useUpdateDayLogEntry, useUpdateDayLogWork, type DayQuery } from '../api';
 import { type PickedFile, uploadPicked, withPath } from '../lib/files';
@@ -33,6 +33,7 @@ function Buttons({
   offReason,
   onSave,
   onCancel,
+  onStop,
 }: {
   label: string;
   busyLabel: string;
@@ -42,6 +43,8 @@ function Buttons({
   offReason?: string | undefined;
   onSave: () => void;
   onCancel: () => void;
+  /** Set while files go up: Cancel is then Stop upload. */
+  onStop?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <div className="dl-btns">
@@ -54,8 +57,13 @@ function Buttons({
       >
         {busy ? busyLabel : label}
       </button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onCancel}>
-        Cancel
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={busy && !onStop}
+        onClick={onStop ?? onCancel}
+      >
+        {onStop ? 'Stop upload' : 'Cancel'}
       </button>
     </div>
   );
@@ -65,10 +73,13 @@ export function EditWorkForm({
   e,
   q,
   onDone,
+  onBusy,
 }: {
   e: DayLogEntry;
   q: DayQuery;
   onDone: () => void;
+  /** A save is running: the row must stay open until it settles. */
+  onBusy: (busy: boolean) => void;
 }): React.JSX.Element {
   const saveKey = useSaveKey();
   const save = useUpdateDayLogWork(q, saveKey);
@@ -77,12 +88,21 @@ export function EditWorkForm({
   const [loadedAt] = useState(e.updatedAt);
   const [err, setErr] = useState<string | null>(null);
   // The files as they were when the edit opened, like updatedAt.
-  const [loadedFiles] = useState(e.files);
+  const [loadedFiles] = useState(e.files ?? []);
   const [removed, setRemoved] = useState<string[]>([]);
   const [picked, setPicked] = useState<PickedFile[]>([]);
   const [sending, setSending] = useState(false);
   // Set in the click itself, before any redraw: a second click does nothing.
   const busy = useRef(false);
+  const [upload, setUpload] = useState<AbortController | null>(null);
+  // The table can still drop the row (a ▾ filter): the failure then shows as a toast.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   const text = desc.trim();
   const changed = text !== e.description.trim() || picked.length > 0 || removed.length > 0;
   const off = !text || !changed;
@@ -92,11 +112,17 @@ export function EditWorkForm({
     if (busy.current || off) return;
     busy.current = true;
     setSending(true);
+    onBusy(true);
     setErr(null);
     try {
-      const addFiles = await uploadPicked(picked, uploadDayLogFile, (key, path) =>
-        setPicked((ps) => withPath(ps, key, path)),
+      const ctl = new AbortController();
+      if (picked.length) setUpload(ctl);
+      const addFiles = await uploadPicked(
+        picked,
+        (f) => uploadDayLogFile(f, ctl.signal),
+        (key, path) => setPicked((ps) => withPath(ps, key, path)),
       );
+      setUpload(null);
       await save.mutateAsync({
         id: e.id,
         description: text,
@@ -108,9 +134,12 @@ export function EditWorkForm({
       onDone();
     } catch (x) {
       setErr(errText(x));
+      if (!onScreen.current) toast.error(`Day Log entry not saved. ${errText(x)}`);
     } finally {
       busy.current = false;
+      setUpload(null);
       setSending(false);
+      onBusy(false);
     }
   }
 
@@ -134,6 +163,7 @@ export function EditWorkForm({
           offReason={!text ? 'Type what you worked on first' : 'No changes to save'}
           onSave={() => void send()}
           onCancel={onDone}
+          onStop={upload ? () => upload.abort() : undefined}
         />
       </WorkBox>
       {err ? <RowError text={err} /> : null}

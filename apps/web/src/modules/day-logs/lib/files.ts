@@ -84,6 +84,29 @@ export function pastedPictures(
     });
 }
 
+export const UPLOAD_STOPPED = 'Upload stopped.';
+
+/** Longest wait for one upload: a minute, plus the file at a slow 50 KB a second. */
+export const uploadLimitMs = (bytes: number): number => 60_000 + (bytes / 50_000) * 1000;
+
+/** `work`, given up when `signal` stops it or after `ms`: the storage library has
+ *  no limit of its own, and a stalled line would leave Save on "Saving…". */
+export function stoppable<T>(work: Promise<T>, signal: AbortSignal, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(new Error(UPLOAD_STOPPED));
+    if (signal.aborted) return stop();
+    const timer = setTimeout(
+      () => reject(new Error('It took too long. Check the network and try again.')),
+      ms,
+    );
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+    });
+  });
+}
+
 /** Send the bytes of every file not up yet, one by one, and answer the save's
  *  file list. `onUploaded` keeps each path at once, so a later failure loses
  *  none. A failure names its file. */

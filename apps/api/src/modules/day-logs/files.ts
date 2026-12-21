@@ -50,6 +50,11 @@ const bucket = () => supabaseAdmin.storage.from(DAY_LOG_FILE_BUCKET);
 const storeError = (): AppError =>
   new AppError(502, 'storage_error', 'The file store did not answer. Try again.');
 
+/** The store answered that it holds no such file — not that it is down. (It says
+ *  so with HTTP 400 and its own code 404, or with a plain 404.) */
+export const isGone = (e: { status?: number; statusCode?: string }): boolean =>
+  e.status === 404 || e.statusCode === '404';
+
 /** Who is saving. */
 export interface FileOwner {
   companyId: string;
@@ -61,10 +66,13 @@ const folderOf = (who: FileOwner): string => `${who.companyId}/${who.userId}/`;
 
 /** The file name as a storage key allows it: plain letters, never "..", the
  *  extension kept. The real name is stored on the row. */
-function safeName(fileName: string): string {
-  const safe = fileName.replace(/[^\w.-]+/g, '_').replace(/\.{2,}/g, '.');
+export function safeName(fileName: string): string {
+  const safe = fileName.replace(/[^\w.-]+/g, '_');
   const dot = safe.lastIndexOf('.');
-  return dot < 0 ? safe.slice(0, 100) : `${safe.slice(0, Math.min(dot, 100))}${safe.slice(dot)}`;
+  const cut =
+    dot < 0 ? safe.slice(0, 100) : `${safe.slice(0, Math.min(dot, 100))}${safe.slice(dot)}`;
+  // Last, because the cut itself can end on a dot and put ".." back.
+  return cut.replace(/\.{2,}/g, '.');
 }
 
 /** POST /day-logs/files/upload-ticket */
@@ -252,7 +260,8 @@ export async function fileUrl(
     f.path,
     download ? DOWNLOAD_SECONDS : VIEW_SECONDS,
   );
-  if (error || !data?.signedUrl) throw new NotFoundError('This file is no longer stored');
+  if (error && isGone(error)) throw new NotFoundError('This file is no longer stored');
+  if (error || !data?.signedUrl) throw storeError();
   // The storage library encodes a download name twice ("a & b" would be saved as
   // "a%20%26%20b"), so the name is added here; the link's token does not cover it.
   const url = download

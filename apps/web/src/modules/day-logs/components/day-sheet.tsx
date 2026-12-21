@@ -96,6 +96,8 @@ export function DaySheet({
   const [savingKeys, setSavingKeys] = useState<ReadonlySet<number>>(() => new Set());
   // Set in the click itself, before any redraw: a second click does nothing.
   const busy = useRef(false);
+  /** Set while files go up: Cancel is then Stop upload. */
+  const [upload, setUpload] = useState<AbortController | null>(null);
   const saving = addRows.isPending || savingKeys.size > 0;
   const filled = drafts.filter(isFilled);
   const dirty = canWrite && filled.length > 0;
@@ -153,14 +155,20 @@ export function DaySheet({
     setSavingKeys(sent);
     try {
       const rows: DayLogSheetRow[] = [];
+      const ctl = new AbortController();
+      if (filled.some((d) => d.files.length)) setUpload(ctl);
       for (const d of filled) {
-        const files = await uploadPicked(d.files, uploadDayLogFile, (key, path) =>
-          setDrafts((ds) =>
-            ds.map((x) => (x.key === d.key ? { ...x, files: withPath(x.files, key, path) } : x)),
-          ),
+        const files = await uploadPicked(
+          d.files,
+          (f) => uploadDayLogFile(f, ctl.signal),
+          (key, path) =>
+            setDrafts((ds) =>
+              ds.map((x) => (x.key === d.key ? { ...x, files: withPath(x.files, key, path) } : x)),
+            ),
         );
         rows.push(toSheetRow(d, files));
       }
+      setUpload(null);
       await addRows.mutateAsync({ date: day.date, rows });
       // Only the rows this batch carried are saved — keep anything typed meanwhile.
       setDrafts((ds) => {
@@ -181,6 +189,7 @@ export function DaySheet({
       }
     } finally {
       busy.current = false;
+      setUpload(null);
       setSavingKeys(new Set());
     }
   }
@@ -230,8 +239,12 @@ export function DaySheet({
             <span className="dl-note">Enter in Stop Time = new row</span>
             {msgLine}
             <span style={{ flex: 1 }} />
-            <button type="button" className="btn btn-ghost" onClick={cancelRows}>
-              Cancel
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={upload ? () => upload.abort() : cancelRows}
+            >
+              {upload ? 'Stop upload' : 'Cancel'}
             </button>
             <button
               type="button"

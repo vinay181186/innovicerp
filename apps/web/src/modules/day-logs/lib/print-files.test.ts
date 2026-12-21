@@ -45,7 +45,8 @@ describe('An entry’s files on paper', () => {
 
   it('prints the name of a picture that could not be loaded', () => {
     const html = fileRows([f(1, 'a.png')], new Map(), OPTS);
-    expect(html).toContain('📎 a.png');
+    expect(html).toContain('📎 a.png (picture not loaded)');
+    expect(fileRows([f(1, 'a.pdf')], new Map(), OPTS)).not.toContain('not loaded');
     expect(html).not.toContain('<img');
   });
 });
@@ -70,6 +71,22 @@ describe('Loading the pictures', () => {
     expect(readUrls.mock.calls.map((c) => (c[0] as string[]).length)).toEqual([50, 10]);
     expect(pictures.size).toBe(49);
     expect(pictures.has(f(3, '').id)).toBe(false);
+  });
+
+  it('stops after a minute in all: the rest print by name', async () => {
+    let at = 0;
+    const readUrls = vi.fn(async (ids: string[]) => ({
+      files: ids.map((id) => ({ id, url: id })),
+    }));
+    const files = Array.from({ length: 60 }, (_, i) => f(i, `${i}.jpg`));
+    const shrink = async (): Promise<string> => {
+      at += 10_000;
+      return DATA;
+    };
+    const pictures = await loadPrintPictures(files, readUrls, shrink, () => at);
+    expect(pictures.size).toBeGreaterThan(0);
+    expect(pictures.size).toBeLessThan(12);
+    expect(readUrls).toHaveBeenCalledTimes(1);
   });
 });
 

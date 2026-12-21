@@ -26,6 +26,9 @@ export const FILES_STYLE = `
 `;
 
 const nameText = (f: Pick<DayLogFile, 'fileName'>): string => `📎 ${esc(f.fileName)}`;
+/** A picture printed by name only says why, so nobody takes it for a document. */
+const namedText = (f: DayLogFile): string =>
+  `${nameText(f)}${isDayLogPicture(f.fileName) ? ' (picture not loaded)' : ''}`;
 
 function chunksOf<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -44,7 +47,7 @@ export function fileRows(
   const named = files.filter((f) => !pictures.has(f.id));
   const rows = [
     ...(named.length
-      ? [named.map((f) => `<span class="dlf-n">${nameText(f)}</span>`).join('')]
+      ? [named.map((f) => `<span class="dlf-n">${namedText(f)}</span>`).join('')]
       : []),
     ...chunksOf(drawn, PER_ROW).map(
       (group) =>
@@ -72,10 +75,14 @@ const MAX_W = 480;
 const MAX_H = 640;
 const AT_ONCE = 4;
 const PICTURE_TIMEOUT_MS = 30_000;
+/** All of a print's pictures together: what is not in by then prints as its name. */
+const ALL_PICTURES_MS = 60_000;
 
 /** Read one picture and shrink it to a small JPEG. */
-async function smallJpeg(url: string): Promise<string> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(PICTURE_TIMEOUT_MS) });
+async function smallJpeg(url: string, maxMs: number): Promise<string> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(Math.min(maxMs, PICTURE_TIMEOUT_MS)),
+  });
   if (!res.ok) throw new Error(`Picture not read (${res.status})`);
   const bmp = await createImageBitmap(await res.blob());
   try {
@@ -100,11 +107,14 @@ async function smallJpeg(url: string): Promise<string> {
 export async function loadPrintPictures(
   files: readonly DayLogFile[],
   readUrls: (ids: string[]) => Promise<DayLogFileUrls>,
-  shrink: (url: string) => Promise<string> = smallJpeg,
+  shrink: (url: string, maxMs: number) => Promise<string> = smallJpeg,
+  now: () => number = Date.now,
 ): Promise<PrintPictures> {
   const out = new Map<string, string>();
+  const end = now() + ALL_PICTURES_MS;
   const ids = files.filter((f) => isDayLogPicture(f.fileName)).map((f) => f.id);
   for (const chunk of chunksOf(ids, DAY_LOG_FILE_URLS_MAX)) {
+    if (now() >= end) break;
     // Each chunk's links are read just before its pictures: they are short-lived.
     const links: DayLogFileUrls['files'] = await readUrls(chunk).then(
       (r) => [...r.files],
@@ -112,8 +122,10 @@ export async function loadPrintPictures(
     );
     const worker = async (): Promise<void> => {
       for (let l = links.shift(); l; l = links.shift()) {
+        const left = end - now();
+        if (left <= 0) return;
         try {
-          out.set(l.id, await shrink(l.url));
+          out.set(l.id, await shrink(l.url, left));
         } catch {
           // Its name prints instead.
         }

@@ -2,7 +2,15 @@
 
 import { DAY_LOG_FILE_TYPE_TEXT, DAY_LOG_FILES_MAX, DAY_LOG_FILES_MAX_TEXT } from '@innovic/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { addPicked, pastedPictures, type PickedFile, uploadPicked, withPath } from './files';
+import {
+  addPicked,
+  pastedPictures,
+  type PickedFile,
+  stoppable,
+  UPLOAD_STOPPED,
+  uploadPicked,
+  withPath,
+} from './files';
 import { blankDraft, checkDrafts, isFilled, toSheetRow } from './sheet';
 
 const NOW = new Date('2026-12-21T09:05:00Z'); // 02:35 PM IST
@@ -70,6 +78,21 @@ describe('Uploading on Save', () => {
     expect(first.map((f) => f.storagePath)).toEqual(['p/a.pdf', 'p/b.pdf']);
     expect(await uploadPicked(picked, send, keep)).toEqual(first);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('An upload that stalls', () => {
+  const stalled = new Promise<string>(() => undefined);
+
+  it('ends on Stop upload, and after its time limit', async () => {
+    const ctl = new AbortController();
+    const waiting = stoppable(stalled, ctl.signal, 60_000);
+    ctl.abort();
+    await expect(waiting).rejects.toThrow(UPLOAD_STOPPED);
+    await expect(stoppable(stalled, new AbortController().signal, 5)).rejects.toThrow('too long');
+    await expect(
+      stoppable(Promise.resolve('p'), new AbortController().signal, 60_000),
+    ).resolves.toBe('p');
   });
 });
 

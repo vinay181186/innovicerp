@@ -60,6 +60,7 @@ export function EntryExpand({
   isOwner,
   nowMin,
   onMode,
+  onBusy,
   onTimesSent,
 }: {
   e: DayLogEntry;
@@ -69,6 +70,8 @@ export function EntryExpand({
   isOwner: boolean;
   nowMin: number | null;
   onMode: (m: EntryMode) => void;
+  /** An Edit Working on save is running / has settled. */
+  onBusy: (busy: boolean) => void;
   onTimesSent: () => void;
 }): React.JSX.Element {
   const markSeen = useMarkDayLogRepliesSeen();
@@ -89,7 +92,7 @@ export function EntryExpand({
   return (
     <div id={entryAreaId(e.id)} className="dl-expand">
       {mode === 'work' ? (
-        <EditWorkForm e={e} q={q} onDone={() => onMode('view')} />
+        <EditWorkForm e={e} q={q} onDone={() => onMode('view')} onBusy={onBusy} />
       ) : mode === 'times' ? (
         <EditTimesForm
           e={e}

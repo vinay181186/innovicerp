@@ -110,8 +110,13 @@ export function PickFiles({
   );
 }
 
-export function FilesMark({ files }: { files: readonly DayLogFile[] }): React.JSX.Element | null {
-  if (files.length === 0) return null;
+export function FilesMark({
+  files,
+}: {
+  /** undefined: an API older than ADR-341 answered (a deploy window). */
+  files: readonly DayLogFile[] | undefined;
+}): React.JSX.Element | null {
+  if (!files?.length) return null;
   return (
     <span className="dl-rc" title={filesCountText(files.length)}>
       📎 {files.length}{' '}
@@ -143,9 +148,14 @@ export function DayLogFileView({
   );
 }
 
-export function EntryFiles({ files }: { files: readonly DayLogFile[] }): React.JSX.Element | null {
+export function EntryFiles({
+  files,
+}: {
+  /** undefined: an API older than ADR-341 answered (a deploy window). */
+  files: readonly DayLogFile[] | undefined;
+}): React.JSX.Element | null {
   const [shown, setShown] = useState<DayLogFile | null>(null);
-  if (files.length === 0) return null;
+  if (!files?.length) return null;
   return (
     <div className="dl-files">
       {files.map((f) => (

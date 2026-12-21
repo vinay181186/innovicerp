@@ -42,6 +42,7 @@ import { supabase } from '@/lib/supabase';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { dashboardKeys, notificationKeys } from '@/modules/dashboard/api';
 import { taskKeys } from '@/modules/tasks/api';
+import { stoppable, uploadLimitMs } from './lib/files';
 
 export interface DayQuery {
   date?: string | undefined;
@@ -280,16 +281,19 @@ export function dayLogFileQuery(id: string) {
   };
 }
 
-/** Send one file's bytes on a one-time ticket; answers the path the save sends. */
-export async function uploadDayLogFile(file: File): Promise<string> {
+/** Send one file's bytes on a one-time ticket; answers the path the save sends.
+ *  `signal` = the user pressed Stop upload. */
+export async function uploadDayLogFile(file: File, signal: AbortSignal): Promise<string> {
   const input: DayLogUploadTicketInput = { fileName: file.name, fileSize: file.size };
   const { storagePath, token } = await apiFetch<DayLogUploadTicket>(
     '/day-logs/files/upload-ticket',
     { method: 'POST', json: input },
   );
-  const { error } = await supabase.storage
-    .from(DAY_LOG_FILE_BUCKET)
-    .uploadToSignedUrl(storagePath, token, file);
+  const { error } = await stoppable(
+    supabase.storage.from(DAY_LOG_FILE_BUCKET).uploadToSignedUrl(storagePath, token, file),
+    signal,
+    uploadLimitMs(file.size),
+  );
   if (error) throw new Error(error.message);
   return storagePath;
 }
