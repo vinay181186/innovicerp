@@ -425,8 +425,9 @@ export function testPayload(): TaskPushPayload {
     noticeId: randomUUID(),
     kind: 'task_assigned',
     title: 'Test pop-up · Innovic ERP',
-    body: 'Task pop-ups are working on this computer.',
-    href: '/task-board',
+    body: 'Desktop pop-ups are working on this computer.',
+    // A page everyone may open: not every pop-up user has the Task Board (ADR-344).
+    href: '/',
     actorInitials: null,
   };
 }

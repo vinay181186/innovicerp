@@ -9,6 +9,8 @@
 --   recipient_id NULL = a marker: the order had reached that stage but nobody
 --     was told (already waiting at release, or nobody held the right). It keeps
 --     the order from being announced later.
+--   cleared_at = when, after this notice, nothing was left to close on the
+--     running order: pieces finished after that are news again.
 -- One writer: modules/production-orders/close-notices.ts (a system timer, so
 -- created_by / updated_by stay NULL, as in 0269).
 -- Private to the recipient (self read), NOT in the realtime publication.
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS "pro_close_notices" (
   "push_status" text NOT NULL DEFAULT 'pending',
   "push_attempts" integer NOT NULL DEFAULT 0,
   "sent_at" timestamptz,
+  "cleared_at" timestamptz,
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "created_by" uuid REFERENCES "users"("id"),
   "updated_at" timestamptz NOT NULL DEFAULT now(),
@@ -48,11 +51,11 @@ CREATE TABLE IF NOT EXISTS "pro_close_notices" (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "pro_close_notices_event_uq"
-  ON "pro_close_notices" ("production_order_id", "recipient_id", "kind", "order_qty", "stock_received_qty")
+  ON "pro_close_notices" ("production_order_id", "recipient_id", "kind", "order_qty", "finished_qty", "stock_received_qty")
   WHERE "deleted_at" IS NULL AND "recipient_id" IS NOT NULL;
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "pro_close_notices_marker_uq"
-  ON "pro_close_notices" ("production_order_id", "kind", "order_qty", "stock_received_qty")
+  ON "pro_close_notices" ("production_order_id", "kind", "order_qty", "finished_qty", "stock_received_qty")
   WHERE "deleted_at" IS NULL AND "recipient_id" IS NULL;
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "pro_close_notices_company_recipient_event_idx"

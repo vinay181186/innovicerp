@@ -14,7 +14,7 @@
 // PRO_CLOSE_NOTICES_ENABLED=false.
 
 import type { ProCloseNoticeKind } from '@innovic/shared';
-import { and, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { type Db, db as rootDb } from '../../db/client';
 import { companies, proCloseNotices } from '../../db/schema';
 import { env } from '../../lib/env';
@@ -61,6 +61,15 @@ export async function recordProCloseNotices(db: Db, companyId: string): Promise<
       WHERE pro.company_id = ${companyId}::uuid AND pro.deleted_at IS NULL
         AND pro.status IN ('open', 'partially_closed') AND ${available} > 0
       ORDER BY pro.id`)) as unknown as ReadyOrder[];
+    // Nothing left to close on a running order: its notices are cleared, so
+    // pieces finished from now on are news (dueNotice).
+    await tx.execute(sql`
+      UPDATE public.pro_close_notices n SET cleared_at = now()
+      FROM public.production_orders pro
+      WHERE pro.id = n.production_order_id AND n.company_id = ${companyId}::uuid
+        AND n.cleared_at IS NULL AND n.deleted_at IS NULL AND pro.deleted_at IS NULL
+        AND pro.status IN ('open', 'partially_closed')
+        AND pro.id <> ALL(${sql.param(ready.map((r) => r.id))}::uuid[])`);
     if (ready.length === 0) return { status: 'done', orders: 0, rows: 0 } as const;
 
     const told = await tx
@@ -70,6 +79,7 @@ export async function recordProCloseNotices(db: Db, companyId: string): Promise<
         orderQty: proCloseNotices.orderQty,
         finishedQty: proCloseNotices.finishedQty,
         stockReceivedQty: proCloseNotices.stockReceivedQty,
+        clearedAt: proCloseNotices.clearedAt,
       })
       .from(proCloseNotices)
       .where(
@@ -80,11 +90,12 @@ export async function recordProCloseNotices(db: Db, companyId: string): Promise<
           ),
           isNull(proCloseNotices.deletedAt),
         ),
-      );
+      )
+      .orderBy(desc(proCloseNotices.eventAt));
     const toldByOrder = new Map<string, ToldNotice[]>();
     for (const t of told) {
       const list = toldByOrder.get(t.orderId) ?? [];
-      list.push({ ...t, kind: t.kind as ProCloseNoticeKind });
+      list.push({ ...t, kind: t.kind as ProCloseNoticeKind, cleared: t.clearedAt !== null });
       toldByOrder.set(t.orderId, list);
     }
     const due = ready.flatMap((order) => {

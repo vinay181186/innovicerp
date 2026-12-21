@@ -1,9 +1,13 @@
 // ADR-344: when is a "ready to close" message due? Pure, no database.
-//   Fully finished  → once per PRO Qty (a changed PRO Qty is a new target).
 //   Partly finished → the first finished pieces, then again only after a part
-//                     close when more pieces are finished. Not every entry.
-// A reversed qty that comes back is not announced twice: the first message
-// asks to close again by itself (the bell reads the live figures).
+//                     close once there are pieces nobody was told about.
+//   Fully finished  → once per PRO Qty (a changed PRO Qty is a new target).
+// "Pieces nobody was told about": more finished than at the newest notice, or
+// everything was closed since then (cleared), so what is available is new. The
+// second test matters after a reversal: 8 told, 3 reversed, 5 closed, then 2
+// more finish → 7 finished, still news.
+// A reversed qty that comes back without a close is not announced twice: the
+// first message asks again by itself (the bell reads the live figures).
 
 import { type ProCloseNoticeKind, productionOrderJcFinishStatus } from '@innovic/shared';
 
@@ -20,8 +24,11 @@ export interface ToldNotice {
   orderQty: number;
   finishedQty: number;
   stockReceivedQty: number;
+  /** Nothing was left to close at some moment after this notice. */
+  cleared: boolean;
 }
 
+/** `told` = the order's notices, newest first. */
 export function dueNotice(
   order: Omit<ReadyOrder, 'id'>,
   told: readonly ToldNotice[],
@@ -31,11 +38,12 @@ export function dueNotice(
     jcFinishedQty: order.finishedQty,
   });
   if (status === 'not_finished') return null;
+  const newest = told[0];
+  if (!newest) return status;
+  const closedSince = order.stockReceivedQty !== newest.stockReceivedQty;
+  if (closedSince && newest.cleared) return status;
   if (status === 'fully_finished') {
     return told.some((t) => t.kind === status && t.orderQty === order.orderQty) ? null : status;
   }
-  if (told.length === 0) return status;
-  const newPieces = told.every((t) => order.finishedQty > t.finishedQty);
-  const closedSince = told.every((t) => order.stockReceivedQty > t.stockReceivedQty);
-  return newPieces && closedSince ? status : null;
+  return closedSince && order.finishedQty > newest.finishedQty ? status : null;
 }

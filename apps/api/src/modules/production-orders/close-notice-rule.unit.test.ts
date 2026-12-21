@@ -13,10 +13,12 @@ const at = (finishedQty: number, stockReceivedQty = 0, orderQty = 10) => ({
 const partly = (f: number, s = 0, o = 10): ToldNotice => ({
   kind: 'partly_finished',
   ...at(f, s, o),
+  cleared: false,
 });
 const fully = (f: number, s = 0, o = 10): ToldNotice => ({
   kind: 'fully_finished',
   ...at(f, s, o),
+  cleared: false,
 });
 
 describe('dueNotice', () => {
@@ -33,15 +35,27 @@ describe('dueNotice', () => {
   });
   it('fully finished: once, also after a partly message or a part close', () => {
     expect(dueNotice(at(10), [partly(6)])).toBe('fully_finished');
-    expect(dueNotice(at(10), [partly(6), fully(10)])).toBeNull();
+    expect(dueNotice(at(10), [fully(10), partly(6)])).toBeNull();
     expect(dueNotice(at(10, 6), [fully(10)])).toBeNull();
   });
   it('more finished than ordered counts as fully', () => {
     expect(dueNotice(at(11), [])).toBe('fully_finished');
   });
   it('reversed and finished again: no repeat', () => {
-    expect(dueNotice(at(6), [partly(6), fully(10)])).toBeNull();
-    expect(dueNotice(at(10), [partly(6), fully(10)])).toBeNull();
+    expect(dueNotice(at(6), [fully(10), partly(6)])).toBeNull();
+    expect(dueNotice(at(10), [fully(10), partly(6)])).toBeNull();
+  });
+  it('reversed, then all closed, then more finished: a new message', () => {
+    const cleared = (t: ToldNotice): ToldNotice => ({ ...t, cleared: true });
+    expect(dueNotice(at(7, 5), [partly(8)])).toBeNull();
+    expect(dueNotice(at(7, 5), [cleared(partly(8))])).toBe('partly_finished');
+    expect(dueNotice(at(10, 7), [cleared(fully(10))])).toBe('fully_finished');
+  });
+  it('reversed to nothing and finished again, no close: no repeat', () => {
+    expect(dueNotice(at(6), [{ ...partly(6), cleared: true }])).toBeNull();
+  });
+  it('a close reversed, closed smaller, more finished: a new message', () => {
+    expect(dueNotice(at(9, 4), [partly(8, 6), partly(6)])).toBe('partly_finished');
   });
   it('PRO Qty raised after fully finished: told again only at the new target', () => {
     expect(dueNotice(at(10, 0, 15), [fully(10)])).toBeNull();

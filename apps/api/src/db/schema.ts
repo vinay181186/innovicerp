@@ -9799,6 +9799,8 @@ export const proCloseNotices = pgTable(
     pushStatus: text('push_status').notNull().default('pending'),
     pushAttempts: integer('push_attempts').notNull().default(0),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** Nothing was left to close after this notice: later pieces are news. */
+    clearedAt: timestamp('cleared_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -9808,10 +9810,10 @@ export const proCloseNotices = pgTable(
   },
   (t) => [
     uniqueIndex('pro_close_notices_event_uq')
-      .on(t.productionOrderId, t.recipientId, t.kind, t.orderQty, t.stockReceivedQty)
+      .on(t.productionOrderId, t.recipientId, t.kind, t.orderQty, t.finishedQty, t.stockReceivedQty)
       .where(sql`${t.deletedAt} is null and ${t.recipientId} is not null`),
     uniqueIndex('pro_close_notices_marker_uq')
-      .on(t.productionOrderId, t.kind, t.orderQty, t.stockReceivedQty)
+      .on(t.productionOrderId, t.kind, t.orderQty, t.finishedQty, t.stockReceivedQty)
       .where(sql`${t.deletedAt} is null and ${t.recipientId} is null`),
     index('pro_close_notices_company_recipient_event_idx')
       .on(t.companyId, t.recipientId, t.eventAt.desc())
