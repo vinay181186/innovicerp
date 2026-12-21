@@ -4165,11 +4165,8 @@ export const activityLog = pgTable(
       'activity_log_changes_is_array',
       sql`${t.changes} IS NULL OR jsonb_typeof(${t.changes}) = 'array'`,
     ),
-    pgPolicy('activity_log_company_read', {
-      for: 'select',
-      to: 'authenticated',
-      using: sql`company_id = current_company_id()`,
-    }),
+    // No SELECT policy (0279, ADR-345): the log is read only through the API,
+    // which limits each person to the users chosen for them.
     pgPolicy('activity_log_manager_insert', {
       for: 'insert',
       to: 'authenticated',
@@ -8529,6 +8526,14 @@ export const userAccess = pgTable(
     // JWSO line from one list. Only an L6 Super Admin may change it
     // (saveUserAccess). Full Access implies it; no admin-role bypass.
     undoChain: boolean('undo_chain').notNull().default(false),
+    // ADR-345 (0279) — whose entries this person sees on the Activity Log page:
+    // everyone's, or the chosen users' (own always included). Read through
+    // activityLogUserIds in shared.
+    activityLogAll: boolean('activity_log_all').notNull().default(false),
+    activityLogUsers: uuid('activity_log_users')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     // Which department this person belongs to (0101). Picking it seeds that
     // department's tier; changing it clears the old one and seeds the new.
     // Stored rather than derived because "main" and "extra" departments look

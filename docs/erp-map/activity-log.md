@@ -16,7 +16,7 @@ Owns **`activity_log`** (`schema.ts` ~L2376):
 
 - Cols: `id`, `company_id`, `ts (default now)`, `user_id` (FK users, on delete set null — legacy "System" rows survive), `user_name text` (snapshot), `action text`, `entity text`, `detail text`, `ref_id text`, `created_at`, `created_by`. **No `updated_at`, no `deleted_at`** — immutable/append-only (ADR-019). `action` is text not enum (legacy emits ad-hoc strings).
 - Indexes: `activity_log_company_ts_idx`, `activity_log_company_action_idx`, `activity_log_company_user_idx`.
-- RLS: `activity_log_company_read` (company read); `activity_log_manager_insert` (admin/manager insert). No UPDATE/DELETE policies.
+- RLS: no client read since 0279 (ADR-345: the API is the only reader); `activity_log_manager_insert` (admin/manager insert). No UPDATE/DELETE policies.
 
 ## API Endpoints
 
@@ -47,7 +47,7 @@ Audit Log page (System dept). Emitters invoked from within many other services' 
 
 ## User Roles / Access
 
-Read: any authenticated company member (RLS company-scoped). Insert: admin/manager at the RLS layer (emitters run within authorized service contexts).
+Read: the `activitylog_view` right opens the page (ADR-257); `activityLogUserIds` decides whose entries it shows (ADR-345). Insert: admin/manager at the RLS layer (emitters run within authorized service contexts).
 
 ## Reports
 

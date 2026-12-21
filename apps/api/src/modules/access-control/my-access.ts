@@ -48,6 +48,10 @@ export function toEffectiveAccess(row: {
    *  rest) so the pickers that ask only about form rights need not state it;
    *  a missing value reads "no", which is the fail-closed answer. */
   undoChain?: boolean | null;
+  /** ADR-345 — whose Activity Log entries they see (activityLogUserIds).
+   *  Optional for the same reason; missing reads "own entries only". */
+  activityLogAll?: boolean | null;
+  activityLogUsers?: readonly string[] | null;
   departments: unknown;
   forms: unknown;
 }): EffectiveAccess {
@@ -58,9 +62,19 @@ export function toEffectiveAccess(row: {
     drawingPrint: row.drawingPrint ?? false,
     drawingRelease: row.drawingRelease ?? false,
     undoChain: row.undoChain ?? false,
+    activityLogAll: row.activityLogAll ?? false,
+    activityLogUsers: [...(row.activityLogUsers ?? [])],
     departments: normalizeDeptsMap(asJsonMap<AccessDeptsMap>(row.departments)),
     forms: cascadeFormsMap(asJsonMap<AccessFormsMap>(row.forms)),
   };
+}
+
+/** ADR-345 — the chosen users as stored: each once, never the person
+ *  themselves (their own entries always show). Lower case, as Postgres
+ *  returns uuids, so the list compares with the stored one. */
+export function cleanActivityLogUsers(ids: readonly string[], ownId: string): string[] {
+  const own = ownId.toLowerCase();
+  return [...new Set(ids.map((id) => id.toLowerCase()))].filter((id) => id !== own);
 }
 
 // Caller's own effective access — fail-closed: if no row exists, deny
@@ -86,6 +100,7 @@ function freezeAccess(access: EffectiveAccess): FrozenAccess {
   for (const perms of Object.values(access.forms)) Object.freeze(perms);
   Object.freeze(access.forms);
   Object.freeze(access.departments);
+  Object.freeze(access.activityLogUsers);
   return Object.freeze(access);
 }
 
@@ -118,6 +133,8 @@ async function readMyAccess(user: AuthContext): Promise<FrozenAccess> {
           drawingPrint: null,
           drawingRelease: null,
           undoChain: null,
+          activityLogAll: null,
+          activityLogUsers: null,
           departments: null,
           forms: null,
         });
