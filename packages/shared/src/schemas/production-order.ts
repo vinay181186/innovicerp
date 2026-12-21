@@ -206,7 +206,7 @@ export const productionOrderDetailSchema = productionOrderListItemSchema.extend(
   canClose: z.boolean(),
   /** Plain-English reason Close is blocked (null when canClose). */
   closeBlockedReason: z.string().nullable(),
-  /** `Pending to Close`: pieces still to be closed = max(0, orderQty − creditedQty) while the order is open; 0 once it is closed or short closed (ADR-179/184). */
+  /** `Pending to Close`: pieces still to be closed = max(0, orderQty − creditedQty) while the order is open; 0 once it is closed, short closed or cancelled (ADR-179/184/342). */
   remainingQty: z.number().int().nonnegative(),
   /** The close history, newest first — every close, Finish Short, reversal
    *  and Short Close (ADR-233 adds the header-built rows, see above). */

@@ -72,7 +72,7 @@ export function closeBlockedReason(item: CloseGuardInput): string | null {
   const jcDone = st === 'complete' || st === 'closed' || item.jcSettledWithLosses;
   const available = Math.max(0, item.jcFinishedQty - item.creditedQty);
   if (available <= 0 && !jcDone) {
-    return `No Completed pieces to close yet on JC No. ${item.jcCodeText}. Try again once its last operation completes pieces.`;
+    return `No finished pieces waiting on JC No. ${item.jcCodeText}.`;
   }
   return null;
 }

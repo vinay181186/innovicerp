@@ -661,8 +661,10 @@ function toDetail(
   // A stopped order (closed, incl. Finish Short, or short_closed) has nothing
   // left to close: its unmade pieces are lost and go back to the plan Pending
   // (ADR-179 credited + lost = order; ADR-184 a stopped order covers only
-  // what it credited). Only an order still open shows order minus credited.
-  const stopped = item.status === 'closed' || item.status === 'short_closed';
+  // what it credited). A Cancelled order neither. Only an order still open
+  // shows order minus credited.
+  const stopped =
+    item.status === 'closed' || item.status === 'short_closed' || item.cancelledAt !== null;
   const remainingQty = stopped ? 0 : Math.max(0, item.orderQty - credited);
   return {
     ...item,
@@ -1942,7 +1944,7 @@ export async function closeProductionOrder(
       // Does NOT require the JC to be complete.
       if (available <= 0) {
         throw new ValidationError(
-          `All ${snap.finishedQty} Completed pieces on JC No. ${current.jcCodeText} are already closed.`,
+          `All ${snap.finishedQty} finished pieces on JC No. ${current.jcCodeText} are already closed.`,
         );
       }
       creditNow = input.qty === undefined ? available : input.qty;

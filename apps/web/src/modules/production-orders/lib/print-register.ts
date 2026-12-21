@@ -57,7 +57,7 @@ export function printProductionOrderRegister(args: {
 
   const html = `
     <style>@media print{@page{size:A4 landscape}}</style>
-    <div class="doc-title"><h1>PRODUCTION ORDERS</h1><span class="print-meta">${printedMeta()}</span></div>
+    <div class="doc-title" data-landscape><h1>PRODUCTION ORDERS</h1><span class="print-meta">${printedMeta()}</span></div>
     <div class="info-grid" style="grid-template-columns:repeat(${tiles.length},1fr)">
       ${tiles
         .map(
