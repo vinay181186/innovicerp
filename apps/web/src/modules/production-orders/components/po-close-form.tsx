@@ -9,8 +9,8 @@
 //
 // Layout (pro-routecard-create-edit-mockup.html frame 3, approved 2026-10-06):
 // the old running line became a four-cell account on the ClusterGrid —
-// PRO Qty | JC Finished | Stock Received | Available to Close (green result) —
-// then Qty to Close★ and Remarks, with Pending and Lost Qty in the help line.
+// PRO Qty | JC Finished Qty | Stock Received | Available to Close (green result) —
+// then Qty to Close★ and Remarks, with Pending to Close and Lost Qty in the help line.
 // Finish Short ticked: PRO Qty | Stock Received | Available to Close | Lost Qty
 // (orange), and Reason★ takes the whole row. ADR-233: Finish Short now asks a
 // ConfirmDialog first ("X go to stock, Y short-closed (Z lost)"). Rules, messages, the Finish Short
@@ -117,11 +117,11 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
   // The account's figures, worked out once so the cells, the help lines, the
   // Finish Short sentence and the button title can never disagree.
   const credited = po.creditedQty ?? 0;
-  // What Finish Short writes off: Pending less what is credited now — exactly
-  // the sum the Finish Short sentence below has always used.
+  // What Finish Short writes off: Pending to Close less what is credited now —
+  // exactly the sum the Finish Short sentence below has always used.
   const lostOnFinish = Math.max(0, po.remainingQty - po.availableToClose);
-  // Recomputed from the TYPED qty (cluster-grid pitfall 4): Pending is the
-  // server's figure for what is credited so far, so it must drop as you type.
+  // Recomputed from the TYPED qty (cluster-grid pitfall 4): Pending to Close is
+  // the server's figure for what is credited so far, so it must drop as you type.
   const pendingAfter = Math.max(0, po.remainingQty - (qtyValid ? qtyNum : 0));
   // "40 − 20 credited − 8 credited now = 12" — printed only when that sum is
   // the Lost Qty the cell shows; otherwise just the figure.
@@ -137,8 +137,8 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
     <div className="po-close-form">
       <ClusterGrid>
         {/* The account, ending on the figure this close acts on. Ordinary
-            close: PRO Qty → JC Finished → Credited → Available to Close
-            (JC Finished − Credited). Finish Short: the account ends on the
+            close: PRO Qty → JC Finished Qty → Stock Received → Available to
+            Close (JC Finished Qty − Stock Received). Finish Short: the account ends on the
             Lost Qty that will be written off instead. */}
         {finish ? (
           <Cluster>
@@ -156,7 +156,7 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
         ) : (
           <Cluster>
             <ClusterFact num label="PRO Qty" value={po.orderQty} />
-            <ClusterFact num label="JC Finished" value={po.jcFinishedQty} />
+            <ClusterFact num label="JC Finished Qty" value={po.jcFinishedQty} />
             <ClusterFact num label="Stock Received" value={credited} />
             <ClusterFact
               num
@@ -201,7 +201,7 @@ export function PoCloseForm({ po, onClosed, compact }: PoCloseFormProps): React.
             help={
               finish
                 ? lostSum
-                : `Pending after this close: ${pendingAfter} · Lost Qty so far: ${po.lostQty ?? 0}`
+                : `Pending to Close after this close: ${pendingAfter} · Lost Qty so far: ${po.lostQty ?? 0}`
             }
           >
             <input

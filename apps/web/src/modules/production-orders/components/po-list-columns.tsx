@@ -9,12 +9,16 @@
 // secondary facts (Plan No., SO / JWSO No., Internal SO No., POL, JC No.) ship
 // hidden by default (defaultHidden in list.tsx), so they ride in the ▸ detail
 // row rather than the main line. Labels per docs/NAMING.md: Production Order
-// No., Production Order Date, Item Code, Item Name, PRO Qty, Completed,
-// Stock Received, Short Closed Qty (ADR-233), Production Order Status, PRO Target Date (the order's own target date, owner
+// No., Production Order Date, Item Code, Item Name, PRO Qty, JC Finished Qty,
+// JC Finish Status, Stock Received, Available to Close (ADR-342), Short Closed
+// Qty (ADR-233), Production Order Status, PRO Target Date (the order's own target date, owner
 // label 2026-09-30), plus Plan No., SO / JWSO No., Internal SO No., POL and
 // JC No. in the ▸.
 
 import {
+  JC_FINISH_STATUSES,
+  JC_FINISH_STATUS_LABEL,
+  type JcFinishStatus,
   PRODUCTION_ORDER_STATUS_LABEL,
   PRODUCTION_ORDER_STATUSES,
   type ProductionOrderListItem,
@@ -25,6 +29,7 @@ import { ItemRevLink } from '@/modules/item-revisions/components/item-rev-link';
 import { itemCodeWithRev, docDrawingRev } from '@/lib/item-code';
 import type { DataTableColumn } from '@/ui/data';
 import { ROW_TINT, createdByColumn, leadColumns } from '@/ui/data';
+import { twoLineHead } from '@/ui/data/two-line-head';
 import { PoStatusBadge } from './po-status-badge';
 
 // Sort & Filter (server mode): the status tick list — stored code + label.
@@ -32,6 +37,18 @@ const STATUS_OPTIONS = PRODUCTION_ORDER_STATUSES.map((value) => ({
   value,
   label: PRODUCTION_ORDER_STATUS_LABEL[value],
 }));
+
+// ADR-342 — JC Finish Status: the tick list, and one colour per state (Partly
+// Finished takes the same orange as Partly Closed).
+const JC_FINISH_OPTIONS = JC_FINISH_STATUSES.map((value) => ({
+  value,
+  label: JC_FINISH_STATUS_LABEL[value],
+}));
+const JC_FINISH_BADGE: Record<JcFinishStatus, string> = {
+  not_finished: 'b-grey',
+  partly_finished: 'b-amber',
+  fully_finished: 'b-green',
+};
 
 /** ADR-235 — a Cancelled Production Order (listed with includeCancelled):
  *  cancelledAt is the standard Cancel's stamp. */
@@ -62,9 +79,9 @@ export function poRowTint(po: ProductionOrderListItem): string | undefined {
   }
 }
 
-/** Completed colour: green once every ordered piece is finished, amber while
+/** JC Finished Qty colour: green once every ordered piece is finished, amber while
  *  some are, quiet while none are — the rule the retired react-table used. */
-function completedColor(po: ProductionOrderListItem): string {
+function jcFinishedColor(po: ProductionOrderListItem): string {
   if (po.jcFinishedQty >= po.orderQty && po.orderQty > 0) return 'var(--green)';
   if (po.jcFinishedQty > 0) return 'var(--amber)';
   return 'var(--text3)';
@@ -86,7 +103,8 @@ export function poListColumns(
       firstRowNo: offset + 1,
       doc: {
         id: 'pro_no',
-        header: 'Production Order No.',
+        header: twoLineHead('Production Order No.'),
+        label: 'Production Order No.',
         kind: 'code',
         sortFilterField: 'code',
         nowrap: true,
@@ -143,20 +161,41 @@ export function poListColumns(
       render: (po) => po.orderQty,
     },
     {
+      // The id stays from the old "Completed" heading, so saved layouts still work.
       id: 'completed',
-      header: 'Completed',
+      header: twoLineHead('JC Finished Qty'),
+      label: 'JC Finished Qty',
       kind: 'num',
       align: 'right',
       sortFilterField: 'jcFinishedQty',
       className: 'mono fw-700',
       nowrap: true,
-      render: (po) => <span style={{ color: completedColor(po) }}>{po.jcFinishedQty}</span>,
+      render: (po) => <span style={{ color: jcFinishedColor(po) }}>{po.jcFinishedQty}</span>,
+    },
+    {
+      // ADR-342 — how much of the PRO Qty the Job Card has finished, by qty.
+      id: 'jc_finish_status',
+      header: twoLineHead('JC Finish Status'),
+      label: 'JC Finish Status',
+      kind: 'badge',
+      sortFilterField: 'jcFinishStatus',
+      filterOptions: JC_FINISH_OPTIONS,
+      nowrap: true,
+      render: (po) =>
+        isProCancelled(po) ? (
+          <span className="text3">—</span>
+        ) : (
+          <span className={`badge ${JC_FINISH_BADGE[po.jcFinishStatus]}`}>
+            {JC_FINISH_STATUS_LABEL[po.jcFinishStatus]}
+          </span>
+        ),
     },
     {
       // ADR-233 — `Stock Received` (was "Credited"): pieces this order has put
       // into stock, the running total of its closes.
       id: 'stock_received',
-      header: 'Stock Received',
+      header: twoLineHead('Stock Received'),
+      label: 'Stock Received',
       kind: 'num',
       align: 'right',
       sortFilterField: 'creditedQty',
@@ -165,11 +204,31 @@ export function poListColumns(
       render: (po) => po.creditedQty ?? 0,
     },
     {
+      // ADR-342 — finished on the Job Card and not yet put into stock.
+      id: 'available_to_close',
+      header: twoLineHead('Available to Close'),
+      label: 'Available to Close',
+      kind: 'num',
+      align: 'right',
+      sortFilterField: 'availableToClose',
+      className: 'mono',
+      nowrap: true,
+      render: (po) =>
+        po.availableToClose > 0 ? (
+          <span className="fw-700" style={{ color: 'var(--green)' }}>
+            {po.availableToClose}
+          </span>
+        ) : (
+          <span className="text3">0</span>
+        ),
+    },
+    {
       // ADR-233 — `Short Closed Qty` = Order − Stock Received on an order ended
       // under target (Finish Short or Short Close); Lost is part of it. Blank
       // while the order is still running, so a 0 never reads as a fact.
       id: 'short_closed_qty',
-      header: 'Short Closed Qty',
+      header: twoLineHead('Short Closed Qty'),
+      label: 'Short Closed Qty',
       kind: 'num',
       align: 'right',
       sortFilterField: 'shortClosedQty',
@@ -184,7 +243,8 @@ export function poListColumns(
     },
     {
       id: 'pro_status',
-      header: 'Production Order Status',
+      header: twoLineHead('Production Order Status'),
+      label: 'Production Order Status',
       kind: 'badge',
       sortFilterField: 'status',
       filterOptions: STATUS_OPTIONS,
@@ -205,7 +265,8 @@ export function poListColumns(
     },
     {
       id: 'pro_target_date',
-      header: 'PRO Target Date',
+      header: twoLineHead('PRO Target Date'),
+      label: 'PRO Target Date',
       kind: 'date',
       sortFilterField: 'targetDate',
       className: 'mono',

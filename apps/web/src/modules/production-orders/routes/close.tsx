@@ -355,7 +355,7 @@ function ProductionOrderClosePage(): React.JSX.Element {
                 <span className="badge b-grey">No Job Card</span>
               )}
               <span className="text2" style={{ fontSize: 'var(--fs-sm)' }}>
-                Completed{' '}
+                JC Finished Qty{' '}
                 <b className="mono" style={{ color: 'var(--text)' }}>
                   {po.jcFinishedQty}
                 </b>{' '}

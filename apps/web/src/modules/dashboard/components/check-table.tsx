@@ -24,14 +24,16 @@ const itemText = (r: DashCheckRow): string => [r.itemCode, r.itemName].filter(Bo
 const qtyText = (r: DashCheckRow): string =>
   r.qty == null ? '—' : `${fmtQty(r.qty)}${r.uom ? ` ${r.uom}` : ''}`;
 
-/** The check table's columns. `head` = the check's [document, reference, date]
- *  names; `firstRowNo` = the Sr No of the first row (1 on the home, page
- *  offset + 1 on the View-all page). `exportValue`s give the Excel the same
- *  words the cells show. */
+/** The check table's columns. `check.head` = its [document, reference, date]
+ *  names, `qtyHead` / `statusHead` = its own Qty / Status names when it has
+ *  them (ADR-342); `firstRowNo` = the Sr No of the first row (1 on the home,
+ *  page offset + 1 on the View-all page). `exportValue`s give the Excel the
+ *  same words the cells show. */
 export function checkColumns(
-  head: DashCheck['head'],
+  check: Pick<DashCheck, 'head' | 'qtyHead' | 'statusHead'>,
   firstRowNo = 1,
 ): DataTableColumn<DashCheckRow>[] {
+  const { head } = check;
   return [
     srNoColumn<DashCheckRow>(firstRowNo),
     {
@@ -92,7 +94,7 @@ export function checkColumns(
     },
     {
       id: 'qty',
-      header: 'Qty',
+      header: check.qtyHead ?? 'Qty',
       kind: 'num',
       align: 'right',
       filterValue: (r) => r.qty,
@@ -110,7 +112,7 @@ export function checkColumns(
     },
     {
       id: 'status',
-      header: 'Status',
+      header: check.statusHead ?? 'Status',
       kind: 'badge',
       filterValue: (r) => r.statusLabel,
       exportValue: (r) => r.statusLabel,
@@ -128,7 +130,7 @@ export function CheckRowsTable({
   emptyText,
 }: {
   tableKey: string;
-  /** checkColumns(head, firstRowNo) — passed in so the page's Export uses
+  /** checkColumns(check, firstRowNo) — passed in so the page's Export uses
    *  the very same array. */
   columns: DataTableColumn<DashCheckRow>[];
   rows: DashCheckRow[];
@@ -160,7 +162,7 @@ export function CheckTable({ check }: { check: DashCheck }): React.JSX.Element {
       <CheckRowsTable
         tableKey={TABLE_KEYS.dashCheck}
         // Unpaged — the check's first rows come whole, so Sr No starts at 1.
-        columns={checkColumns(check.head, 1)}
+        columns={checkColumns(check, 1)}
         rows={check.rows}
         emptyText="No documents yet."
       />

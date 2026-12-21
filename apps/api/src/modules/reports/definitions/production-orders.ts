@@ -56,7 +56,7 @@ export const productionOrdersReport: RegisteredReport = {
       { key: 'target_date', label: 'Target Date', type: 'date' },
       { key: 'jc_code', label: 'JC No.', type: 'text' },
       { key: 'jc_status', label: 'JC Status', type: 'text' },
-      { key: 'finished_qty', label: 'Completed', type: 'number' },
+      { key: 'finished_qty', label: 'JC Finished Qty', type: 'number' },
       { key: 'status', label: 'Production Order Status', type: 'text' },
       { key: 'closed_at', label: 'Closed Date', type: 'datetime' },
       { key: 'credited_qty', label: 'Stock Received', type: 'number' },

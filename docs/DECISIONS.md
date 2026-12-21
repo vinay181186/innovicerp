@@ -17405,3 +17405,36 @@ the Working On box, and to see them on the print, the History PDF and the Excel.
 - A file uploaded for a save that never succeeds stays in the bucket with no row. No clean-up job.
 - An Excel link works only while the reader may still see the entry.
 - Rollback = revert the commit. The table and the bucket can stay unused.
+
+---
+
+## ADR-342: A Production Order shows what can be closed now (owner 2026-12-21)
+
+**Date:** 2026-12-21
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+Users could not tell from the Production Orders list which orders had finished pieces to close. The
+qty column was headed `Completed`, which is a Job Card status word, and the detail page's `Pending`
+read as "still to be made" although it also counts finished pieces that nobody has closed.
+
+### Decision
+
+- **Names:** `Completed` / `JC Finished` → `JC Finished Qty`; `Pending` → `Pending to Close`, on the
+  PRO list, detail, edit, Close screen, export, print and report.
+- **`JC Finish Status`** (new, list + filter) compares qty only: 0 = Not Finished, below PRO Qty =
+  Partly Finished, PRO Qty or more = Fully Finished. JC Status is unchanged.
+- **`Available to Close`** (new on the list) = JC Finished Qty − Stock Received; 0 once the order is
+  Closed, Short Closed or Cancelled.
+- **One rule:** both live in `@innovic/shared` `production-order-status.ts`; the SQL twins for sort,
+  filter and the Home check are in `production-orders/close-progress.ts`.
+- **Home › Production check `prod_pro_close`** "Production Orders ready to close": running orders with
+  Available to Close above 0. The number opens that exact order, not the Close screen by plan, because
+  one plan can have several orders. A check may now name its own Qty / Status headings.
+
+### Consequences
+
+- The system can say when a qty is ready to close, not when to Short Close: only the user knows whether
+  the balance will still be made.
+- Display only: no migration, and Close / Finish Short / Short Close are unchanged. Rollback = revert.
