@@ -4,7 +4,7 @@ description: "Changes ONE React page under apps/web/src/ to match its legacy HTM
 tools: Read, Edit, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=ece5c315677c5a2a6edfcd5311fefdf2a45edf06 house=b467fca93678f3a3746aecde26dd0c224078bfc4 -->
+<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py legacy-page-refactor --install. Do not edit by hand: edit agents/legacy-page-refactor/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | PAGE | CHANGES | CLASSES USED | RULE CONFLICTS | VERIFICATION | NEXT PAGE | COULD NOT DO -->
 
