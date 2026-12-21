@@ -341,7 +341,7 @@ describe('QC Hold on a Party GRN line (ADR-340)', () => {
     const logs = await db
       .select()
       .from(activityLog)
-      .where(and(eq(activityLog.entityId, g.grnId), eq(activityLog.action, 'RELEASE_HOLD')));
+      .where(and(eq(activityLog.entityId, g.grnId), eq(activityLog.action, 'RELEASE_QC_HOLD')));
     expect(logs).toHaveLength(1);
   });
 

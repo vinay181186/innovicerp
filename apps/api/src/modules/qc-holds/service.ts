@@ -214,7 +214,7 @@ export async function placeQcHoldTx(
   await emitActivityLog(
     tx,
     {
-      action: 'HOLD',
+      action: 'QC_HOLD',
       entity: entityOf(h),
       entityId: h.docId,
       refId: h.docCode,

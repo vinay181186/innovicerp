@@ -78,7 +78,7 @@ export async function releaseQcHolds(
     await emitActivityLogBatch(
       tx,
       holds.map((h) => ({
-        action: 'RELEASE_HOLD',
+        action: 'RELEASE_QC_HOLD',
         entity: entityOf(h),
         entityId: h.docId,
         refId: h.docCode,
