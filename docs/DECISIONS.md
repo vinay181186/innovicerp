@@ -17462,7 +17462,9 @@ its migrations.
 - The TEST database is reached through `localhost:15432` (`release/vps-test-tunnel.sh`). The API test
   suite now refuses `localhost:15433`, the production tunnel: before, any localhost address passed.
 - `release-prod.sh` brings TEST up to date with the same command.
-- The old site stays for one week as a fallback, then forwards to the new address.
+- The old site (innovic-erp.pages.dev) stays online as it is and no longer gets new code (owner
+  2026-12-21, replacing "forwards after one week"): the push trigger of `deploy-web-test.yml` is
+  removed and the Railway service `api-test` is disconnected from GitHub.
 
 ### Alternatives Considered
 
