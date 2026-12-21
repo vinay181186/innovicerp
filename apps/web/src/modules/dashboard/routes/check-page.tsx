@@ -80,12 +80,12 @@ function DashCheckPage(): React.JSX.Element {
   );
   useClampPage(search.page, data?.total, gotoPage, DASH_CHECK_PAGE_SIZE);
 
-  const head = data?.check.head;
-  const columns = useMemo(() => (head ? checkColumns(head, offset + 1) : []), [head, offset]);
+  const check = data?.check;
+  const columns = useMemo(() => (check ? checkColumns(check, offset + 1) : []), [check, offset]);
   const title = data?.check.label ?? 'Check';
   // ADR-310 — the shared Export: every line matching the search, same columns.
   const exportSpec = useMemo((): ListExportSpec<DashCheckRow> | undefined => {
-    if (!key || !head) return undefined;
+    if (!key || !check) return undefined;
     return {
       fileName: title,
       tableKey: TABLE_KEYS.dashCheckPage,
@@ -99,7 +99,7 @@ function DashCheckPage(): React.JSX.Element {
       },
       pageSize: 100,
     };
-  }, [key, head, title, columns, query.search]);
+  }, [key, check, title, columns, query.search]);
 
   const status = (error as { status?: number } | null)?.status;
   const dept = data?.check.dept;

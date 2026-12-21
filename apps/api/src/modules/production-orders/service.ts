@@ -58,6 +58,8 @@
 import {
   ActivityAction,
   PRODUCTION_ORDER_STATUS_LABEL,
+  productionOrderAvailableToClose,
+  productionOrderJcFinishStatus,
   productionOrderShortClosedQty,
 } from '@innovic/shared';
 import type {
@@ -97,6 +99,7 @@ import {
   type RelatedRow,
 } from '../../lib/traceability';
 import { PRO_ITEM_CODE_SQL, PRO_ITEM_NAME_SQL, productionOrderSfColumns } from './sf-columns';
+import { lastOpFinishedQtySql } from './close-progress';
 import {
   buildCloseHistory,
   needsZeroCreditFinishShortRow,
@@ -221,20 +224,6 @@ const JC_COMPUTED_STATUS_SQL = sql<string>`COALESCE((
   SELECT s.computed_status FROM public.v_jc_status s
   WHERE s.job_card_id = ${productionOrders.jobCardId}
 ), 'no_ops')`;
-
-/** Output of a JC's LAST live op — the SAME expression job-cards/service.ts
- *  uses for `lastOpCompletedQty`: qc_accepted_qty for a QC / qc_required op,
- *  completed_qty otherwise. `jcId` is any SQL expression yielding the JC's id.
- *  This is the number Close credits. */
-function lastOpFinishedQtySql(jcId: SQL): SQL<number> {
-  return sql<number>`COALESCE((
-  SELECT CASE WHEN vos.op_type = 'qc' OR vos.qc_required
-              THEN vos.qc_accepted_qty ELSE vos.completed_qty END
-  FROM public.v_jc_op_status vos
-  WHERE vos.job_card_id = ${jcId}
-  ORDER BY vos.op_seq DESC LIMIT 1
-), 0)::int`;
-}
 
 const JC_FINISHED_QTY_SQL = lastOpFinishedQtySql(sql`${productionOrders.jobCardId}`);
 
@@ -551,6 +540,7 @@ const poColumns = {
 type PoRow = Awaited<ReturnType<typeof baseQuery>>[number];
 
 function toListItem(r: PoRow): ProductionOrderListItem {
+  const jcFinishedQty = Number(r.jcFinishedQty ?? 0);
   return {
     id: r.id,
     companyId: r.companyId,
@@ -599,7 +589,7 @@ function toListItem(r: PoRow): ProductionOrderListItem {
     jcComputedStatus: r.jcExists
       ? (r.jcComputedStatus as ProductionOrderListItem['jcComputedStatus'])
       : null,
-    jcFinishedQty: Number(r.jcFinishedQty ?? 0),
+    jcFinishedQty,
     jcClosedAt: toIso(r.jcClosedAt),
     partyName: r.partyName ?? null,
     rawMaterialGradeText: r.rawMaterialGradeText ?? null,
@@ -613,6 +603,14 @@ function toListItem(r: PoRow): ProductionOrderListItem {
     shortClosedQty: productionOrderShortClosedQty({
       status: r.status as ProductionOrderListItem['status'],
       orderQty: r.orderQty,
+      creditedQty: r.creditedQty,
+    }),
+    // ADR-342 — the shared functions again (SQL twins: ./close-progress.ts).
+    jcFinishStatus: productionOrderJcFinishStatus({ orderQty: r.orderQty, jcFinishedQty }),
+    availableToClose: productionOrderAvailableToClose({
+      status: r.status as ProductionOrderListItem['status'],
+      cancelledAt: toIso(r.cancelledAt),
+      jcFinishedQty,
       creditedQty: r.creditedQty,
     }),
   };
@@ -660,7 +658,6 @@ function toDetail(
   const reason = item.cancelledAt
     ? `${item.code} is Cancelled.`
     : closeBlockedReason({ ...item, jcSettledWithLosses, creditedQty: credited });
-  const availableToClose = Math.max(0, item.jcFinishedQty - credited);
   // A stopped order (closed, incl. Finish Short, or short_closed) has nothing
   // left to close: its unmade pieces are lost and go back to the plan Pending
   // (ADR-179 credited + lost = order; ADR-184 a stopped order covers only
@@ -671,7 +668,6 @@ function toDetail(
     ...item,
     canClose: reason === null,
     closeBlockedReason: reason,
-    availableToClose,
     remainingQty,
     closes,
     ...planFacts,

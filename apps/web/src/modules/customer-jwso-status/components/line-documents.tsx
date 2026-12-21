@@ -13,7 +13,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { fmtQty } from '@/lib/qty-format';
-import { twoLineHead } from '@/modules/jwso-line-status/components/columns';
+import { twoLineHead } from '@/ui/data/two-line-head';
 import { RcApprovalBadge } from '@/modules/route-cards/components/rc-approval-badge';
 import { Badge, StatusBadge } from '@/ui/core';
 import { DataTable, type DataTableColumn, type DataTableColumnKind } from '@/ui/data';

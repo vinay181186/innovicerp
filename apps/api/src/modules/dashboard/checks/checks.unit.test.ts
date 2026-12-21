@@ -393,6 +393,40 @@ describe('phase 2 fragments render', () => {
     }
   });
 
+  it('prod_pro_close sits right after prod_due_week and names its own columns', () => {
+    const prod = svc.CHECK_DEFS.filter((d) => d.dept === 'production').map((d) => d.key);
+    expect(prod.indexOf('prod_pro_close')).toBe(prod.indexOf('prod_due_week') + 1);
+    const none = { rows: [], total: 0, lateTotal: 0, dueTodayTotal: 0 };
+    expect(t.toCheck(find('prod_pro_close'), none, c.today)).toMatchObject({
+      label: 'Production Orders ready to close',
+      head: ['PRO No.', 'Plan No.', 'PRO Target Date'],
+      qtyHead: 'Available to Close',
+      statusHead: 'JC Finish Status',
+    });
+    // A check with no names of its own sends neither key.
+    const plain = t.toCheck(find('prod_due_week'), none, c.today);
+    expect(plain).not.toHaveProperty('qtyHead');
+    expect(plain).not.toHaveProperty('statusHead');
+  });
+
+  it('prod_pro_close: running orders with something to close, no date window', () => {
+    const q = render(find('prod_pro_close').query(c)).sql;
+    expect(q).toContain("pro.status IN ('open', 'partially_closed')");
+    expect(q).toContain('pro.deleted_at IS NULL');
+    expect(q).toContain('pro.cancelled_at IS NOT NULL');
+    expect(q).not.toContain('pro.target_date <=');
+    // The finished qty is read once per order.
+    expect(q.split('public.v_jc_op_status').length - 1).toBe(1);
+  });
+
+  it('prod_pro_close: the status reads the JC Finish Status, the colour the date', () => {
+    const d = find('prod_pro_close');
+    const late = raw({ kind: 'partly_finished', dueDate: '2026-10-20', isLate: true });
+    expect(t.rowStatus(d, late, c.today)).toEqual({ statusLabel: 'Partly Finished', tone: 'late' });
+    const ok = raw({ kind: 'fully_finished', dueDate: '2026-11-20' });
+    expect(t.rowStatus(d, ok, c.today)).toEqual({ statusLabel: 'Fully Finished', tone: 'ok' });
+  });
+
   it('plan_pgrn_received: the JW to-plan rule plus committed qty; the other check untouched', async () => {
     const { soLinesUnplannedSql } = await import('./planning');
     const q = render(find('plan_pgrn_received').query(c)).sql;

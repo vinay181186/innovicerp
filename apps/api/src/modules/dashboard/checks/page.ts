@@ -23,6 +23,7 @@ import {
   type CheckDef,
   ROW_ORDER,
   colsOf,
+  extraHeads,
   parseCheckSummary,
   runCheck,
   toCheckRow,
@@ -114,6 +115,7 @@ export async function getCheckPage(
       count: home.count,
       tone: home.tone,
       head: home.head,
+      ...extraHeads(home),
       href: home.href,
     };
     const res = (await tx.execute(

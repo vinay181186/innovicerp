@@ -110,7 +110,8 @@ export function PoOrderCluster({ po }: { po: Po }): React.JSX.Element {
   );
 }
 
-/** Quantity: the ladder, then the close account that ends on Pending. */
+/** Quantity: the ladder, then the close account, Pending to Close right after
+ *  Stock Received (ADR-342). */
 export function PoQuantityClusters({ po }: { po: Po }): React.JSX.Element {
   const pct =
     po.orderQty > 0 ? Math.min(100, Math.round((po.jcFinishedQty / po.orderQty) * 100)) : 0;
@@ -144,7 +145,7 @@ export function PoQuantityClusters({ po }: { po: Po }): React.JSX.Element {
         />
         <ClusterFact
           num
-          label="JC Finished"
+          label="JC Finished Qty"
           title={jcFinishedTitle}
           empty={!po.jcComputedStatus}
           value={
@@ -180,6 +181,13 @@ export function PoQuantityClusters({ po }: { po: Po }): React.JSX.Element {
         />
         <ClusterFact
           num
+          lead
+          label="Pending to Close"
+          title="Pieces still to be closed"
+          value={po.remainingQty}
+        />
+        <ClusterFact
+          num
           label="Lost Qty"
           empty={po.lostQty == null}
           title="Pieces scrapped — part of the Short Closed Qty, not added to it"
@@ -191,13 +199,6 @@ export function PoQuantityClusters({ po }: { po: Po }): React.JSX.Element {
           label="Available to Close"
           title="Finished on the Job Card and not yet put into stock — what Close Qty… acts on"
           value={po.availableToClose}
-        />
-        <ClusterFact
-          num
-          lead
-          label="Pending"
-          title="Pieces still to be closed"
-          value={po.remainingQty}
         />
       </Cluster>
     </>

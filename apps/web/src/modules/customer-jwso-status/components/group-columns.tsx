@@ -10,7 +10,7 @@ import {
 } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
 import { fmtQty } from '@/lib/qty-format';
-import { twoLineHead } from '@/modules/jwso-line-status/components/columns';
+import { twoLineHead } from '@/ui/data/two-line-head';
 import { StatusBadge } from '@/ui/core';
 import {
   type DataTableColumn,
