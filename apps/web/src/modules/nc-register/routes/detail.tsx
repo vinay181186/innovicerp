@@ -31,12 +31,13 @@ import {
   PendingChangeChip,
   headerPendingChange,
 } from '@/modules/document-edits/components/pending-change-chip';
-import { fmtDate } from '@/lib/date';
+import { fmtDate, fmtDateTime } from '@/lib/date';
 import { Cluster, ClusterFact, ClusterGrid } from '@/ui/forms';
 import { ActionMenu, DetailHeader } from '@/ui/layout';
-import { ConfirmDialog, useToast } from '@/ui/feedback';
+import { Banner, ConfirmDialog, useToast } from '@/ui/feedback';
 import { useCreateCapa } from '@/modules/capa/api';
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
+import { CancelPendingBanner } from '@/modules/cancel-requests/components/cancel-pending-banner';
 import { useJcOpsEnriched } from '@/modules/op-entry/api';
 import { AssignTaskButton } from '@/modules/tasks/components/assign-task-button';
 import { useHistoryTab } from '@/components/shared/document-history';
@@ -57,6 +58,7 @@ import {
   useSoftDeleteNcRegister,
 } from '../api';
 import { CreateNcDcPanel } from '../components/create-nc-dc-panel';
+import { ncCancellable } from '../components/nc-list-columns';
 import { DisposeNcPanel } from '../components/dispose-nc-panel';
 import { useNcOpenLink } from '../components/use-nc-open-link';
 import { NcDispositionBadge } from '../components/nc-disposition-badge';
@@ -119,6 +121,8 @@ function NcRegisterDetailPage(): React.JSX.Element {
   const [showDispose, setShowDispose] = useState(false);
   // ADR-324 — the "Undo decision" Cancel dialog (customer-material NC only).
   const [undoDecisionOpen, setUndoDecisionOpen] = useState(false);
+  // ADR-346 — the "Cancel NC" dialog (decision-free NC raised by mistake).
+  const [cancelNcOpen, setCancelNcOpen] = useState(false);
   // The NC version the Create DC pop-up was opened on: a refresh that changes
   // the NC (someone else raised the DC) closes it, and it never reopens itself.
   const [createDcOn, setCreateDcOn] = useState<string | null>(null);
@@ -193,6 +197,8 @@ function NcRegisterDetailPage(): React.JSX.Element {
   }
 
   const isPending = detail.status === 'pending';
+  // ADR-346 — a cancelled NC is read-only: only Preview / Download PDF stay.
+  const isCancelled = detail.status === 'cancelled';
   // S8 — the buttons that move the NC follow the allowed status moves.
   const mayMoveTo = (to: NcRegister['status']): boolean =>
     detail.status !== to && canMoveStatus(NC_STATUS_MOVES, detail.status, to);
@@ -229,7 +235,8 @@ function NcRegisterDetailPage(): React.JSX.Element {
   const canCreateCapaRecord = effectiveFormPerms(eff, 'capa_create').entry;
   // "Create CAPA" only once the NC is disposed/closed and has no linked CAPA
   // (legacy: button shows when status !== 'pending' && !_capaForNC(ncNo)).
-  const showCreateCapa = canCreateCapaRecord && !isPending && !detail.linkedCapaCode;
+  const showCreateCapa =
+    canCreateCapaRecord && !isPending && !isCancelled && !detail.linkedCapaCode;
   // The gate-driven Close: any non-legacy row that has been dispositioned and
   // is not yet closed. Disabled (never hidden) while the server says why not,
   // so the operator sees the shortfall rather than a missing button.
@@ -240,7 +247,11 @@ function NcRegisterDetailPage(): React.JSX.Element {
   // request and Approve to decide, so either of those shows it too. The
   // server re-checks and the dialog shows its blockers.
   const showUndoDecision =
-    isPartyNc && !isPending && (canAdvance || ncPerms.edit || ncPerms.approve);
+    isPartyNc && !isPending && !isCancelled && (canAdvance || ncPerms.edit || ncPerms.approve);
+  // ADR-346 — "Cancel NC": only a production NC (raised on a JC operation) that
+  // has no decision yet. Edit requests, Approve decides (cancel registry, form
+  // nc_dispose). The server re-checks and the dialog shows its blockers/effects.
+  const showCancelNc = ncCancellable(detail) && (ncPerms.edit || ncPerms.approve);
 
   // Resolve op_seq → operation label for the legacy rework dropdown.
   const reworkOpOptions = (jcOps ?? [])
@@ -346,15 +357,17 @@ function NcRegisterDetailPage(): React.JSX.Element {
         actions={
           // Up to eight controls on a disposed NC, so this row wraps.
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            <AssignTaskButton
-              linkedRef={{
-                type: 'nc',
-                id: detail.id,
-                display: `NC ${detail.code}`,
-                navPage: `/nc-register/${detail.id}`,
-              }}
-              suggestedTitle={`Action NC ${detail.code}`}
-            />
+            {isCancelled ? null : (
+              <AssignTaskButton
+                linkedRef={{
+                  type: 'nc',
+                  id: detail.id,
+                  display: `NC ${detail.code}`,
+                  navPage: `/nc-register/${detail.id}`,
+                }}
+                suggestedTitle={`Action NC ${detail.code}`}
+              />
+            )}
             <ActionMenu
               items={[
                 {
@@ -374,6 +387,13 @@ function NcRegisterDetailPage(): React.JSX.Element {
                   danger: true,
                   hidden: !showUndoDecision,
                   onClick: () => setUndoDecisionOpen(true),
+                },
+                {
+                  label: 'Cancel NC',
+                  icon: 'x',
+                  danger: true,
+                  hidden: !showCancelNc,
+                  onClick: () => setCancelNcOpen(true),
                 },
               ]}
             />
@@ -507,6 +527,25 @@ function NcRegisterDetailPage(): React.JSX.Element {
           <NcLinksBlock detail={detail} splitParent={splitParent ?? null} siblings={siblings} />
         </ClusterGrid>
       </DetailHeader>
+
+      <CancelPendingBanner
+        docType="nc"
+        docId={detail.id}
+        cancelled={isCancelled}
+        {...(showCancelNc ? { onOpen: () => setCancelNcOpen(true) } : {})}
+      />
+      {isCancelled ? (
+        <div className="mb-2">
+          <Banner tone="error" accent title="Cancelled">
+            <div>
+              Reason: <b>{detail.cancelReason ?? '—'}</b>
+            </div>
+            <div className="text3" style={{ fontSize: 'var(--fs-xs)' }}>
+              Cancelled on {fmtDateTime(detail.cancelledAt)} by {detail.cancelledByName ?? '—'}
+            </div>
+          </Banner>
+        </div>
+      ) : null}
 
       {/* Where the rejected pieces stand (design §3). One strip, not cards. */}
       <div style={{ margin: '10px 0' }}>
@@ -642,6 +681,15 @@ function NcRegisterDetailPage(): React.JSX.Element {
           docId={detail.id}
           docCode={detail.code}
           onClose={() => setUndoDecisionOpen(false)}
+        />
+      ) : null}
+
+      {cancelNcOpen ? (
+        <CancelDocDialog
+          docType="nc"
+          docId={detail.id}
+          docCode={detail.code}
+          onClose={() => setCancelNcOpen(false)}
         />
       ) : null}
 
