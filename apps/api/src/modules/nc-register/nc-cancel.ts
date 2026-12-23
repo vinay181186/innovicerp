@@ -45,8 +45,8 @@ import {
   NC_STATUS_LABELS,
   opSrNo,
 } from '@innovic/shared';
-import { sql } from 'drizzle-orm';
-import { opLog } from '../../db/schema';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { opLog, tasks } from '../../db/schema';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { assertJcOpWorkable } from '../../lib/jc-op-hold';
@@ -58,7 +58,8 @@ import type { CancelHandler } from '../cancel-requests/registry';
 import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
 import { lockLiveJcOp } from '../op-entry/qc-op-gate';
 import { autoCloseLinkedTasks } from '../tasks/auto-close';
-import { istToday } from '../tasks/history';
+import { istToday, OPEN_STATUSES } from '../tasks/history';
+import { usableAssignee } from '../tasks/service';
 import { raiseOrMoveQcCallTask } from '../tasks/qc-call-task';
 
 /** The log_no prefix of an NC cancel put-back row (0281 constraint). */
@@ -315,10 +316,14 @@ async function ncCancelEffects(
 }
 
 /** R4 — the put-back re-opened QC Pending on a call that has an inspector
- *  (qc_assignments): give them their QC call task back. The manual NC may
- *  have closed it at QC Pending 0 (autoCloseLinkedTasks 'qc_call'); an open
- *  task with the same inspector is left as it is. Runs after lockLiveJcOp, so
- *  the lock order is the one qc-call-task.ts names: jc_ops row, then tasks. */
+ *  (qc_assignments): give them a QC call task back. A side effect that must
+ *  never stop the cancel (T2), so it only READS before it writes and never
+ *  throws on a task problem:
+ *    - any OPEN qc_call task for this op (whoever holds it) → left untouched;
+ *    - else the assignment's inspector, only when usableAssignee says they may
+ *      be given a task → a NEW task (never a move); otherwise nothing.
+ *  Runs after lockLiveJcOp, so the lock order is the one qc-call-task.ts
+ *  names: jc_ops row, then tasks. */
 async function reopenQcCallTaskTx(
   tx: DbTransaction,
   companyId: string,
@@ -331,26 +336,39 @@ async function reopenQcCallTaskTx(
   `)) as unknown as Array<{ qcPending: number | string | null }>;
   if (Number(pending[0]?.qcPending ?? 0) <= 0) return;
   const assigned = (await tx.execute(sql`
-    SELECT id, inspector_user_id AS "inspectorUserId", task_id AS "taskId", note
+    SELECT id, inspector_user_id AS "inspectorUserId", note
       FROM public.qc_assignments
      WHERE company_id = ${companyId}::uuid AND jc_op_id = ${opId}::uuid
        AND deleted_at IS NULL AND inspector_user_id IS NOT NULL
      LIMIT 1
-  `)) as unknown as Array<{
-    id: string;
-    inspectorUserId: string;
-    taskId: string | null;
-    note: string | null;
-  }>;
+  `)) as unknown as Array<{ id: string; inspectorUserId: string; note: string | null }>;
   const a = assigned[0];
   if (!a) return;
+  // Any open QC call task on this op already tells someone to inspect it.
+  const open = await tx
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(tasks.linkedRefType, 'qc_call'),
+        eq(tasks.linkedRefId, opId),
+        isNull(tasks.deletedAt),
+        inArray(tasks.status, [...OPEN_STATUSES]),
+      ),
+    )
+    .limit(1);
+  if (open.length > 0) return;
+  // The inspector may have left / lost Task Board — then no task, cancel goes on.
+  if (!(await usableAssignee(tx, companyId, a.inspectorUserId))) return;
   const today = istToday();
   const task = await raiseOrMoveQcCallTask(
     tx,
     {
       companyId,
       jcOpId: opId,
-      currentTaskId: a.taskId,
+      // null → always a new task; an existing one is never moved from here.
+      currentTaskId: null,
       inspectorUserId: a.inspectorUserId,
       // The same label / due as QC Center's Assign (qc-command lockQcCall).
       callLabel: `${nc.jcCode ?? ''} · Op ${nc.opSeq == null ? '' : opSrNo(nc.opSeq)}`,
@@ -360,7 +378,7 @@ async function reopenQcCallTaskTx(
     },
     user,
   );
-  if (task && task.id !== a.taskId) {
+  if (task) {
     await tx.execute(sql`
       UPDATE public.qc_assignments
          SET task_id = ${task.id}::uuid, updated_at = now(), updated_by = ${user.id}::uuid

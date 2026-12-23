@@ -5,10 +5,11 @@
 // learns rejects ONLY from op_log.reject_qty, so the pieces stayed in QC
 // Pending / Available and QC could accept them again (NC-00020: 1 deviated,
 // then 10 of 10 accepted). Now, in the NC's own transaction:
-//   - a QC op, or a QC Required process op with pieces waiting in QC Pending
-//     (less QC Hold) → op_log 'qc' row, qty 0, reject_qty n (QC Pending − n)
-//   - any other process op (incl. a QC Required one whose pieces are still
-//     unprocessed) → op_log 'complete' row, qty 0, reject_qty n (Available − n)
+//   - a QC op, or a QC Required process op whose free QC Pending (less QC
+//     Hold) covers all n → op_log 'qc' row, qty 0, reject_qty n (QC Pending − n)
+//   - any other process op (incl. a QC Required one whose free QC Pending is
+//     short but Available covers n) → op_log 'complete' row, qty 0,
+//     reject_qty n (Available − n)
 //   A manual NC stamps qc_call_date (when blank) but never qc_attended_date —
 //   nobody inspected.
 // and the NC points at that row (nc_register.qc_log_id), exactly like an
@@ -141,18 +142,28 @@ export async function postManualNcRejectTx(
   `)) as unknown as Array<{ qcPending: number | string; available: number | string }>;
   const s = statusRows[0];
   const qcPending = Number(s?.qcPending ?? 0);
+  // Same cap as a production entry (op-entry writeProductionLog): Available,
+  // less the client-material shortfall on a JWSO card's first op.
+  const effectiveAvailable = async (): Promise<number> => {
+    const available = Number(s?.available ?? 0);
+    const cap = await loadMaterialCap(
+      tx,
+      { jobCardId: input.jobCardId, opSeq: op.opSeq },
+      companyId,
+    );
+    return cap ? Math.max(0, available - cap.shortfall) : available;
+  };
   // Which bucket the deviated pieces leave (the web form's Max uses the same
-  // rule): a QC op → QC Pending. A QC Required process op → QC Pending while
-  // anything (less QC Hold) is waiting there; otherwise its pieces are still
-  // unprocessed in Available. A plain process op → Available.
-  const held =
-    op.opType === 'qc' || (op.qcRequired && qcPending > 0)
-      ? await openHoldQtyTx(tx, companyId, { kind: 'jc_op', id: input.jcOpId })
-      : 0;
-  const free = Math.max(0, qcPending - held);
-  const isQc = op.opType === 'qc' || (op.qcRequired && free > 0);
-
-  if (isQc) {
+  // rule):
+  //   - a QC op → QC Pending (less QC Hold);
+  //   - a QC Required process op → QC Pending when the free pieces there
+  //     (QC Pending less open QC Hold) cover the whole Deviated Qty; else
+  //     Available when that covers it; else refused naming both;
+  //   - a plain process op → Available.
+  let isQc: boolean;
+  if (op.opType === 'qc') {
+    const held = await openHoldQtyTx(tx, companyId, { kind: 'jc_op', id: input.jcOpId });
+    const free = Math.max(0, qcPending - held);
     if (free <= 0) throw nothingLeft();
     if (input.qty > free) {
       const hold = held > 0 ? ` (${held} more on QC Hold)` : '';
@@ -160,27 +171,41 @@ export async function postManualNcRejectTx(
         `Only ${free} left in QC Pending on ${name}${hold} — Deviated cannot be more.`,
       );
     }
+    isQc = true;
+  } else if (op.qcRequired) {
+    const held =
+      qcPending > 0 ? await openHoldQtyTx(tx, companyId, { kind: 'jc_op', id: input.jcOpId }) : 0;
+    const free = Math.max(0, qcPending - held);
+    if (free >= input.qty) {
+      isQc = true;
+    } else {
+      const avail = await effectiveAvailable();
+      if (avail >= input.qty) {
+        isQc = false;
+      } else if (free <= 0 && avail <= 0) {
+        throw nothingLeft();
+      } else {
+        throw new ValidationError(
+          `Only ${free} free in QC Pending and ${avail} Available on ${name} — ` +
+            'Deviated cannot be more.',
+        );
+      }
+    }
+  } else {
+    const avail = await effectiveAvailable();
+    if (avail <= 0) throw nothingLeft();
+    if (input.qty > avail) {
+      throw new ValidationError(`Only ${avail} Available on ${name} — Deviated cannot be more.`);
+    }
+    isQc = false;
+  }
+
+  if (isQc) {
     // The QC gate's own rule, so the two can never drift apart.
     await assertFitsOpQcPending(tx, companyId, input.jcOpId, { inspected: input.qty, newHold: 0 });
     // The call was raised, but nobody inspected: stamp qc_call_date when blank
     // and leave qc_attended_date alone (submitQcLog's stampQcDatesTx sets both).
     await stampQcCallDateTx(tx, op, input.ncDate, user);
-  } else {
-    // Same cap as a production entry (op-entry writeProductionLog): Available,
-    // less the client-material shortfall on a JWSO card's first op.
-    const available = Number(s?.available ?? 0);
-    const cap = await loadMaterialCap(
-      tx,
-      { jobCardId: input.jobCardId, opSeq: op.opSeq },
-      companyId,
-    );
-    const effective = cap ? Math.max(0, available - cap.shortfall) : available;
-    if (effective <= 0) throw nothingLeft();
-    if (input.qty > effective) {
-      throw new ValidationError(
-        `Only ${effective} Available on ${name} — Deviated cannot be more.`,
-      );
-    }
   }
 
   const inserted = await tx
