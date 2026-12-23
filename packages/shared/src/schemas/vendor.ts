@@ -3,6 +3,7 @@ import { expectedUpdatedAtSchema } from '../lib/edit-conflict';
 import { queryBoolean } from '../lib/query-boolean';
 import { sfRawParamSchema } from './list-query';
 import { GST_CATEGORIES } from '../lib/gst';
+import { partySearchInSchema } from './client';
 import type { MasterRuleWarnings } from '../lib/master-rules';
 import {
   type MasterImportResult,
@@ -124,6 +125,10 @@ export type VendorSortField = z.infer<typeof vendorSortFieldSchema>;
 
 export const listVendorsQuerySchema = z.object({
   search: z.string().min(1).max(100).optional(),
+  /** Which vendor fields `search` looks in (same rule as customers):
+   *  omitted / 'any' = the Vendor Master list's own columns (unchanged);
+   *  'gstin' = GSTIN only; 'address' = Address, City, State and Pincode. */
+  searchIn: partySearchInSchema.optional(),
   isActive: queryBoolean().optional(),
   sortBy: vendorSortFieldSchema.optional(),
   sortDir: z.enum(['asc', 'desc']).optional(),
