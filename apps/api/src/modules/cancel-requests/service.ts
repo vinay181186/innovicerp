@@ -74,6 +74,7 @@ const ACTIVITY_ENTITY: Record<CancelDocType, string> = {
   party_grn_line: 'PartyGrn',
   party_grn_line_qc: 'PartyGrn',
   nc_disposition: 'NonConformance',
+  nc: 'NonConformance',
 };
 
 /** ADR-324 — the id the ActivityLog row sits on. A Party GRN LINE request

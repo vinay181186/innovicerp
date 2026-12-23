@@ -194,7 +194,7 @@ export async function getOpFlow(jobCardId: string, user: AuthContext): Promise<O
           -- − failed). Read from the NCs themselves so a re-failed replacement
           -- (new NC for the same pieces) is never counted twice.
           COALESCE(SUM(GREATEST(0, nc.rejected_qty - nc.cleared_qty - nc.failed_qty))
-            FILTER (WHERE nc.status <> 'closed'), 0) AS nc_open,
+            FILTER (WHERE nc.status NOT IN ('closed', 'cancelled')), 0) AS nc_open,
           -- Deviated pieces now back at the vendor or in its re-receipt QC
           -- (open return-to-vendor NCs): counted under At vendor / In QC, so
           -- not again as "deviated, NC open".

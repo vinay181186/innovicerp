@@ -1,7 +1,7 @@
-import { and, asc, eq, isNull, like, notLike } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, notLike } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../../db/client';
-import { activityLog, items, jobCards, ncRegister, users } from '../../db/schema';
+import { activityLog, items, jcOps, jobCards, ncRegister, opLog, users } from '../../db/schema';
 import type { AuthContext } from '../../db/with-user-context';
 import {
   AuthorizationError,
@@ -18,6 +18,9 @@ const ADMIN_EMAIL = 'innovic.technology@gmail.com';
 let admin: AuthContext;
 let firstItemId: string;
 let firstJobCardId: string;
+/** ADR-346 — a manual NC books its pieces off an op: this card's first op is
+ *  QC with every piece QC Pending, so each test NC has room. */
+let firstOpId: string;
 
 beforeAll(async () => {
   const rows = await db.select().from(users).where(eq(users.email, ADMIN_EMAIL)).limit(1);
@@ -45,26 +48,51 @@ beforeAll(async () => {
   if (!it) throw new Error('No items in seed company — run migration load first');
   firstItemId = it.id;
 
-  const jcRow = await db
-    .select({ id: jobCards.id })
-    .from(jobCards)
-    .where(
-      and(
-        eq(jobCards.companyId, u.companyId),
-        isNull(jobCards.deletedAt),
-        notLike(jobCards.code, 'T%-%'),
-      ),
-    )
-    .orderBy(asc(jobCards.createdAt))
-    .limit(1);
-  const jc = jcRow[0];
-  if (!jc) throw new Error('No job cards in seed company — run migration load first');
+  const own = { companyId: u.companyId, createdBy: u.id, updatedBy: u.id };
+  const jc = (
+    await db
+      .insert(jobCards)
+      .values({
+        ...own,
+        code: `${TEST_PREFIX}JC`,
+        jcDate: '2026-05-01',
+        itemId: firstItemId,
+        orderQty: 1000,
+        priority: 'normal',
+      })
+      .returning({ id: jobCards.id })
+  )[0]!;
   firstJobCardId = jc.id;
+  const op = (
+    await db
+      .insert(jcOps)
+      .values({
+        ...own,
+        jobCardId: jc.id,
+        opSeq: 1,
+        operation: `${TEST_PREFIX}DIR`,
+        opType: 'qc',
+        qcRequired: true,
+        cycleTimeMin: '0.00',
+        reworkQty: 0,
+        outsourceCost: '0.00',
+        outsourceSentQty: 0,
+        outsourceReturnedQty: 0,
+      })
+      .returning({ id: jcOps.id })
+  )[0]!;
+  firstOpId = op.id;
 });
 
 afterAll(async () => {
   await db.delete(ncRegister).where(like(ncRegister.code, `${TEST_PREFIX}%`));
   await db.delete(activityLog).where(like(activityLog.refId, `${TEST_PREFIX}%`));
+  if (firstOpId) await db.delete(opLog).where(inArray(opLog.jcOpId, [firstOpId]));
+  if (firstJobCardId) {
+    await db.delete(ncRegister).where(eq(ncRegister.jobCardId, firstJobCardId));
+    await db.delete(jcOps).where(eq(jcOps.jobCardId, firstJobCardId));
+    await db.delete(jobCards).where(eq(jobCards.id, firstJobCardId));
+  }
 });
 
 describe('nc-register service', () => {
@@ -75,6 +103,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 5,
         reasonCategory: 'dimensional',
@@ -101,6 +130,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 1,
         reasonCategory: 'other',
@@ -114,6 +144,7 @@ describe('nc-register service', () => {
           code,
           ncDate: '2026-05-04',
           jobCardId: firstJobCardId,
+          jcOpId: firstOpId,
           itemId: firstItemId,
           rejectedQty: 1,
           reasonCategory: 'other',
@@ -131,6 +162,7 @@ describe('nc-register service', () => {
           code: `${TEST_PREFIX}BADJ`,
           ncDate: '2026-05-04',
           jobCardId: '00000000-0000-0000-0000-000000000000',
+          jcOpId: firstOpId,
           itemId: firstItemId,
           rejectedQty: 1,
           reasonCategory: 'other',
@@ -145,6 +177,7 @@ describe('nc-register service', () => {
           code: `${TEST_PREFIX}BADI`,
           ncDate: '2026-05-04',
           jobCardId: firstJobCardId,
+          jcOpId: firstOpId,
           itemId: '00000000-0000-0000-0000-000000000000',
           rejectedQty: 1,
           reasonCategory: 'other',
@@ -163,6 +196,7 @@ describe('nc-register service', () => {
           code: `${TEST_PREFIX}VIEW`,
           ncDate: '2026-05-04',
           jobCardId: firstJobCardId,
+          jcOpId: firstOpId,
           itemId: firstItemId,
           rejectedQty: 1,
           reasonCategory: 'other',
@@ -183,6 +217,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 2,
         reasonCategory: 'surface',
@@ -199,6 +234,7 @@ describe('nc-register service', () => {
       code: `${TEST_PREFIX}GATE-NO`,
       ncDate: '2026-05-04',
       jobCardId: firstJobCardId,
+      jcOpId: firstOpId,
       itemId: firstItemId,
       rejectedQty: 1,
       reasonCategory: 'other' as const,
@@ -255,6 +291,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 3,
         reasonCategory: 'process',
@@ -277,6 +314,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 4,
         reasonCategory: 'dimensional',
@@ -309,6 +347,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 1,
         reasonCategory: 'other',
@@ -335,6 +374,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 1,
         reasonCategory: 'other',
@@ -356,6 +396,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 1,
         reasonCategory: 'other',
@@ -372,6 +413,7 @@ describe('nc-register service', () => {
         code: code2,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 1,
         reasonCategory: 'other',
@@ -392,6 +434,7 @@ describe('nc-register service', () => {
         code,
         ncDate: '2026-05-04',
         jobCardId: firstJobCardId,
+        jcOpId: firstOpId,
         itemId: firstItemId,
         rejectedQty: 3,
         reasonCategory: 'dimensional',

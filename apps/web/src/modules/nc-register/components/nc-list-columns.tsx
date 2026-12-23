@@ -22,6 +22,7 @@ import {
   NC_STATUS_LABELS,
   opSrNo,
   roundQty,
+  type NcRegister,
   type NcRegisterListItem,
   type NcStatus,
 } from '@innovic/shared';
@@ -63,6 +64,9 @@ export function ncRowTint(status: NcStatus): string | undefined {
     case 'rework_done':
     case 'closed':
       return ROW_TINT.done;
+    case 'cancelled':
+      // ADR-346 — a cancelled NC reads red, like every cancelled document.
+      return ROW_TINT.cancelled;
     default:
       // pending (NC Raised), disposed — waiting for the next step.
       return undefined;
@@ -301,10 +305,29 @@ function Field({
  *  it showed before: Dispose (pending) → Close Rework (disposed + rework) →
  *  CAPA (disposed/… with no CAPA yet). Assign shows for any open NC to a user
  *  holding the NC page's Advance right (ADR-232). */
+/** ADR-346 — "Cancel NC" is offered only on a production NC (raised on a JC
+ *  operation, not a GRN / Party GRN line) that is still Pending with no
+ *  decision. The detail page and the row ⋯ both read this one rule; the server
+ *  re-checks and the Cancel dialog shows its blockers. Rights are the caller's. */
+export function ncCancellable(
+  nc: Pick<NcRegister, 'status' | 'disposition' | 'grnLineId' | 'partyGrnLineId' | 'jcOpId'>,
+): boolean {
+  return (
+    nc.status === 'pending' &&
+    nc.disposition == null &&
+    !nc.grnLineId &&
+    !nc.partyGrnLineId &&
+    nc.jcOpId != null
+  );
+}
+
 export function ncRowMenu(
   nc: NcRegisterListItem,
   opts: {
     canDispose: boolean;
+    /** nc_dispose Edit (requests) or Approve (decides) — ADR-346. */
+    canCancel: boolean;
+    onCancel: (nc: NcRegisterListItem) => void;
     canCreateCapa: boolean;
     canAssign: boolean;
     onAssign: (nc: NcRegisterListItem) => void;
@@ -338,11 +361,27 @@ export function ncRowMenu(
       group: 'workflow',
       to,
     });
-  } else if (opts.canCreateCapa && nc.status !== 'pending' && !nc.linkedCapaCode) {
+  } else if (
+    opts.canCreateCapa &&
+    nc.status !== 'pending' &&
+    nc.status !== 'cancelled' &&
+    !nc.linkedCapaCode
+  ) {
     items.push({ key: 'capa', label: 'Create CAPA', icon: 'activity', group: 'workflow', to });
   }
 
-  if (opts.canAssign && nc.status !== 'closed') {
+  if (opts.canCancel && ncCancellable(nc)) {
+    items.push({
+      key: 'cancel',
+      label: 'Cancel NC',
+      icon: 'x',
+      group: 'danger',
+      onSelect: () => opts.onCancel(nc),
+    });
+  }
+
+  // ADR-346 — a cancelled NC is finished, like a closed one.
+  if (opts.canAssign && nc.status !== 'closed' && nc.status !== 'cancelled') {
     items.push({
       key: 'assign',
       label: 'Assign Task',

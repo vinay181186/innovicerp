@@ -45,6 +45,7 @@ import { diffFields } from '../../lib/audit-trail';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { assertJcOpWorkable } from '../../lib/jc-op-hold';
+import { nextOpLogNo } from '../../lib/op-log-no';
 import { polOf, polSql } from '../../lib/pol';
 import { drawingRevOf } from '../../lib/drawing-rev';
 import { loadQcProcessReport } from '../../lib/qc-process-report';
@@ -930,16 +931,9 @@ export function materialCapMessage(cap: MaterialCap, allowed: number, asked: num
   );
 }
 
-function nextLogNo(): string {
-  // Simple monotonic-ish marker; not unique by spec (ADR-011 #4 acknowledges
-  // legacy log_no duplicates). UUID PK is the addressable id.
-  const now = new Date();
-  const stamp = now
-    .toISOString()
-    .replace(/[-:T.Z]/g, '')
-    .slice(0, 14);
-  return `LOG-${stamp}`;
-}
+// Simple monotonic-ish marker; not unique by spec (ADR-011 #4). One writer of
+// the shape, shared with the manual NC reject (ADR-346).
+const nextLogNo = nextOpLogNo;
 
 // ─── The one production-log write path ─────────────────────────────────────
 //

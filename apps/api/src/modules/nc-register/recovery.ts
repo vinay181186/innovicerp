@@ -92,6 +92,7 @@ export function userDisplayName(user: AuthContext): string {
  */
 export function ncCloseBlockedReason(nc: NcGateInput): string | null {
   if (nc.status === 'closed') return null;
+  if (nc.status === 'cancelled') return 'This NC is Cancelled.'; // ADR-346
   if (nc.status === 'pending') return 'Please select a Disposition first.';
 
   const rejected = roundQty(n(nc.rejectedQty));
