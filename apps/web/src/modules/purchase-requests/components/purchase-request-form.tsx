@@ -452,20 +452,22 @@ export function PurchaseRequestForm(props: PurchaseRequestFormProps): React.JSX.
               new PR is always 'open', stamped by the server, and is ready
               for Create PO at once (no approval, 2026-10-31). */}
           <Cluster name="Vendor">
-            {/* The shared picker brings its own .form-grp; this cell gives it
-                two of the cluster's four cells. */}
-            <div className="cl-span-2">
-              <PrVendorField
-                form={form}
-                carriedVendorText={carriedVendorText}
-                initialLabel={vendorInitialLabel}
-                onPickLabel={(label) => {
-                  vendorLabelRef.current = label;
-                }}
-              />
-            </div>
+            {/* Vendor · GSTIN · Vendor Address — one full row of their own
+                (owner 2026-12-23): Vendor two cells, the other two one each.
+                Each brings its own .form-grp cell. */}
+            <PrVendorField
+              form={form}
+              carriedVendorText={carriedVendorText}
+              initialLabel={vendorInitialLabel}
+              onPickLabel={(label) => {
+                vendorLabelRef.current = label;
+              }}
+            />
+          </Cluster>
 
-            <FormField label="Est. Rate (₹)" htmlFor="estCost">
+          {/* The estimate continues the Vendor cluster on the next row. */}
+          <Cluster name={null}>
+            <FormField label="Est. Rate (₹)" htmlFor="estCost" className="cl-span-2">
               <input
                 id="estCost"
                 type="number"
@@ -476,7 +478,7 @@ export function PurchaseRequestForm(props: PurchaseRequestFormProps): React.JSX.
               />
             </FormField>
 
-            <FormField label="Est. Amount (₹)" htmlFor="estAmount" className="cl-lead">
+            <FormField label="Est. Amount (₹)" htmlFor="estAmount" className="cl-lead cl-span-2">
               <input
                 id="estAmount"
                 className="innovic-input is-derived cl-num"

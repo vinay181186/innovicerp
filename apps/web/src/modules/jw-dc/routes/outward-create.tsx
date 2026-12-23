@@ -12,6 +12,7 @@ import { todayLocal } from '@/lib/date';
 import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { partyDocName } from '@/lib/item-code';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Panel } from '@/ui/data';
 import { Banner, useToast } from '@/ui/feedback';
@@ -315,6 +316,14 @@ function JwDcOutwardNewPage(): React.JSX.Element {
               placeholder="-- Select PO --"
             />
           </FormField>
+          {/* Vendor · GSTIN · Vendor Address (4 + 4 + 4), read-only off the
+              picked PO's vendor master. */}
+          <PartyFacts
+            kind="vendor"
+            id={selectedPo?.vendorId}
+            name={selectedPo ? (selectedPo.vendorName ?? selectedPo.vendorCodeText) : null}
+            show={['party', 'gstin', 'address']}
+          />
           {selectedPo ? (
             <div className="f-full">
               <div

@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from 'react';
 import { SearchableSelect } from '@/ui/forms';
-import { useClientsList } from '../../clients/api';
+import { CustomerLookupFields } from '../../clients/components/customer-lookup-fields';
 import { useItem, useItemsList } from '../../items/api';
 import { type NewPartyMaterialInput, useCreatePartyMaterial } from '../api';
 import { ErrorBox, Field, ModalActions, ModalShell } from './party-material-modal-shell';
@@ -23,25 +23,12 @@ import { useToast } from '@/ui/feedback';
 export function AddPartyMaterialModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null);
   const [clientId, setClientId] = useState<string | null>(null);
-  const [clientSearch, setClientSearch] = useState('');
   const [itemId, setItemId] = useState<string | null>(null);
   const [itemSearch, setItemSearch] = useState('');
   const [description, setDescription] = useState(''); // auto-filled from item, editable
 
   const createMut = useCreatePartyMaterial();
   const toast = useToast();
-
-  // Customer — server ?search=.
-  const { data: clientsData, isFetching: clientsFetching } = useClientsList({
-    ...(clientSearch.trim() ? { search: clientSearch.trim() } : {}),
-    limit: 50,
-    offset: 0,
-  });
-  const clientOptions = (clientsData?.clients ?? []).map((c) => ({
-    id: c.id,
-    code: c.code,
-    name: c.name,
-  }));
 
   // Customer RM — only Party Supplied Material (-RM) items, server-searched.
   const { data: itemsData, isFetching: itemsFetching } = useItemsList({
@@ -141,20 +128,15 @@ export function AddPartyMaterialModal({ onClose }: { onClose: () => void }): Rea
           />
         </Field>
 
-        {/* Customer — who supplies the material */}
-        <div style={{ gridColumn: 'span 2' }}>
-          <Field label="Customer" required>
-            <SearchableSelect
-              id="pmClient"
-              value={clientId}
-              onChange={setClientId}
-              onSearch={setClientSearch}
-              loading={clientsFetching}
-              options={clientOptions}
-              placeholder="🔍 Type customer code or name…"
-            />
-          </Field>
-        </div>
+        {/* Customer — who supplies the material. Customer · GSTIN · Customer
+            Address are linked: a pick in any one fills the other two. */}
+        <CustomerLookupFields
+          idPrefix="pmClient"
+          cellClassNames={{ party: 'form-span-2', gstin: '', address: '' }}
+          value={clientId}
+          onChange={(id) => setClientId(id)}
+          required
+        />
 
         {/* Customer RM — a Party Supplied Material (-RM) item */}
         <div style={{ gridColumn: 'span 2' }}>

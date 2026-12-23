@@ -34,7 +34,6 @@ import {
 import { Loader2 } from 'lucide-react';
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { VendorPicker } from '@/components/shared/vendor-picker';
 import { todayIst } from '@/lib/date';
 import { type FormDraft, useDraftSinkFill, useFormDraft } from '@/lib/use-form-draft';
 import { useOpenedVersion } from '@/lib/use-opened-version';
@@ -54,6 +53,7 @@ import {
 import { grnTypeLabel } from './grn-list-columns';
 import { GrnLinesTable, GrnReceiptAccount } from './grn-lines-table';
 import { type GrnLineRow, grnReceivedError, grnReceiptTotals } from './grn-receipt-figures';
+import { VendorLookupFields } from '@/modules/vendors/components/vendor-lookup-fields';
 import { GrnVendorCluster } from './grn-vendor-cluster';
 
 interface LineFormValue {
@@ -606,21 +606,22 @@ export function GoodsReceiptNoteForm(props: GoodsReceiptNoteFormProps): React.JS
             </FormField>
           </Cluster>
 
-          {/* Row 2 — who delivered it. The one shared cluster; only the Vendor
-              cell differs by screen, and the screen hands it in. Vendor stays
+          {/* Rows 2-3 — who delivered it. The one shared cluster. Vendor stays
               EDITABLE here (it is the only vendor entry point this document
-              has), while its code and GSTIN are read off the master and so are
-              facts. A legacy row with no vendor linked keeps its free-text code
-              box, in the very cell the Vendor Code fact occupies — no short row
-              either way. */}
+              has): the three linked boxes Vendor · GSTIN · Vendor Address (a
+              pick in any one fills the other two) take row 2; Vendor Code, read
+              off the master, sits on row 3. A legacy row with no vendor linked
+              keeps its free-text code box in that same Vendor Code cell. */}
           <GrnVendorCluster
             vendorId={linkedVendorId}
-            vendor={
-              <VendorPicker
-                className="form-grp cl-span-2"
+            lookup={
+              <VendorLookupFields
+                idPrefix="vendorId"
                 value={linkedVendorId || null}
-                initialLabel={detail?.vendorName ?? ''}
+                fallbackLabel={detail?.vendorName ?? ''}
                 carriedText={linkedVendorId ? '' : vendorText}
+                required={isCreate}
+                cellClassNames={{ party: 'cl-span-2', gstin: '', address: '' }}
                 {...(errors.header?.vendorId?.message
                   ? { error: errors.header.vendorId.message }
                   : {})}

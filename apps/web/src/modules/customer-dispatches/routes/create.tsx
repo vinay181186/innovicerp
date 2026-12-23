@@ -21,6 +21,7 @@ import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useSaveKey } from '@/lib/use-save-key';
 import { soNoWithInternal } from '@/lib/so-number';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { todayIst } from '@/lib/date';
 import { Panel } from '@/ui/data';
@@ -112,6 +113,8 @@ function CustomerDispatchNewPage(): React.JSX.Element {
   const exit = useExitConfirm({ onExit: goBack, draft });
 
   const lines: DispatchableLine[] = dispatchable?.lines ?? [];
+  // The picked SO's customer — only once the response is for THIS SO.
+  const soCustomer = soId && dispatchable?.salesOrderId === soId ? dispatchable : null;
 
   // Resolve a card's picked SO-line id to its dispatchable line.
   function resolveLine(soLineId: string | null): DispatchableLine | null {
@@ -263,6 +266,15 @@ function CustomerDispatchNewPage(): React.JSX.Element {
               value={next?.code ?? '(auto on save)'}
             />
           </FormField>
+
+          {/* Row 1b — Customer · GSTIN · Customer Address (4 + 4 + 4), read-only
+              off the picked SO's customer master. */}
+          <PartyFacts
+            kind="client"
+            id={soCustomer?.clientId}
+            name={soCustomer?.customer ?? soOptions.find((x) => x.id === soId)?.name}
+            show={['party', 'gstin', 'address']}
+          />
 
           {/* Row 2 — Transporter · Vehicle No. (6 + 6). */}
           <FormField label="Transporter" size="lg" htmlFor="transport">

@@ -707,6 +707,8 @@ export async function getInvoiceableSo(
       soCode: so.code,
       soInternalNo: so.internalSoNo,
       customer: so.customer,
+      // The SO's customer — the create screen reads GSTIN + Address from it.
+      clientId: so.clientId ?? null,
       clientGst: so.clientGst ?? null,
       // ADR-188: the invoice form's defaults come from upstream — GST % from
       // the SO, Payment Terms from the customer's Payment Days.

@@ -12,6 +12,7 @@ import { todayLocal } from '@/lib/date';
 import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { itemCodeWithRev, partyDocName } from '@/lib/item-code';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Panel } from '@/ui/data';
 import { Banner, useToast } from '@/ui/feedback';
@@ -76,6 +77,10 @@ function JwDcInwardNewPage(): React.JSX.Element {
   );
 
   const { data: detail } = useJwDcOutwardDetail(dcId ?? undefined);
+  // The picked outward DC's vendor — its detail once loaded for THIS DC, else
+  // the pending-list row (same vendorId / name fields).
+  const pickedDc =
+    (detail && detail.id === dcId ? detail : null) ?? pendingDcs.find((d) => d.id === dcId) ?? null;
   // Seed the lines once per DC. A refetch of the SAME DC (window focus, a live
   // update) must not reset the Received Qty being typed (ADR-230).
   const seededFor = useRef<string | null>(null);
@@ -246,6 +251,18 @@ function JwDcInwardNewPage(): React.JSX.Element {
               placeholder="-- Select DC --"
             />
           </FormField>
+          {/* Vendor · GSTIN · Vendor Address (4 + 4 + 4), read-only off the
+              picked DC's vendor master. */}
+          <PartyFacts
+            kind="vendor"
+            id={pickedDc?.vendorId}
+            name={
+              pickedDc
+                ? (pickedDc.vendorName ?? pickedDc.vendorNameText ?? pickedDc.vendorCodeText)
+                : null
+            }
+            show={['party', 'gstin', 'address']}
+          />
           <FormField label="Vendor Challan No." size="md" htmlFor="jwdc-in-challan">
             <input
               id="jwdc-in-challan"

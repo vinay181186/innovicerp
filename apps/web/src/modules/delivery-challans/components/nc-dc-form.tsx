@@ -15,13 +15,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Truck } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { VendorPicker } from '@/components/shared/vendor-picker';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { ApiError } from '@/lib/api';
 import { todayIst } from '@/lib/date';
 import type { ExitConfirm } from '@/lib/exit-guard';
 import { useSaveKey } from '@/lib/use-save-key';
 import { ncRegisterKeys, useCreateNcDcBatch } from '@/modules/nc-register/api';
+import { VendorLookupFields } from '@/modules/vendors/components/vendor-lookup-fields';
 import { DataTable, type DataTableColumn } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { Banner, useToast } from '@/ui/feedback';
@@ -127,7 +127,7 @@ export function NcDcFormBody({
 
   const [dcDate, setDcDate] = useState(todayIst());
   const [vendorId, setVendorId] = useState<string | null>(sourceVendorCode ? sourceVendorId : null);
-  // The picker's label is "CODE — Name"; the challan stores the code text.
+  // The challan stores the vendor's code text (set from the picked row).
   const [vendorCodeText, setVendorCodeText] = useState(sourceVendorId ? sourceVendorCode : '');
   const [transport, setTransport] = useState('');
   const [vehicleNo, setVehicleNo] = useState('');
@@ -255,17 +255,19 @@ export function NcDcFormBody({
         </span>
       </div>
 
-      {/* 12-column grid, party first: Vendor · DC Date · Transporter ·
-          Vehicle No (4 + 3 + 3 + 2), then Remarks (full). */}
+      {/* 12-column grid, party first: Vendor · GSTIN · Vendor Address
+          (4 + 4 + 4, linked — a pick in any box fills the other two), then
+          DC Date · Transporter · Vehicle No (3 + 3 + 2), then Remarks (full). */}
       <FormGrid>
-        <VendorPicker
-          id="ncdc-vendor"
-          className="form-grp f-md"
+        <VendorLookupFields
+          idPrefix="ncdc-vendor"
           value={vendorId}
-          initialLabel={sourceVendorLabel}
-          onChange={(id, label) => {
+          fallbackLabel={sourceVendorLabel}
+          required
+          onChange={(id, row) => {
             setVendorId(id);
-            setVendorCodeText(id ? (label.split(' — ')[0] ?? label) : '');
+            // The challan stores the vendor CODE text — straight off the row.
+            setVendorCodeText(id ? (row?.code ?? '') : '');
           }}
         />
         <FormField label="DC Date" required size="sm" htmlFor="ncdc-date">

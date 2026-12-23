@@ -13,7 +13,7 @@
 import { type PartyMaterialListItem, type UpdatePartyMaterialInput } from '@innovic/shared';
 import { useMemo, useState } from 'react';
 import { SearchableSelect } from '@/ui/forms';
-import { useClientsList } from '../../clients/api';
+import { CustomerLookupFields } from '../../clients/components/customer-lookup-fields';
 import { useItemsList } from '../../items/api';
 import { useUpdatePartyMaterial } from '../api';
 import { ErrorBox, Field, ModalActions, ModalShell } from './party-material-modal-shell';
@@ -31,7 +31,6 @@ export function EditPartyMaterialModal({
   // Grade — shown, never edited here (ADR-218), so it is a plain value and not
   // form state.
   const material = row.material ?? '';
-  const [clientSearch, setClientSearch] = useState('');
   const [clientId, setClientId] = useState<string | null>(row.clientId);
   const [itemSearch, setItemSearch] = useState('');
   const [itemId, setItemId] = useState<string | null>(row.itemId);
@@ -41,22 +40,11 @@ export function EditPartyMaterialModal({
   const hasMovement =
     row.stockQty > 0 || row.receivedQty > 0 || row.issuedQty > 0 || row.returnedQty > 0;
 
-  const { data: clientsData, isFetching: clientsFetching } = useClientsList({
-    search: clientSearch.trim() || undefined,
-    limit: 50,
-    offset: 0,
-  });
-  const selectedClient = useMemo(() => {
-    if (clientId === row.clientId) {
-      // Default: preserve the existing display until user types a search
-      return {
-        id: row.clientId ?? '',
-        code: row.clientCodeText ?? '',
-        name: row.clientName ?? row.clientCodeText ?? '',
-      };
-    }
-    return clientsData?.clients.find((c) => c.id === clientId) ?? null;
-  }, [clientId, clientsData, row]);
+  // Customer box text while the saved customer's row loads (an inactive old
+  // customer still resolves through useClient inside CustomerLookupFields).
+  const clientFallback = row.clientCodeText
+    ? `${row.clientCodeText}${row.clientName ? ` — ${row.clientName}` : ''}`
+    : (row.clientName ?? undefined);
 
   // Customer RM — Party Supplied Material (-RM) items only.
   const { data: itemsData, isFetching: itemsFetching } = useItemsList(
@@ -211,27 +199,17 @@ export function EditPartyMaterialModal({
           </Field>
         </div>
 
-        <div style={{ gridColumn: 'span 2' }}>
-          <Field label="Customer" required>
-            <SearchableSelect
-              id="pmEditClient"
-              value={clientId}
-              onChange={setClientId}
-              onSearch={setClientSearch}
-              loading={clientsFetching}
-              disabled={hasMovement}
-              options={(clientsData?.clients ?? []).map((c) => ({
-                id: c.id,
-                code: c.code,
-                name: c.name,
-              }))}
-              placeholder="🔍 Type customer code or name…"
-              valueLabel={
-                selectedClient?.code ? `${selectedClient.code} — ${selectedClient.name}` : undefined
-              }
-            />
-          </Field>
-        </div>
+        {/* Customer · GSTIN · Customer Address — linked: a pick in any one
+            fills the other two; all three locked once the material has movement. */}
+        <CustomerLookupFields
+          idPrefix="pmEditClient"
+          cellClassNames={{ party: 'form-span-2', gstin: '', address: '' }}
+          value={clientId}
+          onChange={(id) => setClientId(id)}
+          fallbackLabel={clientId === row.clientId ? clientFallback : undefined}
+          disabled={hasMovement}
+          required
+        />
       </div>
 
       {err ? <ErrorBox message={err} /> : null}

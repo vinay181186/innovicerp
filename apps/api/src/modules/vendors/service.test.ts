@@ -152,6 +152,61 @@ describe('vendors service', () => {
     expect(result.vendors.every((v) => v.companyId === admin.companyId)).toBe(true);
   });
 
+  // The party GSTIN and Address boxes search one field each (searchIn).
+  // GSTIN / address are set straight on the rows so the test does not depend on
+  // the GSTIN checksum or the Master Rules mode.
+  it("listVendors searchIn='gstin' matches GSTIN only", async () => {
+    const hit = await service.createVendor(
+      { code: `${TEST_PREFIX}GST-HIT`, name: 'Gstin Hit', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    const nameOnly = await service.createVendor(
+      { code: `${TEST_PREFIX}GST-MISS`, name: 'ZQ9T018GSTX Name', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    await db.update(vendors).set({ gstNumber: '24ZQ9T018GSTX1Z5' }).where(eq(vendors.id, hit.id));
+    const result = await service.listVendors(
+      { search: 'zq9t018gstx', searchIn: 'gstin', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(result.vendors.some((v) => v.id === hit.id)).toBe(true);
+    expect(result.vendors.some((v) => v.id === nameOnly.id)).toBe(false);
+    expect(result.vendors.every((v) => v.companyId === admin.companyId)).toBe(true);
+  });
+
+  it("listVendors searchIn='address' matches address, city, state and pincode", async () => {
+    const byCity = await service.createVendor(
+      { code: `${TEST_PREFIX}ADR-CITY`, name: 'Address City', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    const byPin = await service.createVendor(
+      { code: `${TEST_PREFIX}ADR-PIN`, name: 'Address Pin', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    const nameOnly = await service.createVendor(
+      { code: `${TEST_PREFIX}ADR-MISS`, name: 'T018ADRTOWN Name', isActive: true, ...NO_GSTIN },
+      admin,
+    );
+    await db.update(vendors).set({ city: 'T018ADRTOWN' }).where(eq(vendors.id, byCity.id));
+    await db
+      .update(vendors)
+      .set({ addressLine1: 'Plot 1', pincode: '918018' })
+      .where(eq(vendors.id, byPin.id));
+
+    const byCityResult = await service.listVendors(
+      { search: 't018adrtown', searchIn: 'address', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(byCityResult.vendors.some((v) => v.id === byCity.id)).toBe(true);
+    expect(byCityResult.vendors.some((v) => v.id === nameOnly.id)).toBe(false);
+
+    const byPinResult = await service.listVendors(
+      { search: '918018', searchIn: 'address', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(byPinResult.vendors.some((v) => v.id === byPin.id)).toBe(true);
+  });
+
   it('updateVendor changes fields', async () => {
     const created = await service.createVendor(
       { code: `${TEST_PREFIX}U1`, name: 'Original', isActive: true, ...NO_GSTIN },

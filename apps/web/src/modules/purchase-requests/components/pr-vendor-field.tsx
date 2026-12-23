@@ -1,10 +1,13 @@
-// The PR's Vendor picker: the shared <VendorPicker> plus the one rule that makes
-// it safe to have removed the old "Vendor Code (fallback)" box.
+// The PR's Vendor boxes: the shared Vendor · GSTIN · Vendor Address trio
+// (<VendorLookupFields>, owner 2026-12-23 — pick in any box, the other two fill
+// from the vendor master, only the vendor id is saved) plus the one rule that
+// makes it safe to have removed the old "Vendor Code (fallback)" box.
 //
-// The picker itself (search state, vendor list hook, dropdown, carried-text note)
-// lives in `@/components/shared/vendor-picker` — the same component the PO header
-// uses. What stays here is what is specific to THIS form: the field path
-// (`vendorId`) and the required-rule.
+// The boxes themselves (search state, vendor list hook, dropdowns, carried-text
+// note) live in `@/modules/vendors/components/vendor-lookup-fields` — the same
+// component the PO header uses. What stays here is what is specific to THIS
+// form: the field path (`vendorId`), the required-rule, and the Cluster cells
+// (Vendor two of the row's four, GSTIN one, Vendor Address one).
 //
 // The fallback input is gone, but `vendorCodeText` is NOT. Two kinds of PR hold
 // free text and no `vendorId`: ones raised before this change, and every
@@ -17,8 +20,11 @@
 // "Vendor is required".
 
 import type { UseFormReturn } from 'react-hook-form';
-import { VendorPicker } from '@/components/shared/vendor-picker';
+import { VendorLookupFields, vendorLabel } from '@/modules/vendors/components/vendor-lookup-fields';
 import type { PrFormValues } from './pr-form-values';
+
+/** One full Cluster row: Vendor two cells, GSTIN one, Vendor Address one. */
+const VENDOR_CELLS = { party: 'cl-span-2', gstin: '', address: '' } as const;
 
 export interface PrVendorFieldProps {
   form: UseFormReturn<PrFormValues>;
@@ -45,23 +51,26 @@ export function PrVendorField({
   const errorMessage = formState.errors.vendorId?.message;
 
   return (
-    <VendorPicker
-      id="vendorId"
+    <VendorLookupFields
+      idPrefix="vendorId"
       value={selectedId}
-      onChange={(id, label) => {
+      onChange={(id, row) => {
         setValue('vendorId', id ?? undefined, { shouldValidate: true });
-        onPickLabel?.(id ? label : '');
+        onPickLabel?.(id && row ? vendorLabel(row) : '');
       }}
-      initialLabel={initialLabel}
+      fallbackLabel={initialLabel}
+      required
       carriedText={carriedVendorText}
       error={errorMessage}
-    >
-      <input
-        type="hidden"
-        {...register('vendorId', {
-          validate: (v) => Boolean(v) || Boolean(carriedVendorText) || 'Vendor is required.',
-        })}
-      />
-    </VendorPicker>
+      cellClassNames={VENDOR_CELLS}
+      partyExtra={
+        <input
+          type="hidden"
+          {...register('vendorId', {
+            validate: (v) => Boolean(v) || Boolean(carriedVendorText) || 'Vendor is required.',
+          })}
+        />
+      }
+    />
   );
 }

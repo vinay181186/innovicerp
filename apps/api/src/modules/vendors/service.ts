@@ -111,28 +111,45 @@ export async function listVendors(
   return withUserContext(user, async (tx) => {
     const conditions: SQL[] = [eq(vendors.companyId, companyId), isNull(vendors.deletedAt)];
     if (input.search) {
-      // Search covers every column the Vendor Master list actually shows —
-      // Code, Name, Contact, Phone, Email, GSTIN, Address and the Rating
-      // badge (the <th> row in apps/web/src/modules/vendors/routes/list.tsx).
-      // Deliberately NOT searched:
+      // Default search (searchIn omitted or 'any') is unchanged: it covers
+      // every column the Vendor Master list actually shows — Code, Name,
+      // Contact, Phone, Email, GSTIN, Address and the Rating badge (the <th>
+      // row in apps/web/src/modules/vendors/routes/list.tsx).
+      // Deliberately NOT searched by default:
       //  - materials supplied, city, state, pincode — held on the vendor, but
       //    not on this screen;
       //  - Status — it is a boolean rendered as an "Active"/"Inactive" badge,
       //    and a substring match on "active" also matches "inactive", so it
       //    would return every row. The StatStrip tiles already filter status.
+      // `searchIn` narrows the search for the party Vendor · GSTIN · Address
+      // boxes on document forms, where each box searches its own field:
+      //  - 'gstin'   → GSTIN only;
+      //  - 'address' → Address, City, State and Pincode.
       // No money or quantity column exists on this table, so there is nothing
       // here that could leak a value to someone without price access.
-      const term = `%${escapeLikeTerm(input.search)}%`;
-      const s = or(
-        ilike(vendors.code, term),
-        ilike(vendors.name, term),
-        ilike(vendors.contactPerson, term),
-        ilike(vendors.phone, term),
-        ilike(vendors.email, term),
-        ilike(vendors.gstNumber, term),
-        ilike(vendors.addressLine1, term),
-        ilike(vendors.rating, term),
-      );
+      const searchIn = input.searchIn ?? 'any';
+      const raw = searchIn === 'gstin' ? input.search.trim().toUpperCase() : input.search;
+      const term = `%${escapeLikeTerm(raw)}%`;
+      const s =
+        searchIn === 'gstin'
+          ? ilike(vendors.gstNumber, term)
+          : searchIn === 'address'
+            ? or(
+                ilike(vendors.addressLine1, term),
+                ilike(vendors.city, term),
+                ilike(vendors.state, term),
+                ilike(vendors.pincode, term),
+              )
+            : or(
+                ilike(vendors.code, term),
+                ilike(vendors.name, term),
+                ilike(vendors.contactPerson, term),
+                ilike(vendors.phone, term),
+                ilike(vendors.email, term),
+                ilike(vendors.gstNumber, term),
+                ilike(vendors.addressLine1, term),
+                ilike(vendors.rating, term),
+              );
       if (s) conditions.push(s);
     }
     if (typeof input.isActive === 'boolean') {

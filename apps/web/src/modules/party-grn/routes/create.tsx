@@ -31,6 +31,7 @@ import { todayLocal } from '@/lib/date';
 import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useSaveKey } from '@/lib/use-save-key';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Panel } from '@/ui/data';
 import { Banner, useToast } from '@/ui/feedback';
@@ -136,6 +137,10 @@ function PartyGrnNewPage(): React.JSX.Element {
   const jwDetail = jwDetailQ.data && jwDetailQ.data.id === jwId ? jwDetailQ.data : null;
   const jwCustomerName = selectedJw?.customerName ?? jwDetail?.customerName ?? '';
   const jwClientPoNo = selectedJw?.clientPoNo ?? jwDetail?.clientPoNo ?? '';
+  // The customer's master id — GSTIN + Customer Address shown read-only from it.
+  const customerId = isSo
+    ? (selectedSo?.clientId ?? null)
+    : (selectedJw?.clientId ?? jwDetail?.clientId ?? null);
   // Only lines still open take material; closed / cancelled lines are left out.
   const jwLines = useMemo(
     () =>
@@ -470,6 +475,8 @@ function PartyGrnNewPage(): React.JSX.Element {
               value={isSo ? (selectedSo?.clientName ?? '') : jwCustomerName}
             />
           </FormField>
+          {/* GSTIN + Customer Address — read-only, from the customer master. */}
+          <PartyFacts kind="client" id={customerId} sizes={{ gstin: 'md', address: 'lg' }} />
           <FormField label="GRN Remarks" size="full" htmlFor="pgrn-remarks">
             <input
               id="pgrn-remarks"

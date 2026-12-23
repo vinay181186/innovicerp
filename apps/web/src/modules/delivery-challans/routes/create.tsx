@@ -69,6 +69,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useSaveKey } from '@/lib/use-save-key';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { matchesSearchTerm } from '@/components/shared/search-match';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { ApiError } from '@/lib/api';
@@ -1008,6 +1009,12 @@ function PoDcFormBody({
             <br />
             <b>{po.vendorName ?? po.vendorCodeText ?? '—'}</b>
           </div>
+          {/* The PO vendor's GSTIN and address, read-only from the vendor master. */}
+          <PartyFacts
+            kind="vendor"
+            id={po.vendorId}
+            cellClassNames={{ gstin: '', address: 'form-span-2' }}
+          />
           <div>
             <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Process</span>
             <br />
