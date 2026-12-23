@@ -65,11 +65,13 @@ import {
   useJobCardEditModel,
   useUpdateJobCard,
 } from '../api';
+import { useFactsCollapsed } from '../lib/jc-detail-sticky';
 import { jcOpsDigest } from '../lib/jc-ops-digest';
 import { endsWithPinnedFinalQc, isPinnedFinalQcOp } from '../lib/jc-pinned-final-qc';
 import { useJcDrawing } from '../lib/jc-drawing';
 import { toastRouteCardWriteBack } from '../lib/jc-route-card-note';
 import { JcEditFactBlock, jcEditQtyRule } from './jc-edit-fact-block';
+import { JcFactStrip } from './jc-fact-strip';
 import type { JcOpEditValues } from './jc-edit-op-row';
 import { JcEditOpsTable } from './jc-edit-ops-table';
 import { OutsourceBalanceModal } from './outsource-balance-modal';
@@ -542,6 +544,10 @@ function JcStatusEditForm({
     return page;
   }, [vendorsData, ops, knownVendors]);
   const [error, setError] = useState<string | null>(null);
+  // ▴ Hide details / ▾ Show details — the detail page's own switch and its
+  // one setting (owner 2026-12-23: "same as View"), so hiding it on one page
+  // hides it on the other.
+  const [factsCollapsed, setFactsCollapsed] = useFactsCollapsed();
   // Which op rows have their ▸ detail open (keyed by each op's stable rowKey,
   // so it follows the op on Move up / down). A freshly added op opens, so its
   // tool / cost fields are in view.
@@ -941,6 +947,12 @@ function JcStatusEditForm({
       : undefined;
   const saveOffTitle =
     stoppedMessage ?? (hasPendingEdit ? PENDING_EDIT_MESSAGE : (qtyRule.error ?? undefined));
+  // A refused save, or an Order Qty the server would refuse, may be about a
+  // box inside the hidden details: open them so the person can see the box.
+  const qtyError = qtyRule.error;
+  useEffect(() => {
+    if (factsCollapsed && (error || qtyError)) setFactsCollapsed(false);
+  }, [factsCollapsed, error, qtyError, setFactsCollapsed]);
   const pendingNote = `${pendingCount} change${
     pendingCount === 1 ? '' : 's'
   } waiting for approval · Save is off until it is decided`;
@@ -960,80 +972,113 @@ function JcStatusEditForm({
             <JcStatusBadge status={jc.computedStatus} />
           </>
         }
+        actions={
+          factsCollapsed ? null : (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-expanded="true"
+              title="Hide the Job Card details (the one-line summary stays)"
+              onClick={() => setFactsCollapsed(true)}
+            >
+              ▴ Hide details
+            </button>
+          )
+        }
       >
         {draft.band}
         <JcStoppedBanner order={productionOrder} />
         <RecoveryBanner jc={jc} />
-        <JcEditFactBlock
-          jc={jc}
-          productionOrder={productionOrder}
-          drawing={drawingRef}
-          onOpenDrawing={() => setDrawingPreviewOpen(true)}
-          pendingChanges={pendingChanges}
-          check={opFlow.data?.jobCardCheck}
-          checkError={opFlow.isError}
-          typedOrderQty={Number(orderQty)}
-          itemName={itemName}
-          qtyRule={qtyRule}
-          fields={{
-            // Stores the item CODE, exactly as before; the label comes from
-            // the code itself so it survives the search page moving on.
-            item: (
-              <SearchableSelect
-                id="jc-edit-item"
-                value={items.find((i) => i.code.toUpperCase() === typedCode)?.id ?? null}
-                onChange={(pickedId) =>
-                  setItemCode(items.find((i) => i.id === pickedId)?.code ?? '')
-                }
-                onSearch={setItemSearch}
-                loading={itemsFetching}
-                options={items.map((i) => ({ id: i.id, code: i.code, name: i.name }))}
-                valueLabel={itemCode || undefined}
-                selectedLabel={(o) => o.code ?? o.name}
-                placeholder="🔍 Search item code or name…"
-              />
-            ),
-            dueDate: (
-              <input
-                id="jc-edit-due"
-                type="date"
-                className="innovic-input jc-in-date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
-            ),
-            priority: (
-              <select
-                id="jc-edit-priority"
-                className="innovic-select jc-in-sel"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as 'normal' | 'high')}
-              >
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-              </select>
-            ),
-            orderQty: (
-              <input
-                id="jc-edit-qty"
-                type="number"
-                min={1}
-                className="innovic-input jc-in-qty"
-                value={orderQty}
-                onChange={(e) => setOrderQty(e.target.value)}
-              />
-            ),
-            remarks: (
-              <textarea
-                id="jc-edit-remarks"
-                className="innovic-textarea"
-                rows={1}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-              />
-            ),
-          }}
-        />
+        {factsCollapsed ? (
+          // The summary shows what is TYPED in the hidden boxes (Item Code,
+          // Order Qty, Due Date); its other figures are the saved card's.
+          <JcFactStrip
+            jc={{
+              ...jc,
+              itemCode: itemCode || jc.itemCode,
+              itemName: itemName || jc.itemName,
+              orderQty: Number(orderQty) || jc.orderQty,
+              dueDate: dueDate || null,
+            }}
+            productionOrder={productionOrder}
+            check={opFlow.data?.jobCardCheck}
+            showJcNo={false}
+            collapsed
+            onShowDetails={() => setFactsCollapsed(false)}
+            onTop={() => window.scrollTo({ top: 0 })}
+          />
+        ) : (
+          <JcEditFactBlock
+            jc={jc}
+            productionOrder={productionOrder}
+            drawing={drawingRef}
+            onOpenDrawing={() => setDrawingPreviewOpen(true)}
+            pendingChanges={pendingChanges}
+            check={opFlow.data?.jobCardCheck}
+            checkError={opFlow.isError}
+            typedOrderQty={Number(orderQty)}
+            itemName={itemName}
+            qtyRule={qtyRule}
+            fields={{
+              // Stores the item CODE, exactly as before; the label comes from
+              // the code itself so it survives the search page moving on.
+              item: (
+                <SearchableSelect
+                  id="jc-edit-item"
+                  value={items.find((i) => i.code.toUpperCase() === typedCode)?.id ?? null}
+                  onChange={(pickedId) =>
+                    setItemCode(items.find((i) => i.id === pickedId)?.code ?? '')
+                  }
+                  onSearch={setItemSearch}
+                  loading={itemsFetching}
+                  options={items.map((i) => ({ id: i.id, code: i.code, name: i.name }))}
+                  valueLabel={itemCode || undefined}
+                  selectedLabel={(o) => o.code ?? o.name}
+                  placeholder="🔍 Search item code or name…"
+                />
+              ),
+              dueDate: (
+                <input
+                  id="jc-edit-due"
+                  type="date"
+                  className="innovic-input jc-in-date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              ),
+              priority: (
+                <select
+                  id="jc-edit-priority"
+                  className="innovic-select jc-in-sel"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as 'normal' | 'high')}
+                >
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                </select>
+              ),
+              orderQty: (
+                <input
+                  id="jc-edit-qty"
+                  type="number"
+                  min={1}
+                  className="innovic-input jc-in-qty"
+                  value={orderQty}
+                  onChange={(e) => setOrderQty(e.target.value)}
+                />
+              ),
+              remarks: (
+                <textarea
+                  id="jc-edit-remarks"
+                  className="innovic-textarea"
+                  rows={1}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                />
+              ),
+            }}
+          />
+        )}
       </DetailHeader>
       {drawingPreviewOpen && drawing ? (
         <FilePreviewModal
