@@ -3,6 +3,7 @@
 //   JWSO line pending = order_qty − returned_qty   (job-work returns keep it)
 // A line cancelled, closed short, deleted, or on a header that is not open
 // wants nothing more. Lines with no Due Date are in no window.
+//   sales_ready_dispatch — ready-dispatch.ts (ADR-347)
 //   sales_overdue   — due before today (IST)
 //   sales_due_week  — today .. Sunday (Monday-start week), not overdue
 //   sales_due_month — today .. last day of the month, not overdue
@@ -16,6 +17,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import { createdKey } from '../../../lib/list-order';
 import type { RawRow } from '../personal/list-query';
 import { nextStep } from './next-step';
+import { readyDispatchSql } from './ready-dispatch';
 import { type CheckCtx, type CheckDef, monthEnd, weekEnd } from './types';
 
 type Window = 'overdue' | 'week' | 'month';
@@ -84,18 +86,22 @@ const newJwReturn = nextStep('jw_create', 'entry', (r) =>
   r.kind === 'jw' ? `/customer-dispatches?tab=jw&jw=${r.id}` : null,
 );
 
-const salesDef = (key: CheckDef['key'], label: string, w: Window): CheckDef => ({
+/** A Sales check of SO / JWSO LINES: one shape, only the rows differ. */
+const lineDef = (key: CheckDef['key'], label: string, query: CheckDef['query']): CheckDef => ({
   key,
   dept: 'sales',
   label,
   head: ['SO No.', 'Client PO No.', 'Due Date'],
   href: '/sales-orders',
-  query: (c) => salesLinesSql(c, w),
+  query,
   docHref: orderHref,
   actionHref: (r, a) => (r.kind === 'jw' ? newJwReturn(r, a) : newDispatch(r, a)),
   refCode: (r) => r.x1,
   dated: true,
 });
+
+const salesDef = (key: CheckDef['key'], label: string, w: Window): CheckDef =>
+  lineDef(key, label, (c) => salesLinesSql(c, w));
 
 /** SO saved as draft (status 'draft', not deleted) — one row per SO, dated by
  *  its SO Date (age: a draft has no deadline). Qty = Σ live line Order Qty. */
@@ -120,6 +126,10 @@ export function soDraftSql(c: CheckCtx): SQL {
 }
 
 export const SALES_CHECKS: readonly CheckDef[] = [
+  {
+    ...lineDef('sales_ready_dispatch', 'Ready in stock – pending dispatch', readyDispatchSql),
+    qtyHead: 'Ready Qty',
+  },
   salesDef('sales_overdue', 'Overdue deliveries', 'overdue'),
   salesDef('sales_due_week', 'Delivering this week', 'week'),
   salesDef('sales_due_month', 'Delivering this month', 'month'),

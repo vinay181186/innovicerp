@@ -29,6 +29,7 @@ export type DashCheckDept = z.infer<typeof dashCheckDeptSchema>;
  *  (`dash_open_<key>`, setting_key regex ^[a-z_]{1,64}$). */
 export const DASH_CHECK_KEYS = [
   // Sales — SO + JWSO lines not fully delivered (SO: dispatched_qty, JWSO: returned_qty)
+  'sales_ready_dispatch', // ADR-347: lines whose pieces are in stock and still owed to the customer
   'sales_overdue', // line due date before today
   'sales_due_week', // due today .. Sunday (IST), not overdue
   'sales_due_month', // due today .. month end (IST), not overdue

@@ -74,6 +74,8 @@ const NOT_IN_DEPT_TOTAL: ReadonlySet<string> = new Set<DashCheckKey>([
   'des_rev_blocking',
   // ADR-342: an order due this week is already counted by prod_due_week.
   'prod_pro_close',
+  // ADR-347: a late or due line is already counted by the delivery checks.
+  'sales_ready_dispatch',
 ]);
 
 /** Group built checks into department blocks; departments with no check are

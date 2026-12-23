@@ -236,7 +236,7 @@ const PHASE2: Case[] = [
     row: { kind: 'party_grn', id: PR, x1: LINE },
     to: `/incoming-qc?pgrn=${PR}`,
   },
-  ...(['sales_overdue', 'sales_due_week', 'sales_due_month'] as const).map(
+  ...(['sales_ready_dispatch', 'sales_overdue', 'sales_due_week', 'sales_due_month'] as const).map(
     (key): Case => ({
       key,
       form: 'jw_create',
