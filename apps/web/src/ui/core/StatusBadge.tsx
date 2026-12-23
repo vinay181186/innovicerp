@@ -138,6 +138,8 @@ const MAP: Record<StatusKind, Record<string, StatusTone>> = {
     received_qc_pending: 'amber',
     rework_done: 'green',
     closed: 'green',
+    // ADR-346 — a decision-free NC cancelled by request → Approve.
+    cancelled: 'red',
   },
   ncdisp: {
     rework: 'cyan',

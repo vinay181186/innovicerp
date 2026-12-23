@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { usePendingEditIds } from '@/modules/document-edits/api';
 import { AssignTaskModal } from '@/modules/tasks/components/assign-task-modal';
+import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { OrderSfFilter } from '@/modules/order-options/components/order-sf-filter';
@@ -156,6 +157,8 @@ function NcRegisterListPage(): React.JSX.Element {
 
   // The NC whose ⋯ → Assign Task is open (one modal for the whole list).
   const [assignTarget, setAssignTarget] = useState<NcRegisterListItem | null>(null);
+  // ADR-346 — the NC whose ⋯ → Cancel NC is open (one dialog for the list).
+  const [cancelTarget, setCancelTarget] = useState<NcRegisterListItem | null>(null);
 
   // Set Return to Vendor on many NCs: the ticks (survive paging) and its popup.
   const rtvSel = useNcRtvSelection(data?.items);
@@ -297,6 +300,8 @@ function NcRegisterListPage(): React.JSX.Element {
                 rowMenu={(nc) =>
                   ncRowMenu(nc, {
                     canDispose,
+                    canCancel: ncPerms.edit || ncPerms.approve,
+                    onCancel: setCancelTarget,
                     canCreateCapa,
                     canAssign: ncPerms.advance,
                     onAssign: setAssignTarget,
@@ -362,6 +367,15 @@ function NcRegisterListPage(): React.JSX.Element {
           ticks={rtvSel.ticks}
           onSaved={rtvSel.untick}
           onClose={() => setRtvAsking(false)}
+        />
+      ) : null}
+
+      {cancelTarget ? (
+        <CancelDocDialog
+          docType="nc"
+          docId={cancelTarget.id}
+          docCode={cancelTarget.code}
+          onClose={() => setCancelTarget(null)}
         />
       ) : null}
 

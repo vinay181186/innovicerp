@@ -3105,6 +3105,10 @@ export const ncRegister = pgTable(
     failedQty: numeric('failed_qty', { precision: 14, scale: 3 }).notNull().default('0'),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: uuid('closed_by').references(() => users.id),
+    // ADR-346 (0281) — set when an approved Cancel Request cancelled this NC.
+    cancelReason: text('cancel_reason'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by').references((): AnyPgColumn => users.id),
     reportedByText: text('reported_by_text'),
     timeLogged: timestamp('time_logged', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
