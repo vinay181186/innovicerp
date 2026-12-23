@@ -68,6 +68,18 @@ function acceptedOf(vm: CompletedVM): number {
 function rejectedOf(vm: CompletedVM): number {
   return vm.kind === 'op' ? vm.row.rejected : vm.row.rejectedQty;
 }
+/** ADR-346 — the put-back row an approved NC cancel writes on the QC op's log
+ *  (log no. `NCX-<NC No.>`, accepted 0, deviated negative). Returns the NC No.
+ *  it reverses, or null on every other row. */
+export function cancelledNcOf(vm: CompletedVM): string | null {
+  if (vm.kind !== 'op') return null;
+  const no = vm.row.logNo;
+  return no.startsWith('NCX-') ? no.slice('NCX-'.length) : null;
+}
+function verdictText(vm: CompletedVM): string {
+  const nc = cancelledNcOf(vm);
+  return nc ? `${nc} cancelled` : VERDICT_LABEL[verdictOf(vm)];
+}
 function verdictOf(vm: CompletedVM): Verdict {
   if (vm.kind === 'pgrn' && vm.row.pendingQty > 0) return 'QC_PARTIAL';
   if (vm.kind !== 'inc') {
@@ -108,12 +120,16 @@ function qtyCell(value: number, red?: boolean): React.JSX.Element {
         color: red && value > 0 ? 'var(--red)' : value === 0 ? 'var(--text3)' : 'var(--text)',
       }}
     >
-      {value}
+      {/* A put-back row (ADR-346) carries a negative deviated qty — true minus sign. */}
+      {value < 0 ? `\u2212${Math.abs(value)}` : value}
     </span>
   );
 }
 
 function verdictCell(vm: CompletedVM): React.JSX.Element {
+  if (cancelledNcOf(vm)) {
+    return <span className="text3 fw-700">{verdictText(vm)}</span>;
+  }
   const v = verdictOf(vm);
   const red = v !== 'ACCEPTED' && v !== 'QC_PARTIAL';
   return (
@@ -249,7 +265,7 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
       header: 'QC Result',
       nowrap: true,
       render: (vm) => verdictCell(vm),
-      filterValue: (vm) => VERDICT_LABEL[verdictOf(vm)],
+      filterValue: (vm) => verdictText(vm),
     },
     {
       id: 'attended',

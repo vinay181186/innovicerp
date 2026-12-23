@@ -63,6 +63,9 @@ export function ncRowTint(status: NcStatus): string | undefined {
     case 'rework_done':
     case 'closed':
       return ROW_TINT.done;
+    case 'cancelled':
+      // ADR-346 — a cancelled NC reads red, like every cancelled document.
+      return ROW_TINT.cancelled;
     default:
       // pending (NC Raised), disposed — waiting for the next step.
       return undefined;
@@ -338,11 +341,17 @@ export function ncRowMenu(
       group: 'workflow',
       to,
     });
-  } else if (opts.canCreateCapa && nc.status !== 'pending' && !nc.linkedCapaCode) {
+  } else if (
+    opts.canCreateCapa &&
+    nc.status !== 'pending' &&
+    nc.status !== 'cancelled' &&
+    !nc.linkedCapaCode
+  ) {
     items.push({ key: 'capa', label: 'Create CAPA', icon: 'activity', group: 'workflow', to });
   }
 
-  if (opts.canAssign && nc.status !== 'closed') {
+  // ADR-346 — a cancelled NC is finished, like a closed one.
+  if (opts.canAssign && nc.status !== 'closed' && nc.status !== 'cancelled') {
     items.push({
       key: 'assign',
       label: 'Assign Task',
