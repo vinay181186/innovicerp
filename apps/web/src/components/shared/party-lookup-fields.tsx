@@ -216,20 +216,17 @@ function LookupBox<T>(props: LookupBoxProps<T>): React.JSX.Element {
   const { rows, loading, error } = useSearch(term, SEARCH_IN[box]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [a.id(r), r])), [rows, a]);
-  // Every row reads "CODE — Name · GSTIN · Address" so branches that share a
-  // GSTIN or a similar address can be told apart. GSTIN + address are also in
-  // the label, so the picker's own text filter keeps what the server matched.
+  // Each box lists only its own fact (owner 2026-12-23): the party box
+  // "CODE — Name", the GSTIN box the GSTIN alone, the Address box the address
+  // alone. A party with no GSTIN / address is not listed in that box.
   const options = useMemo<SearchableOption[]>(
     () =>
-      rows.map((r) => {
-        const extra = [a.gstin(r), a.address(r)].map((x) => x?.trim()).filter(Boolean);
-        return {
-          id: a.id(r),
-          code: a.code(r),
-          name: [a.name(r), ...extra].join(' · '),
-        };
+      rows.flatMap((r) => {
+        if (box === 'party') return [{ id: a.id(r), code: a.code(r), name: a.name(r) }];
+        const fact = (box === 'gstin' ? a.gstin(r) : a.address(r))?.trim();
+        return fact ? [{ id: a.id(r), code: '', name: fact }] : [];
       }),
-    [rows, a],
+    [rows, a, box],
   );
 
   // What the box shows once a row is picked HERE: its own fact.
