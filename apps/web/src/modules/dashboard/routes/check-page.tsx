@@ -1,8 +1,8 @@
 // ADR-312 — a department check's "View all N" page: Home › department › check ›
 // View all opens /checks/<key> with EVERY line of that check. The table is the
 // home check's own (CheckRowsTable: Sr No · head[0] · head[1] · Item · Qty ·
-// head[2] · Status, no row actions; document / reference codes through
-// ActionLink fallback="text"), plus the standard list chrome: ListHeader
+// head[2] · Status, plus the check's own extraCols (ADR-349), no row
+// actions; document / reference codes through ActionLink fallback="text"), plus the standard list chrome: ListHeader
 // (title = the check's label, count, search, Back), ListFooter pager.
 //
 // Paging (ADR-201): 25 lines a page from the server (DASH_CHECK_PAGE_SIZE);
