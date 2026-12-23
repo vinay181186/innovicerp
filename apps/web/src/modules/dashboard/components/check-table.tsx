@@ -9,12 +9,21 @@
 // ADR-312 — the "View all N" page (/checks/<key>) draws the SAME table through
 // <CheckRowsTable>: same columns, same cells, only the rows (one server page)
 // and the Sr No start (page offset + 1) differ.
+//
+// ADR-349 — a check may bring its own number columns (`extraCols`), just before
+// Item or just before Qty. A check without them has exactly the columns above.
 
-import { dashCheckPagePath, type DashCheck, type DashCheckRow } from '@innovic/shared';
+import {
+  dashCheckPagePath,
+  type DashCheck,
+  type DashCheckExtraCol,
+  type DashCheckRow,
+} from '@innovic/shared';
 import { fmtDate } from '@/lib/date';
 import { DataTable, type DataTableColumn } from '@/ui/data';
 import { srNoColumn } from '@/ui/data/lead-columns';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
+import { twoLineHead } from '@/ui/data/two-line-head';
 import { DocRef, linkProps } from './dash-text';
 import { ActionLink } from '@/components/shared/action-link';
 import { fmtQty, StatusPill } from './dash-row';
@@ -24,16 +33,35 @@ const itemText = (r: DashCheckRow): string => [r.itemCode, r.itemName].filter(Bo
 const qtyText = (r: DashCheckRow): string =>
   r.qty == null ? '—' : `${fmtQty(r.qty)}${r.uom ? ` ${r.uom}` : ''}`;
 
+/** One of the check's own number columns (ADR-349). A long heading takes two
+ *  lines, so four quantities fit side by side; `label` keeps it plain for
+ *  Columns ▾ and Export. */
+function extraColumn(col: DashCheckExtraCol): DataTableColumn<DashCheckRow> {
+  const value = (r: DashCheckRow): number | null => r.extra?.[col.key] ?? null;
+  return {
+    id: `extra-${col.key}`,
+    header: twoLineHead(col.label),
+    label: col.label,
+    kind: 'num',
+    filterValue: value,
+    exportValue: value,
+    render: (r) => fmtQty(value(r)),
+  };
+}
+
 /** The check table's columns. `check.head` = its [document, reference, date]
  *  names, `qtyHead` / `statusHead` = its own Qty / Status names when it has
  *  them (ADR-342); `firstRowNo` = the Sr No of the first row (1 on the home,
  *  page offset + 1 on the View-all page). `exportValue`s give the Excel the
  *  same words the cells show. */
 export function checkColumns(
-  check: Pick<DashCheck, 'head' | 'qtyHead' | 'statusHead'>,
+  check: Pick<DashCheck, 'head' | 'qtyHead' | 'statusHead' | 'extraCols'>,
   firstRowNo = 1,
 ): DataTableColumn<DashCheckRow>[] {
-  const { head } = check;
+  const { head, extraCols = [] } = check;
+  const extrasAt = (place: DashCheckExtraCol['place']): DataTableColumn<DashCheckRow>[] =>
+    extraCols.filter((c) => c.place === place).map(extraColumn);
+  const qtyHead = check.qtyHead ?? 'Qty';
   return [
     srNoColumn<DashCheckRow>(firstRowNo),
     {
@@ -74,6 +102,7 @@ export function checkColumns(
         </>
       ),
     },
+    ...extrasAt('item'),
     {
       id: 'item',
       header: 'Item',
@@ -92,9 +121,11 @@ export function checkColumns(
           '—'
         ),
     },
+    ...extrasAt('qty'),
     {
       id: 'qty',
-      header: check.qtyHead ?? 'Qty',
+      header: extraCols.length > 0 ? twoLineHead(qtyHead) : qtyHead,
+      label: qtyHead,
       kind: 'num',
       align: 'right',
       filterValue: (r) => r.qty,

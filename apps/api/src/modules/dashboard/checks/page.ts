@@ -24,6 +24,7 @@ import {
   ROW_ORDER,
   colsOf,
   extraHeads,
+  extraOf,
   parseCheckSummary,
   runCheck,
   toCheckRow,
@@ -88,8 +89,8 @@ export function checkPageSql(inner: SQL, where: SQL, limit: number, offset: numb
       'total', (SELECT COUNT(*) FROM f)::int,
       'late', 0, 'dueToday', 0,
       'rows', (SELECT COALESCE(json_agg(r ORDER BY ${ROW_ORDER('r')}), '[]'::json)
-               FROM (SELECT ${colsOf('f')}, ${x4Of('f')} FROM f ORDER BY ${ROW_ORDER('f')}
-                     LIMIT ${limit} OFFSET ${offset}) r)))`;
+               FROM (SELECT ${colsOf('f')}, ${x4Of('f')}, ${extraOf('f')} FROM f
+                     ORDER BY ${ROW_ORDER('f')} LIMIT ${limit} OFFSET ${offset}) r)))`;
 }
 
 export async function getCheckPage(
