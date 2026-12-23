@@ -362,28 +362,37 @@ async function reopenQcCallTaskTx(
   // The inspector may have left / lost Task Board — then no task, cancel goes on.
   if (!(await usableAssignee(tx, companyId, a.inspectorUserId))) return;
   const today = istToday();
-  const task = await raiseOrMoveQcCallTask(
-    tx,
-    {
-      companyId,
-      jcOpId: opId,
-      // null → always a new task; an existing one is never moved from here.
-      currentTaskId: null,
-      inspectorUserId: a.inspectorUserId,
-      // The same label / due as QC Center's Assign (qc-command lockQcCall).
-      callLabel: `${nc.jcCode ?? ''} · Op ${nc.opSeq == null ? '' : opSrNo(nc.opSeq)}`,
-      operation: nc.operation,
-      dueDate: nc.jcDueDate && nc.jcDueDate >= today ? nc.jcDueDate : today,
-      note: a.note,
-    },
-    user,
-  );
-  if (task) {
-    await tx.execute(sql`
-      UPDATE public.qc_assignments
-         SET task_id = ${task.id}::uuid, updated_at = now(), updated_by = ${user.id}::uuid
-       WHERE id = ${a.id}::uuid
-    `);
+  // Its own savepoint: a failure raising the task is rolled back on its own
+  // and logged — it never undoes the cancel (the task is a reminder only).
+  try {
+    await tx.transaction(async (sp) => {
+      const spTx = sp as DbTransaction;
+      const task = await raiseOrMoveQcCallTask(
+        spTx,
+        {
+          companyId,
+          jcOpId: opId,
+          // null → always a new task; an existing one is never moved from here.
+          currentTaskId: null,
+          inspectorUserId: a.inspectorUserId,
+          // The same label / due as QC Center's Assign (qc-command lockQcCall).
+          callLabel: `${nc.jcCode ?? ''} · Op ${nc.opSeq == null ? '' : opSrNo(nc.opSeq)}`,
+          operation: nc.operation,
+          dueDate: nc.jcDueDate && nc.jcDueDate >= today ? nc.jcDueDate : today,
+          note: a.note,
+        },
+        user,
+      );
+      if (task) {
+        await spTx.execute(sql`
+          UPDATE public.qc_assignments
+             SET task_id = ${task.id}::uuid, updated_at = now(), updated_by = ${user.id}::uuid
+           WHERE id = ${a.id}::uuid
+        `);
+      }
+    });
+  } catch (err) {
+    console.warn(`[nc-cancel] QC call task not raised for ${nc.code}:`, err);
   }
 }
 
