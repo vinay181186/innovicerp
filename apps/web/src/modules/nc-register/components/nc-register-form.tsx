@@ -178,9 +178,10 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
   const maxDeviated =
     selectedOp == null
       ? null
-      : // QC-bearing op (QC op, or a process op with QC on) — the pieces sit in
-        // QC Pending; any other op gives up from Available. Same rule as the server.
-        selectedOp.opType === 'qc' || selectedOp.qcRequired
+      : // Same bucket rule as the server: a QC op gives up from QC Pending; a
+        // process op with QC on gives up from QC Pending while it has any,
+        // else from Available; any other op from Available.
+        selectedOp.opType === 'qc' || (selectedOp.qcRequired && selectedOp.qcPending > 0)
         ? selectedOp.qcPending
         : selectedOp.available;
 

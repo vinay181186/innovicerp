@@ -12,6 +12,7 @@ import {
   jobCards,
   ncRegister,
   opLog,
+  qcAssignments,
   taskNotices,
   tasks,
   users,
@@ -57,6 +58,7 @@ afterAll(async () => {
   await db.delete(cancelRequests).where(inArray(cancelRequests.docId, jcIds));
   const ops = await db.select({ id: jcOps.id }).from(jcOps).where(inArray(jcOps.jobCardId, jcIds));
   const opIds = ops.map((o) => o.id);
+  if (opIds.length > 0) await db.delete(qcAssignments).where(inArray(qcAssignments.jcOpId, opIds));
   const ncs = await db
     .select({ id: ncRegister.id })
     .from(ncRegister)
@@ -359,7 +361,9 @@ describe('ADR-346 review fixes', () => {
     expect(op.qcAttendedDate).toBe('2026-05-02');
     // The open NC still holds the piece, so the card is not complete and the
     // cascade (which ran) closes nothing.
-    expect((await db.select().from(jobCards).where(eq(jobCards.id, c.jcId)))[0]!.closedAt).toBeNull();
+    expect(
+      (await db.select().from(jobCards).where(eq(jobCards.id, c.jcId)))[0]!.closedAt,
+    ).toBeNull();
   });
 
   it('F2 — rework child terminal QC: manual NC leaves the parent NC failed_qty unchanged (rejects stay on their own NC)', async () => {
@@ -460,5 +464,116 @@ describe('ADR-346 review fixes', () => {
     expect(ncx.operatorId).toBe(orig.operatorId);
     expect(ncx.machineId).toBe(orig.machineId);
     expect(ncx.machineCodeText).toBe(`${PREFIX}M1`);
+  });
+});
+
+describe('ADR-346 review round 2', () => {
+  it('R1 — source SO line closed → Cancel NC refused with the Use As Is way out, nothing moves', async () => {
+    // Read-only use of an existing closed line: the card only points at it.
+    const line = (await db.execute(sql`
+      SELECT id FROM public.sales_order_lines
+       WHERE company_id = ${admin.companyId}::uuid AND deleted_at IS NULL AND status = 'closed'
+       LIMIT 1
+    `)) as unknown as Array<{ id: string }>;
+    if (!line[0]) throw new Error('Need a closed SO line in the TEST company');
+    const c = await cardOf(10, [{ opType: 'qc', qcRequired: true, name: 'R1QC' }], {
+      sourceSoLineId: line[0].id,
+    });
+    const nc = await manualNc(c, c.ops[0]!, 1);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(9);
+    await expect(cancelNow(nc.id)).rejects.toThrow(/order line for .* is closed/);
+    await expect(cancelNow(nc.id)).rejects.toThrow(/dispose this NC as Use As Is/);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(9);
+    const row = (await db.select().from(ncRegister).where(eq(ncRegister.id, nc.id)))[0]!;
+    expect(row.status).toBe('pending');
+  });
+
+  it('R3 — QC Required process op, Available 10 / QC Pending 0 → manual NC 1 → complete row, Available 9', async () => {
+    const c = await cardOf(10, [
+      { opType: 'process', qcRequired: true, name: 'R3A' },
+      { opType: 'qc', qcRequired: true, name: 'FIN' },
+    ]);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 0, available: 10 });
+    await expect(manualNc(c, c.ops[0]!, 11)).rejects.toThrow(/Only 10 Available/);
+    const nc = await manualNc(c, c.ops[0]!, 1);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 0, available: 9 });
+    const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    expect(log.logType).toBe('complete');
+    expect(log.qcUserId).toBeNull();
+    // Cancel puts it back in Available.
+    await cancelNow(nc.id);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 0, available: 10 });
+  });
+
+  it('R3 — QC Required process op with QC Pending 10 → manual NC 1 → qc row, QC Pending 9', async () => {
+    const c = await cardOf(10, [
+      { opType: 'process', qcRequired: true, name: 'R3B' },
+      { opType: 'qc', qcRequired: true, name: 'FIN' },
+    ]);
+    await submitOpLog(
+      { jcOpId: c.ops[0]!, qty: 10, rejectQty: 0, logDate: '2026-05-02', shift: 'day' },
+      admin,
+    );
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 10, available: 0 });
+    const nc = await manualNc(c, c.ops[0]!, 1);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 9, available: 0 });
+    const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    expect(log.logType).toBe('qc');
+  });
+
+  it('R4 — manual NC on a QC op leaves qc_attended_date unchanged, stamps qc_call_date', async () => {
+    const c = await cardOf(5, [{ opType: 'qc', qcRequired: true, name: 'R4D' }]);
+    const before = (await db.select().from(jcOps).where(eq(jcOps.id, c.ops[0]!)))[0]!;
+    expect(before.qcAttendedDate).toBeNull();
+    await manualNc(c, c.ops[0]!, 1);
+    const after = (await db.select().from(jcOps).where(eq(jcOps.id, c.ops[0]!)))[0]!;
+    expect(after.qcAttendedDate).toBeNull();
+    expect(after.qcCallDate).toBe('2026-05-02');
+  });
+
+  it("R4 — cancel re-opens QC Pending on an assigned call → the inspector's QC call task is open again", async () => {
+    const c = await cardOf(2, [{ opType: 'qc', qcRequired: true, name: 'R4T' }]);
+    const t = (
+      await db
+        .insert(tasks)
+        .values({
+          companyId: admin.companyId!,
+          code: `${PREFIX}T-R4`,
+          title: `${PREFIX} QC call`,
+          assignedBy: admin.id,
+          assignedTo: admin.id,
+          linkedRefType: 'qc_call',
+          linkedRefId: c.ops[0]!,
+          createdBy: admin.id,
+          updatedBy: admin.id,
+        })
+        .returning()
+    )[0]!;
+    taskIds.push(t.id);
+    await db.insert(qcAssignments).values({
+      companyId: admin.companyId!,
+      jcOpId: c.ops[0]!,
+      inspectorUserId: admin.id,
+      inspectorName: `${PREFIX}INSP`,
+      taskId: t.id,
+      createdBy: admin.id,
+      updatedBy: admin.id,
+    });
+    // The NC takes both pieces → QC Pending 0 → the call's task closes.
+    const nc = await manualNc(c, c.ops[0]!, 2);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(0);
+    expect((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!.status).toBe('completed');
+    await cancelNow(nc.id);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(2);
+    const a = (
+      await db.select().from(qcAssignments).where(eq(qcAssignments.jcOpId, c.ops[0]!))
+    )[0]!;
+    expect(a.taskId).not.toBe(t.id);
+    const reopened = (await db.select().from(tasks).where(eq(tasks.id, a.taskId!)))[0]!;
+    taskIds.push(reopened.id);
+    expect(reopened.assignedTo).toBe(admin.id);
+    expect(reopened.linkedRefType).toBe('qc_call');
+    expect(reopened.linkedRefId).toBe(c.ops[0]!);
+    expect(['todo', 'in_progress']).toContain(reopened.status);
   });
 });
