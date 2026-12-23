@@ -185,6 +185,8 @@ export const ncRegisterSchema = z.object({
   cancelReason: z.string().nullable().default(null),
   cancelledAt: z.string().nullable().default(null),
   cancelledBy: z.string().uuid().nullable().default(null),
+  /** Full name of cancelledBy (else e-mail before @); null when not cancelled. */
+  cancelledByName: z.string().nullable().default(null),
   scrapCost: z.string().nullable(), // NULL when the viewer's access hides prices
   status: ncStatusSchema,
   reportedByText: z.string().nullable(),
