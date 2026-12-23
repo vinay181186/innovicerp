@@ -13,6 +13,7 @@ import {
   ncRegister,
   opLog,
   qcAssignments,
+  qcHolds,
   taskNotices,
   tasks,
   users,
@@ -494,7 +495,9 @@ describe('ADR-346 review round 2', () => {
       { opType: 'qc', qcRequired: true, name: 'FIN' },
     ]);
     expect(await figures(c.ops[0]!)).toEqual({ qcPending: 0, available: 10 });
-    await expect(manualNc(c, c.ops[0]!, 11)).rejects.toThrow(/Only 10 Available/);
+    await expect(manualNc(c, c.ops[0]!, 11)).rejects.toThrow(
+      /Only 0 free in QC Pending and 10 Available/,
+    );
     const nc = await manualNc(c, c.ops[0]!, 1);
     expect(await figures(c.ops[0]!)).toEqual({ qcPending: 0, available: 9 });
     const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
@@ -519,6 +522,49 @@ describe('ADR-346 review round 2', () => {
     expect(await figures(c.ops[0]!)).toEqual({ qcPending: 9, available: 0 });
     const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
     expect(log.logType).toBe('qc');
+  });
+
+  it('R3 — QC Required process op, QC Pending 1 / Available 8 → manual NC 4 → complete row, Available 4', async () => {
+    const c = await cardOf(9, [
+      { opType: 'process', qcRequired: true, name: 'R3C' },
+      { opType: 'qc', qcRequired: true, name: 'FIN' },
+    ]);
+    await submitOpLog(
+      { jcOpId: c.ops[0]!, qty: 1, rejectQty: 0, logDate: '2026-05-02', shift: 'day' },
+      admin,
+    );
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 1, available: 8 });
+    await expect(manualNc(c, c.ops[0]!, 9)).rejects.toThrow(
+      /Only 1 free in QC Pending and 8 Available/,
+    );
+    const nc = await manualNc(c, c.ops[0]!, 4);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 1, available: 4 });
+    const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    expect(log.logType).toBe('complete');
+  });
+
+  it('R3 — QC Required process op, QC Pending 3 all on QC Hold / Available 10 → manual NC 2 → complete row', async () => {
+    const c = await cardOf(13, [
+      { opType: 'process', qcRequired: true, name: 'R3D' },
+      { opType: 'qc', qcRequired: true, name: 'FIN' },
+    ]);
+    await submitOpLog(
+      { jcOpId: c.ops[0]!, qty: 3, rejectQty: 0, logDate: '2026-05-02', shift: 'day' },
+      admin,
+    );
+    await db.insert(qcHolds).values({
+      companyId: admin.companyId!,
+      jcOpId: c.ops[0]!,
+      holdQty: 3,
+      holdReason: `${PREFIX} hold`,
+      createdBy: admin.id,
+      updatedBy: admin.id,
+    });
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 3, available: 10 });
+    const nc = await manualNc(c, c.ops[0]!, 2);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 3, available: 8 });
+    const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    expect(log.logType).toBe('complete');
   });
 
   it('R4 — manual NC on a QC op leaves qc_attended_date unchanged, stamps qc_call_date', async () => {
@@ -575,5 +621,89 @@ describe('ADR-346 review round 2', () => {
     expect(reopened.linkedRefType).toBe('qc_call');
     expect(reopened.linkedRefId).toBe(c.ops[0]!);
     expect(['todo', 'in_progress']).toContain(reopened.status);
+  });
+  it('R4 — cancel with an OPEN QC call task held by someone else → that task is untouched, cancel succeeds', async () => {
+    const c = await cardOf(2, [{ opType: 'qc', qcRequired: true, name: 'R4O' }]);
+    const other = (
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            eq(users.companyId, admin.companyId!),
+            isNull(users.deletedAt),
+            sql`${users.id} <> ${admin.id}::uuid`,
+          ),
+        )
+        .limit(1)
+    )[0];
+    if (!other) throw new Error('Need a second user in the TEST company');
+    const nc = await manualNc(c, c.ops[0]!, 1);
+    const t = (
+      await db
+        .insert(tasks)
+        .values({
+          companyId: admin.companyId!,
+          code: `${PREFIX}T-R4O`,
+          title: `${PREFIX} QC call`,
+          assignedBy: admin.id,
+          assignedTo: other.id,
+          linkedRefType: 'qc_call',
+          linkedRefId: c.ops[0]!,
+          createdBy: admin.id,
+          updatedBy: admin.id,
+        })
+        .returning()
+    )[0]!;
+    taskIds.push(t.id);
+    await db.insert(qcAssignments).values({
+      companyId: admin.companyId!,
+      jcOpId: c.ops[0]!,
+      inspectorUserId: admin.id,
+      inspectorName: `${PREFIX}INSP`,
+      createdBy: admin.id,
+      updatedBy: admin.id,
+    });
+    await cancelNow(nc.id);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(2);
+    const after = (await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!;
+    expect(after.assignedTo).toBe(other.id);
+    expect(after.status).toBe(t.status);
+    const calls = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.linkedRefType, 'qc_call'), eq(tasks.linkedRefId, c.ops[0]!)));
+    expect(calls.map((x) => x.id)).toEqual([t.id]);
+  });
+
+  it('R4 — cancel when the inspector cannot be given a task → cancel succeeds, no task raised', async () => {
+    const c = await cardOf(2, [{ opType: 'qc', qcRequired: true, name: 'R4N' }]);
+    const gone = (
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.companyId, admin.companyId!), eq(users.isActive, false)))
+        .limit(1)
+    )[0];
+    if (!gone) throw new Error('Need an inactive user in the TEST company');
+    const nc = await manualNc(c, c.ops[0]!, 2);
+    await db.insert(qcAssignments).values({
+      companyId: admin.companyId!,
+      jcOpId: c.ops[0]!,
+      inspectorUserId: gone.id,
+      inspectorName: `${PREFIX}INSP`,
+      createdBy: admin.id,
+      updatedBy: admin.id,
+    });
+    await cancelNow(nc.id);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(2);
+    expect((await db.select().from(ncRegister).where(eq(ncRegister.id, nc.id)))[0]!.status).toBe(
+      'cancelled',
+    );
+    const calls = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.linkedRefType, 'qc_call'), eq(tasks.linkedRefId, c.ops[0]!)));
+    expect(calls).toEqual([]);
   });
 });
