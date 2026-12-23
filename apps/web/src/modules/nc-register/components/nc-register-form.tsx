@@ -178,12 +178,15 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
   const maxDeviated =
     selectedOp == null
       ? null
-      : // Same bucket rule as the server: a QC op gives up from QC Pending; a
-        // process op with QC on gives up from QC Pending while it has any,
-        // else from Available; any other op from Available.
-        selectedOp.opType === 'qc' || (selectedOp.qcRequired && selectedOp.qcPending > 0)
+      : // Same rule as the server: a QC op gives up from QC Pending; a process op
+        // with QC on from QC Pending, or from Available when QC Pending has no
+        // room (so the larger of the two); any other op from Available. The
+        // server also takes QC Hold off and names the bucket when it refuses.
+        selectedOp.opType === 'qc'
         ? selectedOp.qcPending
-        : selectedOp.available;
+        : selectedOp.qcRequired
+          ? Math.max(selectedOp.qcPending, selectedOp.available)
+          : selectedOp.available;
 
   // NC No. is assigned by the server on save (NC series, like an ERPNext
   // naming series) — the form shows "Auto" and sends no code.
