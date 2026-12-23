@@ -181,6 +181,10 @@ export const ncRegisterSchema = z.object({
    *  Shown verbatim next to the Close button so the operator knows what is
    *  still outstanding rather than being refused with a generic message. */
   closeBlockedReason: z.string().nullable().default(null),
+  /** ADR-346 — set when an approved Cancel Request cancelled this NC. */
+  cancelReason: z.string().nullable().default(null),
+  cancelledAt: z.string().nullable().default(null),
+  cancelledBy: z.string().uuid().nullable().default(null),
   scrapCost: z.string().nullable(), // NULL when the viewer's access hides prices
   status: ncStatusSchema,
   reportedByText: z.string().nullable(),
@@ -223,7 +227,9 @@ export const createNcRegisterInputSchema = z.object({
   ),
   ncDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'ncDate must be YYYY-MM-DD'),
   jobCardId: z.string().uuid(),
-  jcOpId: z.string().uuid().optional(),
+  /** ADR-346 (D1) — required: a manual NC takes its Deviated pieces off THIS
+   *  op (QC op → QC Pending, process op → Available), capped by the server. */
+  jcOpId: z.string().uuid({ message: 'Pick the Operation the pieces were found at.' }),
   opSeq: z.number().int().optional(),
   operationText: z.string().max(255).optional(),
   qcOperationText: z.string().max(255).optional(),
@@ -415,6 +421,7 @@ export const NC_STATUS_LABELS: Record<NcStatus, string> = {
   received_qc_pending: 'Received – QC Pending',
   rework_done: 'Rework Completed',
   closed: 'Closed',
+  cancelled: 'Cancelled',
 };
 
 /** Disposition labels in the document's vocabulary (§3). */

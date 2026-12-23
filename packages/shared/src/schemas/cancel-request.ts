@@ -45,6 +45,9 @@ export const CANCEL_DOC_TYPES = [
   'party_grn_line',
   'party_grn_line_qc',
   'nc_disposition',
+  // ADR-346: cancel a decision-free NC raised by mistake; its pieces go back
+  // to QC Pending (QC op) / Available (process op). doc_id = the NC id.
+  'nc',
 ] as const;
 export type CancelDocType = (typeof CANCEL_DOC_TYPES)[number];
 export const cancelDocTypeSchema = z.enum(CANCEL_DOC_TYPES);
@@ -76,6 +79,7 @@ export const CANCEL_DOC_LABELS: Record<CancelDocType, string> = {
   party_grn_line: 'Party GRN line',
   party_grn_line_qc: 'Party GRN line QC',
   nc_disposition: 'NC decision',
+  nc: 'NC',
 };
 
 /** Cancelled in ONE step by the page's Edit tick — no Approve tick, no waiting
@@ -123,6 +127,7 @@ export const CANCEL_DOC_FORM_KEY: Record<CancelDocType, string> = {
   party_grn_line: 'party_create',
   party_grn_line_qc: 'qc_incoming',
   nc_disposition: 'nc_dispose',
+  nc: 'nc_dispose',
 };
 
 export const CANCEL_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
