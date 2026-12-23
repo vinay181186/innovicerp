@@ -427,10 +427,12 @@ describe('phase 2 fragments render', () => {
   it('sales_ready_dispatch: closed orders stay in, short-closed lines out, stock shared once', () => {
     const q = render(find('sales_ready_dispatch').query(c)).sql;
     expect(q).toContain("so.status NOT IN ('draft', 'cancelled')");
-    expect(q).toContain("jw.status NOT IN ('draft', 'cancelled')");
+    expect(q).toContain("h.status NOT IN ('draft', 'cancelled')");
     expect(q).toContain('sol.short_closed_at IS NULL');
     expect(q).toContain('l.short_closed_at IS NULL');
-    expect(q).toContain('PARTITION BY o.item_id');
+    expect(q).toContain('PARTITION BY d.item_id ORDER BY');
+    expect(q).toContain('PARTITION BY d.item_id, d.rev_id ORDER BY');
+    expect(q).toContain('bml.child_item_revision_id');
     expect(q).toContain('v_item_stock_availability');
   });
 

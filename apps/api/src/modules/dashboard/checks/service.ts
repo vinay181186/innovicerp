@@ -74,7 +74,9 @@ const NOT_IN_DEPT_TOTAL: ReadonlySet<string> = new Set<DashCheckKey>([
   'des_rev_blocking',
   // ADR-342: an order due this week is already counted by prod_due_week.
   'prod_pro_close',
-  // ADR-347: a late or due line is already counted by the delivery checks.
+  // ADR-347: the delivery checks already count these lines while the order is
+  // open. (Lines of a produced = 'closed' order are in neither: they read open
+  // orders only — a known gap of those checks, told to the owner.)
   'sales_ready_dispatch',
 ]);
 
