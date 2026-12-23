@@ -12,12 +12,14 @@ import {
   jobCards,
   ncRegister,
   opLog,
+  taskNotices,
+  tasks,
   users,
 } from '../../db/schema';
 import type { AuthContext } from '../../db/with-user-context';
 import { ConflictError, ValidationError } from '../../lib/errors';
 import { decideCancelRequest, requestCancel } from '../cancel-requests/service';
-import { submitQcLog } from '../op-entry/service';
+import { submitOpLog, submitQcLog } from '../op-entry/service';
 import { createNcRegister, disposeNcRegister, softDeleteNcRegister } from './service';
 
 const PREFIX = 'TNX-';
@@ -26,6 +28,7 @@ const ADMIN_EMAIL = 'innovic.technology@gmail.com';
 let admin: AuthContext;
 let itemId: string;
 const jcIds: string[] = [];
+const taskIds: string[] = [];
 
 beforeAll(async () => {
   const u = (await db.select().from(users).where(eq(users.email, ADMIN_EMAIL)).limit(1))[0];
@@ -46,7 +49,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (taskIds.length > 0) {
+    await db.delete(taskNotices).where(inArray(taskNotices.taskId, taskIds));
+    await db.delete(tasks).where(inArray(tasks.id, taskIds));
+  }
   if (jcIds.length === 0) return;
+  await db.delete(cancelRequests).where(inArray(cancelRequests.docId, jcIds));
   const ops = await db.select({ id: jcOps.id }).from(jcOps).where(inArray(jcOps.jobCardId, jcIds));
   const opIds = ops.map((o) => o.id);
   const ncs = await db
@@ -249,5 +257,208 @@ describe('Cancel NC (ADR-346 B)', () => {
     const c = await card(10);
     const nc = await manualNc(c, c.qcOpId, 1);
     await expect(softDeleteNcRegister(nc.id, admin)).rejects.toThrow(/use Cancel NC, not Delete/);
+  });
+});
+
+/** A Job Card with the given route (op_seq 1, 2, 3 …); returns the op ids in order. */
+async function cardOf(
+  qty: number,
+  route: Array<{ opType: 'qc' | 'process'; qcRequired: boolean; name: string }>,
+  extra: Partial<typeof jobCards.$inferInsert> = {},
+): Promise<{ jcId: string; jcCode: string; ops: string[] }> {
+  const own = { companyId: admin.companyId!, createdBy: admin.id, updatedBy: admin.id };
+  const jc = (
+    await db
+      .insert(jobCards)
+      .values({
+        ...own,
+        code: `${PREFIX}JC-${jcIds.length + 1}`,
+        jcDate: '2026-05-01',
+        itemId,
+        orderQty: qty,
+        priority: 'normal',
+        ...extra,
+      })
+      .returning()
+  )[0]!;
+  jcIds.push(jc.id);
+  const base = {
+    ...own,
+    jobCardId: jc.id,
+    cycleTimeMin: '0.00',
+    reworkQty: 0,
+    outsourceCost: '0.00',
+    outsourceSentQty: 0,
+    outsourceReturnedQty: 0,
+  };
+  const rows = await db
+    .insert(jcOps)
+    .values(
+      route.map((o, i) => ({
+        ...base,
+        opSeq: i + 1,
+        operation: `${PREFIX}${o.name}`,
+        opType: o.opType,
+        qcRequired: o.qcRequired,
+      })),
+    )
+    .returning();
+  rows.sort((a, b) => a.opSeq - b.opSeq);
+  return { jcId: jc.id, jcCode: jc.code, ops: rows.map((r) => r.id) };
+}
+
+describe('ADR-346 review fixes', () => {
+  it('F1 — QC Required process op: 10 completed / 10 QC Pending → manual NC 1 → QC Pending 9 (a qc row)', async () => {
+    const c = await cardOf(10, [
+      { opType: 'process', qcRequired: true, name: 'TURNQC' },
+      { opType: 'qc', qcRequired: true, name: 'FIN' },
+    ]);
+    await submitOpLog(
+      { jcOpId: c.ops[0]!, qty: 10, rejectQty: 0, logDate: '2026-05-02', shift: 'day' },
+      admin,
+    );
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 10, available: 0 });
+    const nc = await manualNc(c, c.ops[0]!, 1);
+    expect(await figures(c.ops[0]!)).toEqual({ qcPending: 9, available: 0 });
+    const log = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    expect(log.logType).toBe('qc');
+    expect(log.qcUserId).toBe(admin.id);
+    // 10 is more than the 9 left in QC Pending.
+    await expect(manualNc(c, c.ops[0]!, 10)).rejects.toThrow(/Only 9 left in QC Pending/);
+  });
+
+  it('F2 — last QC-pending piece: qc_call task closes, qc_attended_date stamped, cascade runs', async () => {
+    const c = await cardOf(2, [{ opType: 'qc', qcRequired: true, name: 'FINAL' }]);
+    const t = (
+      await db
+        .insert(tasks)
+        .values({
+          companyId: admin.companyId!,
+          code: `${PREFIX}T-1`,
+          title: `${PREFIX} QC call`,
+          assignedBy: admin.id,
+          linkedRefType: 'qc_call',
+          linkedRefId: c.ops[0]!,
+          createdBy: admin.id,
+          updatedBy: admin.id,
+        })
+        .returning()
+    )[0]!;
+    taskIds.push(t.id);
+    await submitQcLog(
+      { jcOpId: c.ops[0]!, logDate: '2026-05-02', shift: 'day', qty: 1, rejectQty: 0 },
+      admin,
+    );
+    expect((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!.status).not.toBe(
+      'completed',
+    );
+    await manualNc(c, c.ops[0]!, 1);
+    expect((await figures(c.ops[0]!)).qcPending).toBe(0);
+    expect((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!.status).toBe('completed');
+    const op = (await db.select().from(jcOps).where(eq(jcOps.id, c.ops[0]!)))[0]!;
+    expect(op.qcAttendedDate).toBe('2026-05-02');
+    // The open NC still holds the piece, so the card is not complete and the
+    // cascade (which ran) closes nothing.
+    expect((await db.select().from(jobCards).where(eq(jobCards.id, c.jcId)))[0]!.closedAt).toBeNull();
+  });
+
+  it('F2 — rework child terminal QC: manual NC leaves the parent NC failed_qty unchanged (rejects stay on their own NC)', async () => {
+    // onRecoveryJobCardQc books only ACCEPTED pieces upstream; a child's
+    // rejected pieces stay in rework on their own NC (recovery.ts docstring).
+    const parent = await card(10);
+    const parentNc = await manualNc(parent, parent.qcOpId, 2);
+    const child = await cardOf(2, [{ opType: 'qc', qcRequired: true, name: 'RWQC' }], {
+      parentJobCardId: parent.jcId,
+      parentNcId: parentNc.id,
+      recoveryKind: 'rework',
+    });
+    await manualNc({ jcId: child.jcId }, child.ops[0]!, 1);
+    const p = (await db.select().from(ncRegister).where(eq(ncRegister.id, parentNc.id)))[0]!;
+    expect(Number(p.failedQty)).toBe(0);
+    expect(Number(p.clearedQty)).toBe(0);
+  });
+
+  it('F4 — op on hold → Cancel NC refused; released → allowed', async () => {
+    const c = await card(10);
+    const nc = await manualNc(c, c.qcOpId, 1);
+    await db
+      .update(jcOps)
+      .set({ holdKind: 'manual', holdReason: `${PREFIX} hold`, heldAt: new Date() })
+      .where(eq(jcOps.id, c.qcOpId));
+    await expect(cancelNow(nc.id)).rejects.toThrow(/is on hold/);
+    expect((await figures(c.qcOpId)).qcPending).toBe(9);
+    await db
+      .update(jcOps)
+      .set({ holdKind: null, holdReason: null, heldAt: null })
+      .where(eq(jcOps.id, c.qcOpId));
+    await cancelNow(nc.id);
+    expect((await figures(c.qcOpId)).qcPending).toBe(10);
+  });
+
+  it('F4 — a pending Cancel JC request → Cancel NC refused', async () => {
+    const c = await card(10);
+    const nc = await manualNc(c, c.qcOpId, 1);
+    const jc = (await db.select().from(jobCards).where(eq(jobCards.id, c.jcId)))[0]!;
+    await db.insert(cancelRequests).values({
+      companyId: admin.companyId!,
+      docType: 'job_card',
+      docId: c.jcId,
+      docCode: jc.code,
+      reason: `${PREFIX} cancel jc`,
+      status: 'pending',
+      requestedBy: admin.id,
+      createdBy: admin.id,
+      updatedBy: admin.id,
+    });
+    await expect(cancelNow(nc.id)).rejects.toThrow(/cancel request pending/);
+    expect((await figures(c.qcOpId)).qcPending).toBe(9);
+  });
+
+  it('F5 — CLOSED card refuses with the Use As Is way out; not closed → allowed', async () => {
+    const c = await card(10);
+    const nc = await manualNc(c, c.qcOpId, 1);
+    await db.update(jobCards).set({ closedAt: new Date() }).where(eq(jobCards.id, c.jcId));
+    await expect(cancelNow(nc.id)).rejects.toThrow(/dispose this NC as Use As Is/);
+    await db.update(jobCards).set({ closedAt: null }).where(eq(jobCards.id, c.jcId));
+    await cancelNow(nc.id);
+    expect((await figures(c.qcOpId)).qcPending).toBe(10);
+  });
+
+  it('F6 — the NCX row carries the operator / machine of the row that took the pieces', async () => {
+    const c = await card(5);
+    await submitQcLog(
+      { jcOpId: c.qcOpId, logDate: '2026-05-02', shift: 'day', qty: 5, rejectQty: 0 },
+      admin,
+    );
+    const nc = await createNcRegister(
+      {
+        ncDate: '2026-05-02',
+        jobCardId: c.jcId,
+        jcOpId: c.procOpId,
+        itemId,
+        rejectedQty: 2,
+        reasonCategory: 'other',
+        reason: `${PREFIX} dent`,
+        operatorText: `${PREFIX}OPR`,
+        machineCodeText: `${PREFIX}M1`,
+      },
+      admin,
+    );
+    expect((await figures(c.procOpId)).available).toBe(3);
+    await cancelNow(nc.id);
+    expect((await figures(c.procOpId)).available).toBe(5);
+    const orig = (await db.select().from(opLog).where(eq(opLog.id, nc.qcLogId!)))[0]!;
+    const ncx = (
+      await db
+        .select()
+        .from(opLog)
+        .where(and(eq(opLog.jcOpId, c.procOpId), like(opLog.logNo, 'NCX-%')))
+    )[0]!;
+    expect(ncx.logType).toBe('complete');
+    expect(ncx.rejectQty).toBe(-2);
+    expect(ncx.operatorName).toBe(orig.operatorName);
+    expect(ncx.operatorId).toBe(orig.operatorId);
+    expect(ncx.machineId).toBe(orig.machineId);
+    expect(ncx.machineCodeText).toBe(`${PREFIX}M1`);
   });
 });

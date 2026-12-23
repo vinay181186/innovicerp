@@ -178,7 +178,9 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
   const maxDeviated =
     selectedOp == null
       ? null
-      : selectedOp.opType === 'qc'
+      : // QC-bearing op (QC op, or a process op with QC on) — the pieces sit in
+        // QC Pending; any other op gives up from Available. Same rule as the server.
+        selectedOp.opType === 'qc' || selectedOp.qcRequired
         ? selectedOp.qcPending
         : selectedOp.available;
 
@@ -506,9 +508,12 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
                       validate: (v) =>
                         !(v > 0)
                           ? 'Deviated must be more than 0.'
-                          : selectedOp != null && maxDeviated != null && v > maxDeviated
-                            ? `Only ${maxDeviated} left on Op ${opSrNo(selectedOp.opSeq)} — Deviated cannot be more.`
-                            : (qtyUomProblem(v, null, 'Deviated') ?? true),
+                          : // Job Card operations count whole pieces (the server refuses decimals).
+                            selectedOp != null && !Number.isInteger(v)
+                            ? 'Deviated must be whole pieces on a Job Card operation.'
+                            : selectedOp != null && maxDeviated != null && v > maxDeviated
+                              ? `Only ${maxDeviated} left on Op ${opSrNo(selectedOp.opSeq)} — Deviated cannot be more.`
+                              : (qtyUomProblem(v, null, 'Deviated') ?? true),
                     })}
                   />
                   {maxDeviated != null ? (
