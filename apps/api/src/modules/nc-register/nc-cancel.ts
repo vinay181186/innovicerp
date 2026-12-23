@@ -20,7 +20,18 @@
 // took pieces, so cancelling it moves no quantity.
 //
 // Lock order: the NC (handler.lock / readNc FOR UPDATE), then the op
-// (lockLiveJcOp) — the same order as a disposition.
+// (lockLiveJcOp) — the same order as a disposition. Under the op lock the
+// put-back is refused when the op is on hold (ADR-291) or the card / its order
+// has a Cancel request pending (ADR-235) — the same gates as any entry.
+//
+// A card that is only COMPUTED complete (every piece accounted for, not
+// closed) may take the pieces back — the put-back reopens it. A card that is
+// CLOSED (closed_at) or cancelled, or an order on its chain that is closed /
+// partly / short closed, refuses.
+//
+// The put-back row copies operator / machine from the row that took the
+// pieces, so per-operator and per-machine reject figures net to zero on the
+// same bucket.
 
 import {
   ActivityAction,
@@ -34,11 +45,13 @@ import { sql } from 'drizzle-orm';
 import { opLog } from '../../db/schema';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
+import { assertJcOpWorkable } from '../../lib/jc-op-hold';
 import { jobCardOrderChainCte } from '../../lib/production-order-link';
 import { labelOf } from '../../lib/status-labels';
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
 import type { CancelHandler } from '../cancel-requests/registry';
+import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
 import { lockLiveJcOp } from '../op-entry/qc-op-gate';
 import { autoCloseLinkedTasks } from '../tasks/auto-close';
 
@@ -58,6 +71,12 @@ interface NcRow {
   openQty: number;
   logType: 'qc' | 'complete' | 'start' | null;
   logJcOpId: string | null;
+  /** Operator / machine of the row that took the pieces (F6 — copied). */
+  logOperatorName: string | null;
+  logOperatorId: string | null;
+  logMachineId: string | null;
+  logMachineCodeText: string | null;
+  opJobCardId: string | null;
   opSeq: number | null;
   operation: string | null;
   jcCode: string | null;
@@ -77,7 +96,9 @@ async function readNc(
            nc.jc_op_id AS "jcOpId", nc.job_card_id AS "jobCardId", nc.qc_log_id AS "qcLogId",
            GREATEST(0, nc.rejected_qty - nc.cleared_qty - nc.failed_qty)::float8 AS "openQty",
            ol.log_type::text AS "logType", ol.jc_op_id AS "logJcOpId",
-           jo.op_seq AS "opSeq", jo.operation,
+           ol.operator_name AS "logOperatorName", ol.operator_id AS "logOperatorId",
+           ol.machine_id AS "logMachineId", ol.machine_code_text AS "logMachineCodeText",
+           jo.job_card_id AS "opJobCardId", jo.op_seq AS "opSeq", jo.operation,
            jc.code AS "jcCode",
            (jc.deleted_at IS NOT NULL OR jc.cancelled_at IS NOT NULL) AS "jcDead",
            (jc.closed_at IS NOT NULL) AS "jcClosed"
@@ -103,6 +124,21 @@ function opPlace(nc: NcRow): string {
 
 /** True when the cancel moves pieces back onto the op. */
 const movesQty = (nc: NcRow): boolean => nc.qcLogId != null && nc.openQty > 0;
+
+/** The refusal text of a gate (without its last full stop), or null when it
+ *  passes. Only a refusal (Conflict / Validation) becomes text; anything
+ *  else is re-thrown. */
+async function gateMessage(gate: () => Promise<void>): Promise<string | null> {
+  try {
+    await gate();
+    return null;
+  } catch (e) {
+    if (e instanceof ConflictError || e instanceof ValidationError) {
+      return e.message.replace(/\.$/, '');
+    }
+    throw e;
+  }
+}
 
 async function ncCancelBlockers(
   tx: DbTransaction,
@@ -133,20 +169,35 @@ async function ncCancelBlockers(
     return self(`its open qty (${nc.openQty}) is not whole pieces — it cannot go back on the op`);
   }
 
-  if (nc.jcDead) return self(`Job Card ${nc.jcCode ?? ''} is cancelled`.trim());
-  if (nc.jcClosed) return self(`Job Card ${nc.jcCode ?? ''} is closed`.trim());
-  const jcRows = (await tx.execute(sql`
-    SELECT jo.job_card_id AS "jobCardId", js.computed_status AS "jcStatus"
-      FROM public.jc_ops jo
-      LEFT JOIN public.v_jc_status js ON js.job_card_id = jo.job_card_id
-     WHERE jo.id = COALESCE(${nc.logJcOpId}::uuid, ${nc.jcOpId}::uuid)
-  `)) as unknown as Array<{ jobCardId: string; jcStatus: string | null }>;
-  const jobCardId = jcRows[0]?.jobCardId;
-  // Same rule as reversing an op entry (reverse-op-log.ts): a complete card's
-  // order line may already be closed.
-  const jcStatus = jcRows[0]?.jcStatus;
-  if (jcStatus === 'complete' || jcStatus === 'closed') {
-    return self(`Job Card ${nc.jcCode ?? ''} is complete — its pieces cannot come back`);
+  const jcNo = nc.jcCode ?? '';
+  if (nc.jcDead) return self(`Job Card ${jcNo} is cancelled`.trim());
+  // Only a CLOSED card refuses. Computed-complete but not closed → allowed:
+  // the put-back reopens it (QC Pending / Available come back).
+  if (nc.jcClosed) {
+    return self(
+      `Job Card ${jcNo} closed when this NC took its last piece — Cancel can't bring the piece ` +
+        'back. To accept the piece, dispose this NC as Use As Is',
+    );
+  }
+  const jobCardId = nc.opJobCardId;
+  const opId = nc.logJcOpId ?? nc.jcOpId;
+  // ADR-235 / ADR-291 — the same gates the put-back passes under the op lock
+  // (ncCancelTx), shown up front in plain words.
+  const jcRef = (reason: string): CancelBlocker[] => [
+    {
+      docLabel: 'Job Card',
+      docNo: jcNo,
+      href: jobCardId ? `/job-cards/${jobCardId}` : href,
+      reason,
+    },
+  ];
+  if (jobCardId) {
+    const pending = await gateMessage(() => assertJobCardNotPendingCancel(tx, jobCardId));
+    if (pending) return jcRef(`${pending} — the pieces can't go back on a card being cancelled`);
+  }
+  if (opId) {
+    const held = await gateMessage(() => assertJcOpWorkable(tx, companyId, opId));
+    if (held) return jcRef(held);
   }
   if (jobCardId) {
     const orders = (await tx.execute(sql`
@@ -244,6 +295,10 @@ export async function ncCancelTx(
   if (movesQty(nc)) {
     const opId = nc.logJcOpId ?? nc.jcOpId!;
     await lockLiveJcOp(tx, opId);
+    // Re-checked under the lock (§20.3): a hold or a Cancel JC / PRO request
+    // raised after the preview still refuses here.
+    await assertJcOpWorkable(tx, companyId, opId); // ADR-291
+    if (nc.opJobCardId) await assertJobCardNotPendingCancel(tx, nc.opJobCardId); // ADR-235
     putBack = nc.openQty;
     const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await tx.insert(opLog).values({
@@ -255,6 +310,11 @@ export async function ncCancelTx(
       shift: 'general',
       qty: 0,
       rejectQty: -putBack,
+      // F6 — the same operator / machine bucket as the row that took them.
+      operatorName: nc.logOperatorName,
+      operatorId: nc.logOperatorId,
+      machineId: nc.logMachineId,
+      machineCodeText: nc.logMachineCodeText,
       qcUserId: nc.logType === 'qc' ? user.id : null,
       remarks: `NC ${nc.code} cancelled`,
       createdBy: user.id,
