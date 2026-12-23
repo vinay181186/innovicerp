@@ -5,11 +5,12 @@
 // learns rejects ONLY from op_log.reject_qty, so the pieces stayed in QC
 // Pending / Available and QC could accept them again (NC-00020: 1 deviated,
 // then 10 of 10 accepted). Now, in the NC's own transaction:
-//   - QC-bearing op (a QC op, or a process op with QC Required — the same
-//     rule as openQcOpForEntry) → op_log 'qc' row, qty 0, reject_qty n
-//     (QC Pending − n)
-//   - other process op → op_log 'complete' row, qty 0, reject_qty n
-//     (Available − n)
+//   - a QC op, or a QC Required process op with pieces waiting in QC Pending
+//     (less QC Hold) → op_log 'qc' row, qty 0, reject_qty n (QC Pending − n)
+//   - any other process op (incl. a QC Required one whose pieces are still
+//     unprocessed) → op_log 'complete' row, qty 0, reject_qty n (Available − n)
+//   A manual NC stamps qc_call_date (when blank) but never qc_attended_date —
+//   nobody inspected.
 // and the NC points at that row (nc_register.qc_log_id), exactly like an
 // auto-NC points at the entry that raised it. Every reader (QC register,
 // Available, Next op, JC status) then nets the pieces by itself (§20.1 — the
@@ -34,18 +35,38 @@ import { NotFoundError, ValidationError } from '../../lib/errors';
 import { nextOpLogNo } from '../../lib/op-log-no';
 import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
 import { assertFitsOpQcPending, lockLiveJcOp } from '../op-entry/qc-op-gate';
-import {
-  afterProductionLogTx,
-  afterQcLogTx,
-  loadMaterialCap,
-  stampQcDatesTx,
-} from '../op-entry/service';
+import { afterProductionLogTx, afterQcLogTx, loadMaterialCap } from '../op-entry/service';
 import { openHoldQtyTx } from '../qc-holds/service';
 
 /** "Op 2 DIR" — the op as the refusals name it. */
 function opName(opSeq: number, operation: string | null): string {
   const name = operation?.trim();
   return name ? `Op ${opSrNo(opSeq)} ${name}` : `Op ${opSrNo(opSeq)}`;
+}
+
+/** The qc_call_date half of stampQcDatesTx (op-entry/service.ts) — the same
+ *  date: the latest earlier-op production entry, else the NC date; only when
+ *  blank. A manual NC is not an inspection, so qc_attended_date is untouched. */
+async function stampQcCallDateTx(
+  tx: DbTransaction,
+  op: { id: string; jobCardId: string; opSeq: number; qcCallDate: string | null },
+  logDate: string,
+  user: AuthContext,
+): Promise<void> {
+  if (op.qcCallDate) return;
+  await tx.execute(sql`
+    UPDATE public.jc_ops
+       SET qc_call_date = COALESCE((
+             SELECT max(l.log_date)
+               FROM public.op_log l
+               JOIN public.jc_ops o ON o.id = l.jc_op_id
+              WHERE o.job_card_id = ${op.jobCardId}::uuid
+                AND o.op_seq < ${op.opSeq}
+                AND l.log_type = 'complete'
+           ), ${logDate}::date),
+           updated_by = ${user.id}::uuid
+     WHERE id = ${op.id}::uuid AND qc_call_date IS NULL
+  `);
 }
 
 export interface ManualNcReject {
@@ -114,19 +135,24 @@ export async function postManualNcRejectTx(
       `Nothing left on ${name} to raise an NC against — the pieces already moved on; ` +
         'raise it on the op where they are now.',
     );
-  // QC-bearing = the QC gate's own rule (qc-op-gate.ts openQcOpForEntry): the
-  // pieces of a QC Required process op sit in QC Pending, not Available.
-  const isQc = op.opType === 'qc' || op.qcRequired;
   const statusRows = (await tx.execute(sql`
     SELECT qc_pending AS "qcPending", available
     FROM public.v_jc_op_status WHERE jc_op_id = ${input.jcOpId}::uuid
   `)) as unknown as Array<{ qcPending: number | string; available: number | string }>;
   const s = statusRows[0];
+  const qcPending = Number(s?.qcPending ?? 0);
+  // Which bucket the deviated pieces leave (the web form's Max uses the same
+  // rule): a QC op → QC Pending. A QC Required process op → QC Pending while
+  // anything (less QC Hold) is waiting there; otherwise its pieces are still
+  // unprocessed in Available. A plain process op → Available.
+  const held =
+    op.opType === 'qc' || (op.qcRequired && qcPending > 0)
+      ? await openHoldQtyTx(tx, companyId, { kind: 'jc_op', id: input.jcOpId })
+      : 0;
+  const free = Math.max(0, qcPending - held);
+  const isQc = op.opType === 'qc' || (op.qcRequired && free > 0);
 
   if (isQc) {
-    const qcPending = Number(s?.qcPending ?? 0);
-    const held = await openHoldQtyTx(tx, companyId, { kind: 'jc_op', id: input.jcOpId });
-    const free = Math.max(0, qcPending - held);
     if (free <= 0) throw nothingLeft();
     if (input.qty > free) {
       const hold = held > 0 ? ` (${held} more on QC Hold)` : '';
@@ -136,13 +162,18 @@ export async function postManualNcRejectTx(
     }
     // The QC gate's own rule, so the two can never drift apart.
     await assertFitsOpQcPending(tx, companyId, input.jcOpId, { inspected: input.qty, newHold: 0 });
-    // Same date stamping as a QC entry (qc_attended_date; qc_call_date if blank).
-    await stampQcDatesTx(tx, op, input.ncDate, user);
+    // The call was raised, but nobody inspected: stamp qc_call_date when blank
+    // and leave qc_attended_date alone (submitQcLog's stampQcDatesTx sets both).
+    await stampQcCallDateTx(tx, op, input.ncDate, user);
   } else {
     // Same cap as a production entry (op-entry writeProductionLog): Available,
     // less the client-material shortfall on a JWSO card's first op.
     const available = Number(s?.available ?? 0);
-    const cap = await loadMaterialCap(tx, { jobCardId: input.jobCardId, opSeq: op.opSeq }, companyId);
+    const cap = await loadMaterialCap(
+      tx,
+      { jobCardId: input.jobCardId, opSeq: op.opSeq },
+      companyId,
+    );
     const effective = cap ? Math.max(0, available - cap.shortfall) : available;
     if (effective <= 0) throw nothingLeft();
     if (input.qty > effective) {

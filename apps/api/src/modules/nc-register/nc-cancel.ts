@@ -26,8 +26,12 @@
 //
 // A card that is only COMPUTED complete (every piece accounted for, not
 // closed) may take the pieces back — the put-back reopens it. A card that is
-// CLOSED (closed_at) or cancelled, or an order on its chain that is closed /
-// partly / short closed, refuses.
+// CLOSED (closed_at) or cancelled, its source SO / JW line closed / short
+// closed / cancelled (re-checked under the lock), or an order on its chain
+// that is closed / partly / short closed, refuses.
+//
+// A 'qc' put-back that re-opens QC Pending on a call with an assigned
+// inspector raises (or keeps) the inspector's QC call task (ADR-298).
 //
 // The put-back row copies operator / machine from the row that took the
 // pieces, so per-operator and per-machine reject figures net to zero on the
@@ -54,6 +58,8 @@ import type { CancelHandler } from '../cancel-requests/registry';
 import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
 import { lockLiveJcOp } from '../op-entry/qc-op-gate';
 import { autoCloseLinkedTasks } from '../tasks/auto-close';
+import { istToday } from '../tasks/history';
+import { raiseOrMoveQcCallTask } from '../tasks/qc-call-task';
 
 /** The log_no prefix of an NC cancel put-back row (0281 constraint). */
 export const NC_CANCEL_LOG_NO_PREFIX = 'NCX-';
@@ -82,6 +88,11 @@ interface NcRow {
   jcCode: string | null;
   jcDead: boolean | null;
   jcClosed: boolean | null;
+  /** The card's source order line (R1 — a closed line takes no pieces back). */
+  sourceSoLineId: string | null;
+  sourceJwLineId: string | null;
+  /** The card's due date (YYYY-MM-DD) — the re-raised QC call task's due (R4). */
+  jcDueDate: string | null;
 }
 
 async function readNc(
@@ -101,7 +112,9 @@ async function readNc(
            jo.job_card_id AS "opJobCardId", jo.op_seq AS "opSeq", jo.operation,
            jc.code AS "jcCode",
            (jc.deleted_at IS NOT NULL OR jc.cancelled_at IS NOT NULL) AS "jcDead",
-           (jc.closed_at IS NOT NULL) AS "jcClosed"
+           (jc.closed_at IS NOT NULL) AS "jcClosed",
+           jc.source_so_line_id AS "sourceSoLineId", jc.source_jw_line_id AS "sourceJwLineId",
+           to_char(jc.due_date, 'YYYY-MM-DD') AS "jcDueDate"
       FROM public.nc_register nc
       LEFT JOIN public.op_log ol ON ol.id = nc.qc_log_id
       LEFT JOIN public.jc_ops jo ON jo.id = COALESCE(ol.jc_op_id, nc.jc_op_id)
@@ -124,6 +137,45 @@ function opPlace(nc: NcRow): string {
 
 /** True when the cancel moves pieces back onto the op. */
 const movesQty = (nc: NcRow): boolean => nc.qcLogId != null && nc.openQty > 0;
+
+/** sales-cascade.ts TERMINAL_STATUSES — a short-closed line is status 'closed'
+ *  with short_closed_at set (ADR-194/196), so it is covered here too. */
+const LINE_TERMINAL = ['closed', 'cancelled'] as const;
+
+/** R1 — true when the card's source SO / JW line is closed, short closed or
+ *  cancelled: the order takes no more pieces, so none may come back on the
+ *  card. `lock` (ncCancelTx, after the op lock) holds the line row FOR SHARE
+ *  until commit, so a close racing the put-back waits or is waited on. */
+async function orderLineClosed(tx: DbTransaction, nc: NcRow, lock: boolean): Promise<boolean> {
+  const forShare = lock ? sql`FOR SHARE` : sql``;
+  const terminal = sql.join(
+    LINE_TERMINAL.map((s) => sql`${s}`),
+    sql`, `,
+  );
+  if (nc.sourceSoLineId) {
+    const rows = (await tx.execute(sql`
+      SELECT status::text AS status FROM public.sales_order_lines
+       WHERE id = ${nc.sourceSoLineId}::uuid AND deleted_at IS NULL
+         AND status::text IN (${terminal})
+       ${forShare}
+    `)) as unknown as Array<{ status: string }>;
+    if (rows.length > 0) return true;
+  }
+  if (nc.sourceJwLineId) {
+    const rows = (await tx.execute(sql`
+      SELECT status::text AS status FROM public.job_work_order_lines
+       WHERE id = ${nc.sourceJwLineId}::uuid AND deleted_at IS NULL
+         AND status::text IN (${terminal})
+       ${forShare}
+    `)) as unknown as Array<{ status: string }>;
+    if (rows.length > 0) return true;
+  }
+  return false;
+}
+
+const lineClosedReason = (nc: NcRow): string =>
+  `the order line for ${nc.jcCode ?? 'its Job Card'} is closed — the pieces can't come back. ` +
+  'To accept the piece, dispose this NC as Use As Is';
 
 /** The refusal text of a gate (without its last full stop), or null when it
  *  passes. Only a refusal (Conflict / Validation) becomes text; anything
@@ -160,7 +212,8 @@ async function ncCancelBlockers(
   }
   if (nc.grnLineId) return self('raised at Incoming QC — correct this NC at Incoming QC');
   if (nc.partyGrnLineId) return self('raised at Party GRN — correct this NC on the Party GRN');
-  if (!nc.jcOpId) return self('it names no operation, so there is nothing to put the pieces back on');
+  if (!nc.jcOpId)
+    return self('it names no operation, so there is nothing to put the pieces back on');
   if (nc.qcLogId && nc.logType !== 'qc' && nc.logType !== 'complete') {
     return self('the entry that took its pieces is not a QC or production entry');
   }
@@ -179,6 +232,7 @@ async function ncCancelBlockers(
         'back. To accept the piece, dispose this NC as Use As Is',
     );
   }
+  if (await orderLineClosed(tx, nc, false)) return self(lineClosedReason(nc));
   const jobCardId = nc.opJobCardId;
   const opId = nc.logJcOpId ?? nc.jcOpId;
   // ADR-235 / ADR-291 — the same gates the put-back passes under the op lock
@@ -260,6 +314,61 @@ async function ncCancelEffects(
   return out;
 }
 
+/** R4 — the put-back re-opened QC Pending on a call that has an inspector
+ *  (qc_assignments): give them their QC call task back. The manual NC may
+ *  have closed it at QC Pending 0 (autoCloseLinkedTasks 'qc_call'); an open
+ *  task with the same inspector is left as it is. Runs after lockLiveJcOp, so
+ *  the lock order is the one qc-call-task.ts names: jc_ops row, then tasks. */
+async function reopenQcCallTaskTx(
+  tx: DbTransaction,
+  companyId: string,
+  opId: string,
+  nc: NcRow,
+  user: AuthContext,
+): Promise<void> {
+  const pending = (await tx.execute(sql`
+    SELECT qc_pending AS "qcPending" FROM public.v_jc_op_status WHERE jc_op_id = ${opId}::uuid
+  `)) as unknown as Array<{ qcPending: number | string | null }>;
+  if (Number(pending[0]?.qcPending ?? 0) <= 0) return;
+  const assigned = (await tx.execute(sql`
+    SELECT id, inspector_user_id AS "inspectorUserId", task_id AS "taskId", note
+      FROM public.qc_assignments
+     WHERE company_id = ${companyId}::uuid AND jc_op_id = ${opId}::uuid
+       AND deleted_at IS NULL AND inspector_user_id IS NOT NULL
+     LIMIT 1
+  `)) as unknown as Array<{
+    id: string;
+    inspectorUserId: string;
+    taskId: string | null;
+    note: string | null;
+  }>;
+  const a = assigned[0];
+  if (!a) return;
+  const today = istToday();
+  const task = await raiseOrMoveQcCallTask(
+    tx,
+    {
+      companyId,
+      jcOpId: opId,
+      currentTaskId: a.taskId,
+      inspectorUserId: a.inspectorUserId,
+      // The same label / due as QC Center's Assign (qc-command lockQcCall).
+      callLabel: `${nc.jcCode ?? ''} · Op ${nc.opSeq == null ? '' : opSrNo(nc.opSeq)}`,
+      operation: nc.operation,
+      dueDate: nc.jcDueDate && nc.jcDueDate >= today ? nc.jcDueDate : today,
+      note: a.note,
+    },
+    user,
+  );
+  if (task && task.id !== a.taskId) {
+    await tx.execute(sql`
+      UPDATE public.qc_assignments
+         SET task_id = ${task.id}::uuid, updated_at = now(), updated_by = ${user.id}::uuid
+       WHERE id = ${a.id}::uuid
+    `);
+  }
+}
+
 /** The Cancel NC worker — in the approver's transaction. */
 export async function ncCancelTx(
   tx: DbTransaction,
@@ -288,7 +397,9 @@ export async function ncCancelTx(
   if (moved.length === 0) {
     const now = await readNc(tx, companyId, ncId, false);
     const st = now ? labelOf(NC_STATUS_LABELS, now.status) : 'moved to Trash';
-    throw new ConflictError(`NC ${nc.code} is ${st} now — it changed a moment ago. Refresh the page.`);
+    throw new ConflictError(
+      `NC ${nc.code} is ${st} now — it changed a moment ago. Refresh the page.`,
+    );
   }
 
   let putBack = 0;
@@ -299,6 +410,18 @@ export async function ncCancelTx(
     // raised after the preview still refuses here.
     await assertJcOpWorkable(tx, companyId, opId); // ADR-291
     if (nc.opJobCardId) await assertJobCardNotPendingCancel(tx, nc.opJobCardId); // ADR-235
+    // R1 — a line closed after the preview still refuses here.
+    if (await orderLineClosed(tx, nc, true)) {
+      const lineBlockers: CancelBlocker[] = [
+        {
+          docLabel: 'NC',
+          docNo: nc.code,
+          href: `/nc-register/${nc.id}`,
+          reason: lineClosedReason(nc),
+        },
+      ];
+      throw new ConflictError(blockerRefusal(nc.code, lineBlockers), { blockers: lineBlockers });
+    }
     putBack = nc.openQty;
     const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await tx.insert(opLog).values({
@@ -319,6 +442,7 @@ export async function ncCancelTx(
       remarks: `NC ${nc.code} cancelled`,
       createdBy: user.id,
     });
+    if (nc.logType === 'qc') await reopenQcCallTaskTx(tx, companyId, opId, nc, user);
   }
 
   await emitActivityLog(
