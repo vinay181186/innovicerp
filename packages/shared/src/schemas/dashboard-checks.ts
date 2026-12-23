@@ -66,6 +66,7 @@ export const DASH_CHECK_KEYS = [
   'store_so_customer_parts', // ADR-307: Equipment SO customer-supplied BOM parts still pending (figures.pendingQty > 0)
   'store_po_grn', // PO lines with qty still to receive (all, not only late)
   'store_po_dc', // approved PO with material still to send out (po_to_dc rule)
+  'store_jc_issue', // ADR-349: open JWSO Job Card, customer RM in store and still to issue
   'store_tools_out', // tool issued, not fully returned, by Expected Return
   'store_count_approval', // stock count submitted, waiting approval
   // Planning
@@ -91,6 +92,15 @@ export type DashCheckKey = z.infer<typeof dashCheckKeySchema>;
 /** Rows shown under an opened check; the rest are on the "View all" page. */
 export const DASH_CHECK_ROW_LIMIT = 8;
 
+/** ADR-349: a column only this check shows. `place` = where it sits in the
+ *  table: 'item' = just before Item, 'qty' = just before the Qty column. */
+export const dashCheckExtraColSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  place: z.enum(['item', 'qty']),
+});
+export type DashCheckExtraCol = z.infer<typeof dashCheckExtraColSchema>;
+
 export const dashCheckRowSchema = z.object({
   key: z.string(),
   docCode: z.string(),
@@ -109,6 +119,9 @@ export const dashCheckRowSchema = z.object({
   /** e.g. "3 days late", "Due today", "No Route Card". */
   statusLabel: z.string(),
   tone: dashToneSchema,
+  /** ADR-349: the figures of the check's `extraCols`, by column key; omitted on
+   *  a check with none. */
+  extra: z.record(z.string(), z.number().nullable()).optional(),
 });
 export type DashCheckRow = z.infer<typeof dashCheckRowSchema>;
 
@@ -127,6 +140,8 @@ export const dashCheckSchema = z.object({
    *  are unclear (ADR-342); omitted = "Qty" / "Status". */
   qtyHead: z.string().optional(),
   statusHead: z.string().optional(),
+  /** ADR-349: the check's own extra columns; omitted = none. */
+  extraCols: z.array(dashCheckExtraColSchema).optional(),
   /** First DASH_CHECK_ROW_LIMIT rows, newest created first (ADR-318). */
   rows: z.array(dashCheckRowSchema),
   /** List page behind "View all". */
