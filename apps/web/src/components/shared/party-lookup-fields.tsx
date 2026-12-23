@@ -253,6 +253,10 @@ function LookupBox<T>(props: LookupBoxProps<T>): React.JSX.Element {
       placeholder={props.placeholder}
       valueLabel={props.valueLabel}
       selectedLabel={selectedLabel}
+      // GSTIN / Address show master data: typing a search there keeps the saved
+      // party until a new row is picked (or ×), and leaving without a pick puts
+      // the label back. The party box keeps the ERP-wide "typing clears" rule.
+      clearable={box !== 'party'}
       disabled={props.disabled}
     />
   );

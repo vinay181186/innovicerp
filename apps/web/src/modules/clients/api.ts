@@ -27,6 +27,7 @@ export const clientsKeys = {
 function toQueryString(q: ListClientsQuery): string {
   const params = new URLSearchParams();
   if (q.search) params.set('search', q.search);
+  if (q.searchIn) params.set('searchIn', q.searchIn);
   if (typeof q.isActive === 'boolean') params.set('isActive', String(q.isActive));
   if (q.sortBy) params.set('sortBy', q.sortBy);
   if (q.sortDir) params.set('sortDir', q.sortDir);
