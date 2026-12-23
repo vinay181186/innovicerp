@@ -56,6 +56,11 @@ export interface PartyLookupFieldsProps<T> {
   labels: { party: string; gstin: string; address: string };
   placeholders?: Partial<Record<PartyLookupBox, string>> | undefined;
   sizes?: Partial<Record<PartyLookupBox, FormFieldSize>> | undefined;
+  /** Not on a 12-column FormGrid (a Cluster row, a two-column pop-up grid):
+   *  each box becomes a plain `form-grp` cell with this class instead of a
+   *  sized FormField — e.g. `{ party: 'cl-span-2', gstin: '', address: '' }`.
+   *  Same label / ★ / error / help markup as FormField. */
+  cellClassNames?: Record<PartyLookupBox, string> | undefined;
   required?: boolean | undefined;
   /** Shown under the party box. */
   error?: ReactNode | undefined;
@@ -166,32 +171,61 @@ export function PartyLookupFields<T>(props: PartyLookupFieldsProps<T>): React.JS
     );
   }
 
+  const cells = props.cellClassNames;
+  function field(
+    b: PartyLookupBox,
+    children: ReactNode,
+    extra?: { required?: boolean | undefined; error?: ReactNode; help?: ReactNode },
+  ): React.JSX.Element {
+    if (!cells) {
+      return (
+        <FormField
+          label={props.labels[b]}
+          required={extra?.required}
+          size={sizes[b]}
+          htmlFor={ids[b]}
+          error={extra?.error}
+          help={extra?.help}
+        >
+          {children}
+        </FormField>
+      );
+    }
+    return (
+      <div className={cells[b] ? `form-grp ${cells[b]}` : 'form-grp'}>
+        <label className="form-label" htmlFor={ids[b]}>
+          {props.labels[b]}
+          {extra?.required ? <span className="req">★</span> : null}
+        </label>
+        {children}
+        {extra?.error ? (
+          <div className="form-error">{extra.error}</div>
+        ) : extra?.help ? (
+          <div className="form-help">{extra.help}</div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <>
-      <FormField
-        label={props.labels.party}
-        required={props.required}
-        size={sizes.party}
-        htmlFor={ids.party}
-        error={props.error}
-        help={props.help}
-      >
-        {props.addSlot ? (
-          <div style={{ display: 'flex', gap: 'var(--sp-1)', alignItems: 'flex-start' }}>
-            <div style={{ flex: 1, minWidth: 0 }}>{box('party')}</div>
-            {props.addSlot}
-          </div>
-        ) : (
-          box('party')
-        )}
-        {props.partyExtra}
-      </FormField>
-      <FormField label={props.labels.gstin} size={sizes.gstin} htmlFor={ids.gstin}>
-        {box('gstin')}
-      </FormField>
-      <FormField label={props.labels.address} size={sizes.address} htmlFor={ids.address}>
-        {box('address')}
-      </FormField>
+      {field(
+        'party',
+        <>
+          {props.addSlot ? (
+            <div style={{ display: 'flex', gap: 'var(--sp-1)', alignItems: 'flex-start' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>{box('party')}</div>
+              {props.addSlot}
+            </div>
+          ) : (
+            box('party')
+          )}
+          {props.partyExtra}
+        </>,
+        { required: props.required, error: props.error, help: props.help },
+      )}
+      {field('gstin', box('gstin'))}
+      {field('address', box('address'))}
     </>
   );
 }

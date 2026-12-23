@@ -8,8 +8,10 @@ import type { Client, PartySearchIn } from '@innovic/shared';
 import {
   PartyLookupFields,
   type PartyAccessors,
+  type PartyLookupBox,
   type PartySearchResult,
 } from '@/components/shared/party-lookup-fields';
+import type { FormFieldSize } from '@/ui/forms/FormField';
 import { partyAddressLines } from '@/lib/print/company';
 import { useClient, useClientsList } from '../api';
 
@@ -43,6 +45,11 @@ const PLACEHOLDERS = {
 };
 
 export interface CustomerLookupFieldsProps {
+  /** id of the Customer box (GSTIN / Address get -gstin / -address). Default clientId. */
+  idPrefix?: string | undefined;
+  sizes?: Partial<Record<PartyLookupBox, FormFieldSize>> | undefined;
+  /** Not on a 12-column FormGrid — see PartyLookupFields.cellClassNames. */
+  cellClassNames?: Record<PartyLookupBox, string> | undefined;
   /** The form's header.clientId. */
   value: string | null;
   onChange: (id: string | null, row: Client | null) => void;
@@ -61,7 +68,9 @@ export function CustomerLookupFields(props: CustomerLookupFieldsProps): React.JS
   const { data: client } = useClient(props.value ?? undefined);
   return (
     <PartyLookupFields<Client>
-      idPrefix="clientId"
+      idPrefix={props.idPrefix ?? 'clientId'}
+      sizes={props.sizes}
+      cellClassNames={props.cellClassNames}
       value={props.value}
       onChange={props.onChange}
       picked={client ?? null}
