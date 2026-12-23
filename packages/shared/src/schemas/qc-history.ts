@@ -98,7 +98,8 @@ export const qcHistoryLogRowSchema = z.object({
   itemName: z.string().nullable().default(null),
   operation: z.string(),
   accepted: z.number().int().nonnegative(),
-  rejected: z.number().int().nonnegative(),
+  /** ADR-346 — negative on an 'NCX-<nc code>' put-back row (NC cancelled). */
+  rejected: z.number().int(),
   logDate: z.string(),
   /** ISO timestamp the QC log was recorded (for time-ordering the completed feed). */
   loggedAt: z.string(),
