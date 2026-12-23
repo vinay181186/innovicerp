@@ -63,8 +63,10 @@ import { rtvReadyForChallanSql } from '../../lib/rtv-predicates';
 import { labelOf } from '../../lib/status-labels';
 import { type DiffField, diffFields, softDeleteStamp } from '../../lib/audit-trail';
 import { emitActivityLog } from '../activity-log/service';
+import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { autoCloseLinkedTasks } from '../tasks/service';
 import { type DisposeNcContext, disposeNcCascade, nextNcCode, resolveNcSource } from './cascades';
+import { postManualNcRejectTx } from './manual-nc-reject';
 import { markNcClosed, ncCloseBlockedReason, ncOpenQty } from './recovery';
 import { NC_SF_COLUMNS } from './sf-columns';
 import { ncOrderCodeSql, ncSoKeySql } from './so-key';
@@ -218,6 +220,8 @@ interface NcJoins {
   // ADR-197: the full name of the user who decided the disposition
   // (nc_register.disposition_by). Shown in place of the text snapshot.
   dispositionByName?: string | null;
+  // ADR-346: full name of nc_register.cancelled_by (else e-mail before @).
+  cancelledByName?: string | null;
   // Material source (Tier A, WI3), derived on read via resolveNcSource / the
   // list reader's LATERAL. Null on a pure in-house reject.
   sourceVendorId?: string | null;
@@ -374,7 +378,12 @@ function toNcRegister(row: typeof ncRegister.$inferSelect, joins: NcJoins = {}):
     failedQty: row.failedQty,
     closedAt: maybeTsLike(row.closedAt),
     closedBy: row.closedBy,
-    openQty: ncOpenQty(row).toFixed(3),
+    // ADR-346 — a cancelled NC owes nothing; its pieces went back to the op.
+    cancelReason: row.cancelReason,
+    cancelledAt: maybeTsLike(row.cancelledAt),
+    cancelledBy: row.cancelledBy,
+    cancelledByName: joins.cancelledByName ?? null,
+    openQty: row.status === 'cancelled' ? '0.000' : ncOpenQty(row).toFixed(3),
     closeBlockedReason: ncCloseBlockedReason({ ...row, childJobCardCode }),
     scrapCost: row.scrapCost,
     status: row.status,
@@ -592,6 +601,11 @@ export async function listNcRegister(
         nc.failed_qty::text AS "failedQty",
         nc.closed_at AS "closedAt",
         nc.closed_by AS "closedBy",
+        -- ADR-346: Cancel NC.
+        nc.cancel_reason AS "cancelReason",
+        nc.cancelled_at AS "cancelledAt",
+        nc.cancelled_by AS "cancelledBy",
+        ${createdByNameSql(sql`nc.cancelled_by`)} AS "cancelledByName",
         nc.created_at AS "createdAt", nc.created_by AS "createdBy",
         ${createdByNameSql(sql`nc.created_by`)} AS "createdByName",
         nc.updated_at AS "updatedAt", nc.updated_by AS "updatedBy",
@@ -914,7 +928,12 @@ function toListItem(r: Record<string, unknown>): NcRegisterListItem {
     failedQty: ledger.failedQty,
     closedAt: maybeTsLike(r['closedAt']),
     closedBy: str('closedBy'),
-    openQty: ncOpenQty(ledger).toFixed(3),
+    // ADR-346 — Cancel NC; a cancelled NC owes nothing.
+    cancelReason: str('cancelReason'),
+    cancelledAt: maybeTsLike(r['cancelledAt']),
+    cancelledBy: str('cancelledBy'),
+    cancelledByName: str('cancelledByName'),
+    openQty: ledger.status === 'cancelled' ? '0.000' : ncOpenQty(ledger).toFixed(3),
     closeBlockedReason: ncCloseBlockedReason(ledger),
     scrapCost: r['scrapCost'] as string,
     status: ledger.status,
@@ -996,6 +1015,8 @@ export async function readNc(
         SELECT NULLIF(u.full_name, '') FROM public.users u
         WHERE u.id = ${ncRegister.dispositionBy}
       )`,
+      // ADR-346: who cancelled it (same name rule as Created By).
+      cancelledByName: createdByNameSql(ncRegister.cancelledBy),
       // ADR-207: Internal SO No., live off the NC's SO.
       soInternalNo: sql<string | null>`(
         SELECT nso.internal_so_no FROM public.sales_orders nso
@@ -1088,6 +1109,7 @@ export async function readNc(
     deliveryChallanCode: found.deliveryChallanCode,
     parentNcCode: found.parentNcCode,
     dispositionByName: found.dispositionByName,
+    cancelledByName: found.cancelledByName,
     soInternalNo: found.soInternalNo,
     soCode: found.soCode,
     orderCode: found.orderCode,
@@ -1613,6 +1635,7 @@ export async function getNcRegisterSummary(user: AuthContext): Promise<NcRegiste
       FROM public.nc_register
       WHERE company_id = ${companyId}::uuid
         AND deleted_at IS NULL
+        AND status <> 'cancelled' -- ADR-346 (§26: count only live documents)
     `);
     const row = (result as unknown as Array<Record<string, unknown>>)[0] ?? {};
     return {
@@ -1726,6 +1749,23 @@ export async function createNcRegister(
       if (soRows.length === 1) soId = soRows[0]!.id;
     }
 
+    // ADR-346 — the Deviated pieces leave the op (QC Pending / Available),
+    // capped under the op lock; the NC points at the entry that took them.
+    const qcLogId = await postManualNcRejectTx(
+      tx,
+      companyId,
+      {
+        jobCardId: input.jobCardId,
+        jcOpId: input.jcOpId,
+        qty: input.rejectedQty,
+        ncCode: code,
+        ncDate: input.ncDate,
+        operatorName: input.operatorText ?? null,
+        machineCodeText: input.machineCodeText ?? null,
+      },
+      user,
+    );
+
     const inserted = await tx
       .insert(ncRegister)
       .values({
@@ -1733,7 +1773,8 @@ export async function createNcRegister(
         code,
         ncDate: input.ncDate,
         jobCardId: input.jobCardId,
-        jcOpId: input.jcOpId ?? null,
+        jcOpId: input.jcOpId,
+        qcLogId,
         opSeq: input.opSeq ?? null,
         operationText: input.operationText ?? null,
         qcOperationText: input.qcOperationText ?? null,
@@ -1974,6 +2015,10 @@ export async function disposeNcRegister(
   return withUserContext(user, async (tx) => {
     const userName = await resolveUserName(tx, user.id);
     const ctx: DisposeNcContext = { companyId, userId: user.id, userName, user };
+    // ADR-346 — no decision while a Cancel NC request waits. Lock first (the
+    // request path locks the same row), then check; the cascade re-locks.
+    await lockNcRow(tx, id, companyId);
+    await assertNoPendingCancel(tx, 'nc', id);
     const result = await disposeNcCascade(tx, id, input, ctx);
     const nc = await readNc(tx, id, companyId);
     // Detail captures the disposition action, the qty it covered, and the key
@@ -2106,6 +2151,7 @@ export async function closeNc(
 
   return withUserContext(user, async (tx) => {
     await lockNcRow(tx, id, companyId);
+    await assertNoPendingCancel(tx, 'nc', id); // ADR-346
     const before = await readNc(tx, id, companyId);
     if (before.status === 'closed') {
       throw new ConflictError(`NC ${before.code} is already closed`);
@@ -2207,6 +2253,7 @@ export async function softDeleteNcRegister(
         rejectedQty: ncRegister.rejectedQty,
         status: ncRegister.status,
         partyGrnLineId: ncRegister.partyGrnLineId,
+        qcLogId: ncRegister.qcLogId,
       })
       .from(ncRegister)
       .where(
@@ -2220,6 +2267,13 @@ export async function softDeleteNcRegister(
     const row = existing[0];
     if (!row) {
       throw new NotFoundError('NC not found. It may have been moved to Trash.');
+    }
+    // ADR-346 — its pieces sit off the op on that entry; deleting the NC would
+    // strand them. Cancel NC puts them back.
+    if (row.qcLogId) {
+      throw new ValidationError(
+        `${row.code} took pieces off its operation — use Cancel NC, not Delete.`,
+      );
     }
     // ADR-247: a customer-material NC holds the Party GRN line's deviated
     // pieces — deleting it would release them with no decision.

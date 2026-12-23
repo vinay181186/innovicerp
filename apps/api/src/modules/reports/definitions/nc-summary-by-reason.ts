@@ -54,6 +54,7 @@ export const ncSummaryByReasonReport: RegisteredReport = {
       FROM public.nc_register nc
       WHERE nc.company_id = ${companyId}::uuid
         AND nc.deleted_at IS NULL
+        AND nc.status <> 'cancelled' -- ADR-346: a cancelled NC was no rejection
         ${fromFrag}
         ${toFrag}
       GROUP BY nc.reason_category

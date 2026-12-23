@@ -249,6 +249,7 @@ export async function getQcCommand(
                item_code_text AS "itemCode"
         FROM public.nc_register
         WHERE company_id = ${companyId}::uuid AND deleted_at IS NULL
+          AND status <> 'cancelled' -- ADR-346: a cancelled NC was no rejection
         ORDER BY id
       `),
     ]);

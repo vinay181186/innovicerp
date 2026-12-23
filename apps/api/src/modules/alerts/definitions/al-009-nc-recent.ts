@@ -49,6 +49,7 @@ export const al009NcRecent: RegisteredAlert = {
       LEFT JOIN public.items i ON i.id = nc.item_id
       WHERE nc.company_id = ${companyId}::uuid
         AND nc.deleted_at IS NULL
+        AND nc.status <> 'cancelled' -- ADR-346
         AND nc.nc_date >= CURRENT_DATE - INTERVAL '3 days'
       ORDER BY nc.nc_date DESC, nc.code
     `);

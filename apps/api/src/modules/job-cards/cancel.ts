@@ -283,6 +283,7 @@ export async function jobCardCancelBlockers(
       SELECT nc.id, nc.code, (nc.child_job_card_id = ${id}::uuid) AS "isChild"
         FROM public.nc_register nc
        WHERE nc.company_id = ${c} AND nc.deleted_at IS NULL
+         AND nc.status <> 'cancelled' -- ADR-346: a cancelled NC holds nothing
          AND (nc.job_card_id = ${id}::uuid OR nc.child_job_card_id = ${id}::uuid
               OR nc.jc_op_id IN (SELECT o.id FROM public.jc_ops o WHERE o.job_card_id = ${id}::uuid))
        ORDER BY nc.code
