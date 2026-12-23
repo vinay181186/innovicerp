@@ -17,5 +17,8 @@ export const NC_STATUSES = [
   'received_qc_pending',
   'rework_done',
   'closed',
+  // ADR-346 — raised by mistake: an approved Cancel Request put its pieces
+  // back where they were before the NC (QC Pending / Available). Terminal.
+  'cancelled',
 ] as const;
 export type NcStatus = (typeof NC_STATUSES)[number];
