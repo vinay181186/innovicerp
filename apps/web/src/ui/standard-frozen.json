@@ -257,7 +257,7 @@
     "modules/job-cards/routes/status.tsx": 1,
     "modules/job-queue/components/job-queue-columns.tsx": 1,
     "modules/job-work-orders/components/delete-jwso-modal.tsx": 1,
-    "modules/job-work-orders/components/job-work-order-form.tsx": 9,
+    "modules/job-work-orders/components/job-work-order-form.tsx": 8,
     "modules/job-work-orders/components/short-close-jw-line-modal.tsx": 1,
     "modules/job-work-orders/routes/edit.tsx": 2,
     "modules/jw-dc/components/outward-line-table.tsx": 18,

@@ -28,6 +28,7 @@ import { todayLocal } from '@/lib/date';
 import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useSaveKey } from '@/lib/use-save-key';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { Panel } from '@/ui/data';
 import { Banner } from '@/ui/feedback';
@@ -110,6 +111,10 @@ function CustomerMaterialReturnNewPage(): React.JSX.Element {
   const customerName = isSo
     ? (pickedSo?.clientName ?? '')
     : (picked?.customerName ?? jwDetail?.customerName ?? '');
+  // The customer's master id — GSTIN + Customer Address shown read-only from it.
+  const customerId = isSo
+    ? (pickedSo?.clientId ?? null)
+    : (picked?.clientId ?? jwDetail?.clientId ?? null);
   const orderId = isSo ? soId : jwId;
 
   const returnableQ = useCustomerMaterialReturnable(against, orderId);
@@ -346,6 +351,8 @@ function CustomerMaterialReturnNewPage(): React.JSX.Element {
               value={customerName}
             />
           </FormField>
+          {/* GSTIN + Customer Address — read-only, from the customer master. */}
+          <PartyFacts kind="client" id={customerId} sizes={{ gstin: 'md', address: 'lg' }} />
           <FormField label="Remarks" size="lg" htmlFor="cmr-remarks">
             <input
               id="cmr-remarks"

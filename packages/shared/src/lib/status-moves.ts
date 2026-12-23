@@ -100,7 +100,7 @@ export const BOM_LINKABLE_STATUS: BomStatus = 'active';
 // enum (old rows may hold it) and may still close, but hidden from filters.
 
 export const NC_STATUS_MOVES: StatusMoves<NcStatus> = {
-  pending: ['disposed', 'under_rework', 'under_repair', 'closed'],
+  pending: ['disposed', 'under_rework', 'under_repair', 'closed', 'cancelled'],
   disposed: ['sent_to_vendor', 'closed'],
   sent_to_vendor: ['received_qc_pending', 'disposed', 'closed'],
   received_qc_pending: ['closed'],
@@ -108,6 +108,8 @@ export const NC_STATUS_MOVES: StatusMoves<NcStatus> = {
   under_repair: ['closed'],
   rework_done: ['closed'],
   closed: [],
+  // ADR-346 — only an approved Cancel Request on a decision-free NC gets here.
+  cancelled: [],
 };
 
 /** NC statuses that are really written today — the ones a status filter offers. */

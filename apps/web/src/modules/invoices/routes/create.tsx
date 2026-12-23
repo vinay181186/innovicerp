@@ -21,6 +21,7 @@ import { useFormDraft } from '@/lib/use-form-draft';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { useSaveKey } from '@/lib/use-save-key';
 import { soNoWithInternal } from '@/lib/so-number';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { inrFormat } from '@/lib/print/doc-print';
 import { todayIst } from '@/lib/date';
@@ -104,6 +105,8 @@ function InvoiceNewPage(): React.JSX.Element {
   const [taxTypeSource, setTaxTypeSource] = useState<'gstin' | null>(null);
   // Place of Supply known for the chosen SO's customer (plan D2, 0186).
   const posKnown = !!inv && inv.salesOrderId === soId && !!inv.placeOfSupply;
+  // The picked SO's customer — only once the response is for THIS SO.
+  const soCustomer = soId && inv?.salesOrderId === soId ? inv : null;
   // Set when a kept draft (ADR-313) puts an SO back: its GST % / Tax Type /
   // Payment Terms were restored too, so the SO fill below must not overwrite them.
   const restoredFor = useRef<string | null>(null);
@@ -377,6 +380,15 @@ function InvoiceNewPage(): React.JSX.Element {
               onChange={(e) => setInvoiceDate(e.target.value)}
             />
           </FormField>
+
+          {/* Row 1b — Customer · GSTIN · Customer Address (4 + 4 + 4), read-only
+              off the picked SO's customer master. */}
+          <PartyFacts
+            kind="client"
+            id={soCustomer?.clientId}
+            name={soCustomer?.customer ?? soOptions.find((x) => x.id === soId)?.name}
+            show={['party', 'gstin', 'address']}
+          />
 
           {/* Row 2 — Payment Terms · GST % · Tax Type (3 + 3 + 3); Remarks (6) wraps. */}
           <FormField

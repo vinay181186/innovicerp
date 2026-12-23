@@ -11,6 +11,7 @@ import { StatusBadge } from '@/ui/core';
 export function NcStatusBadge(props: { status: NcStatus; draft?: boolean | undefined }) {
   // ADR-202 — a pending edit overlays grey "Draft" in place of the real status
   // (StatusBadge draws the same overlay).
+  // ADR-346 — Cancelled is red (the shared `nc` map carries it).
   return (
     <StatusBadge
       kind="nc"

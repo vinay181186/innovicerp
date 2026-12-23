@@ -8,7 +8,7 @@ import { Loader2, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { Modal } from '@/ui/feedback';
 import { todayIst } from '@/lib/date';
-import { VendorPicker } from '@/components/shared/vendor-picker';
+import { VendorLookupFields } from '@/modules/vendors/components/vendor-lookup-fields';
 import { Note } from './nc-note';
 
 // Return-to-vendor challan, raised from the NC (design §5). The DC date defaults
@@ -34,8 +34,8 @@ export function CreateNcDcPanel(props: {
   // from a vendor (GRN/OSP reject) — the server also defaults it, but showing
   // it here lets the operator see and confirm the supplier. Still overridable.
   const [vendorId, setVendorId] = useState<string | null>(nc.sourceVendorId ?? null);
-  // The picker's label is "CODE — Name"; the challan stores the code text
-  // alongside the id (the DC's ADR-015 pair), so the code is peeled off here.
+  // The challan stores the code text alongside the id (the DC's ADR-015
+  // pair), taken straight off the picked vendor row.
   const [vendorCodeText, setVendorCodeText] = useState(nc.sourceVendorCode ?? '');
   const [transport, setTransport] = useState('');
   const [vehicleNo, setVehicleNo] = useState('');
@@ -99,17 +99,22 @@ export function CreateNcDcPanel(props: {
               required
             />
           </div>
-          <VendorPicker
-            id="ncDcVendor"
+          {/* Vendor · GSTIN · Vendor Address, linked (a pick in any box fills
+              the other two). In the two-column grid they flow DC Date · Vendor,
+              then GSTIN · Vendor Address. */}
+          <VendorLookupFields
+            idPrefix="ncDcVendor"
             value={vendorId}
-            initialLabel={
+            fallbackLabel={
               nc.sourceVendorId && nc.sourceVendorCode
                 ? `${nc.sourceVendorCode}${nc.sourceVendorName ? ` — ${nc.sourceVendorName}` : ''}`
                 : ''
             }
-            onChange={(id, label) => {
+            required
+            cellClassNames={{ party: '', gstin: '', address: '' }}
+            onChange={(id, row) => {
               setVendorId(id);
-              setVendorCodeText(id ? (label.split(' — ')[0] ?? label) : '');
+              setVendorCodeText(id ? (row?.code ?? '') : '');
             }}
           />
           <div className="form-grp">

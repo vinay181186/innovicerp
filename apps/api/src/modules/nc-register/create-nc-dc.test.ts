@@ -24,7 +24,6 @@ import type { AuthContext } from '../../db/with-user-context';
 import { ConflictError } from '../../lib/errors';
 import { recalcPoHeaderStatus, recalcPoLineReceivedQty } from '../goods-receipt-notes/cascades';
 import { createNcDcBatch } from './create-nc-dc';
-import * as service from './service';
 
 const TEST_PREFIX = 'T0237-NC-';
 const ADMIN_EMAIL = 'innovic.technology@gmail.com';
@@ -130,18 +129,27 @@ async function rtvNc(
 ): Promise<{ id: string; code: string }> {
   seq += 1;
   const code = `${TEST_PREFIX}${Date.now()}-${seq}`;
-  const nc = await service.createNcRegister(
-    {
-      code,
-      ncDate: '2026-11-01',
-      jobCardId,
-      itemId,
-      rejectedQty: 2,
-      reasonCategory: 'dimensional',
-      reason: 'T0237 multi-NC DC',
-    },
-    admin,
-  );
+  // A set-up row only (ADR-346: the manual Report NC path now books its
+  // pieces off an operation, which this return-to-vendor fixture has none of).
+  const nc = (
+    await db
+      .insert(ncRegister)
+      .values({
+        companyId: admin.companyId!,
+        code,
+        ncDate: '2026-11-01',
+        jobCardId,
+        itemId,
+        itemCodeText: code,
+        rejectedQty: '2.000',
+        reasonCategory: 'dimensional',
+        reason: 'T0237 multi-NC DC',
+        status: 'pending',
+        createdBy: admin.id,
+        updatedBy: admin.id,
+      })
+      .returning({ id: ncRegister.id })
+  )[0]!;
   await db
     .update(ncRegister)
     .set({

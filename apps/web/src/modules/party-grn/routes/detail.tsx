@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/date';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { useHistoryTab } from '@/components/shared/document-history';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { CancelPendingBanner } from '@/modules/cancel-requests/components/cancel-pending-banner';
@@ -217,6 +218,8 @@ function PartyGrnDetailPage(): React.JSX.Element {
               />
             )}
             <ClusterFact label="Customer" title={customer} value={customer} />
+            {/* GSTIN + Customer Address — read-only, from the customer master. */}
+            <PartyFacts kind="client" id={g.clientId} as="cluster" spans={{ address: 3 }} />
           </Cluster>
           <Cluster name="Customer Papers">
             <ClusterFact

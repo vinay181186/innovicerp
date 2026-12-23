@@ -35,7 +35,13 @@ describe('check access', () => {
 
   it('a department with no tier is hidden', () => {
     const k = keys(dash({ departments: { sales: 'L1' } }));
-    expect(k).toEqual(['sales_overdue', 'sales_due_week', 'sales_due_month', 'sales_so_draft']);
+    expect(k).toEqual([
+      'sales_ready_dispatch',
+      'sales_overdue',
+      'sales_due_week',
+      'sales_due_month',
+      'sales_so_draft',
+    ]);
     expect(k.some((x) => x.startsWith('pur_'))).toBe(false);
   });
 
@@ -107,6 +113,13 @@ describe('check access', () => {
     const out = svc.toDeptBlocks([check('prod_due_week', 3), check('prod_pro_close', 2)]);
     expect(out.depts[0]!.total).toBe(3);
     expect(out.depts[0]!.checks.map((x) => x.count)).toEqual([3, 2]);
+  });
+
+  it('sales_ready_dispatch stays out of the menu badge (ADR-347)', () => {
+    const check = (key: string, count: number) =>
+      ({ key, dept: 'sales', count, rows: [] }) as never;
+    const out = svc.toDeptBlocks([check('sales_ready_dispatch', 57), check('sales_overdue', 4)]);
+    expect(out.depts[0]!.total).toBe(4);
   });
 
   it('plan_pgrn_received keeps its own count but stays out of the menu badge', () => {
@@ -399,6 +412,28 @@ describe('phase 2 fragments render', () => {
       for (const col of ['row_key', 'is_late', 'x3']) expect(q).toContain(col);
       expect(q).not.toContain('CURRENT_DATE');
     }
+  });
+
+  it('sales_ready_dispatch: first Sales check, its title and Qty name', () => {
+    expect(svc.CHECK_DEFS[0]!.key).toBe('sales_ready_dispatch');
+    const none = { rows: [], total: 0, lateTotal: 0, dueTodayTotal: 0 };
+    expect(t.toCheck(find('sales_ready_dispatch'), none, c.today)).toMatchObject({
+      label: 'Ready in stock – pending dispatch',
+      head: ['SO No.', 'Client PO No.', 'Due Date'],
+      qtyHead: 'Ready Qty',
+    });
+  });
+
+  it('sales_ready_dispatch: closed orders stay in, short-closed lines out, stock shared once', () => {
+    const q = render(find('sales_ready_dispatch').query(c)).sql;
+    expect(q).toContain("so.status NOT IN ('draft', 'cancelled')");
+    expect(q).toContain("h.status NOT IN ('draft', 'cancelled')");
+    expect(q).toContain('sol.short_closed_at IS NULL');
+    expect(q).toContain('l.short_closed_at IS NULL');
+    expect(q).toContain('PARTITION BY d.item_id ORDER BY');
+    expect(q).toContain('PARTITION BY d.item_id, d.rev_id ORDER BY');
+    expect(q).toContain('bml.child_item_revision_id');
+    expect(q).toContain('v_item_stock_availability');
   });
 
   it('prod_pro_close sits right after prod_due_week and names its own columns', () => {

@@ -825,6 +825,8 @@ export async function getDispatchableSo(
       soCode: so.code,
       soInternalNo: so.internalSoNo,
       customer: so.customer,
+      // The SO's customer — the create screen reads GSTIN + Address from it.
+      clientId: so.clientId ?? null,
       lines: out,
     };
   });

@@ -156,11 +156,37 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
 
   // Operation dropdown depends on the selected JC's ops (legacy `_ncFillJC`,
   // HTML L22609). Reuses op-entry's enriched-ops hook (cross-module read hook).
-  const { data: jcOps } = useJcOpsEnriched(
+  const jcOpsQuery = useJcOpsEnriched(
     { jobCardId: selectedJcId || undefined },
     { enabled: !isEdit && Boolean(selectedJcId) },
   );
+  const jcOps = jcOpsQuery.data;
   const opsForJc = useMemo(() => (jcOps ?? []).slice().sort((a, b) => a.opSeq - b.opSeq), [jcOps]);
+  // ADR-346 — a new NC must name its Operation: the pieces are taken from that
+  // op's QC Pending (QC op) or Available (any other op). A JC with no ops at all
+  // cannot carry an NC, so Save stays off. Only once THIS JC's list has loaded
+  // (placeholderData keeps the previous JC's ops while the new one fetches).
+  const noOps =
+    !isEdit &&
+    Boolean(selectedJcId) &&
+    jcOpsQuery.isSuccess &&
+    !jcOpsQuery.isPlaceholderData &&
+    opsForJc.length === 0;
+  const selectedOpId = watch('jcOpId');
+  const selectedOp = selectedOpId ? opsForJc.find((o) => o.id === selectedOpId) : undefined;
+  // The most this op can give up to the NC. The server re-checks under lock.
+  const maxDeviated =
+    selectedOp == null
+      ? null
+      : // Same rule as the server: a QC op gives up from QC Pending; a process op
+        // with QC on from QC Pending, or from Available when QC Pending has no
+        // room (so the larger of the two); any other op from Available. The
+        // server also takes QC Hold off and names the bucket when it refuses.
+        selectedOp.opType === 'qc'
+        ? selectedOp.qcPending
+        : selectedOp.qcRequired
+          ? Math.max(selectedOp.qcPending, selectedOp.available)
+          : selectedOp.available;
 
   // NC No. is assigned by the server on save (NC series, like an ERPNext
   // naming series) — the form shows "Auto" and sends no code.
@@ -246,7 +272,8 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
       const payload: CreateNcRegisterInput = {
         ncDate: values.ncDate,
         jobCardId: values.jobCardId,
-        ...(values.jcOpId ? { jcOpId: values.jcOpId } : {}),
+        // ADR-346 — required; the hidden field's validate stops an empty one.
+        jcOpId: values.jcOpId ?? '',
         ...(values.opSeq != null && !Number.isNaN(values.opSeq)
           ? { opSeq: Number(values.opSeq) }
           : {}),
@@ -273,7 +300,7 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
   };
 
   const submit = handleSubmit(onValid);
-  useSaveShortcut(() => void submit(), !formState.isSubmitting);
+  useSaveShortcut(() => void submit(), !formState.isSubmitting && !noOps);
 
   return (
     <form onSubmit={submit}>
@@ -398,21 +425,31 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
 
                 <div className="form-grp">
                   <label className="form-label" htmlFor="jcOpId">
-                    Operation
+                    Operation<span className="req">★</span>
                   </label>
-                  {opsForJc.length > 0 ? (
+                  {noOps ? (
+                    <div className="form-error">
+                      This Job Card has no operations — an NC needs one
+                    </div>
+                  ) : (
                     <select
                       id="jcOpId"
                       className="innovic-select"
                       value={watch('jcOpId') ?? ''}
+                      disabled={!selectedJcId}
                       onChange={(e) => {
                         const opId = e.target.value;
                         const op = opsForJc.find((o) => o.id === opId);
-                        setValue('jcOpId', opId || undefined, { shouldDirty: true });
+                        setValue('jcOpId', opId || undefined, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
                         setValue('opSeq', op ? op.opSeq : undefined, { shouldDirty: true });
                         setValue('operationText', op ? op.operation : undefined, {
                           shouldDirty: true,
                         });
+                        // The cap moved with the op — re-check a Deviated already flagged.
+                        if (errors.rejectedQty) void form.trigger('rejectedQty');
                       }}
                     >
                       <option value="">
@@ -424,15 +461,16 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
                         </option>
                       ))}
                     </select>
-                  ) : (
-                    <input
-                      id="operationText"
-                      className="innovic-input"
-                      autoComplete="off"
-                      placeholder={selectedJcId ? 'No ops on this JC — type one' : 'Operation'}
-                      {...register('operationText')}
-                    />
                   )}
+                  <input
+                    type="hidden"
+                    {...register('jcOpId', {
+                      validate: (v) => Boolean(v) || 'Pick the Operation the pieces were found at.',
+                    })}
+                  />
+                  {errors.jcOpId?.message && !noOps ? (
+                    <div className="form-error">{errors.jcOpId.message}</div>
+                  ) : null}
                 </div>
                 <div className="form-grp">
                   <label className="form-label" htmlFor="operatorText">
@@ -474,9 +512,22 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
                       validate: (v) =>
                         !(v > 0)
                           ? 'Deviated must be more than 0.'
-                          : (qtyUomProblem(v, null, 'Deviated') ?? true),
+                          : // Job Card operations count whole pieces (the server refuses decimals).
+                            selectedOp != null && !Number.isInteger(v)
+                            ? 'Deviated must be whole pieces on a Job Card operation.'
+                            : selectedOp != null && maxDeviated != null && v > maxDeviated
+                              ? `Only ${maxDeviated} left on Op ${opSrNo(selectedOp.opSeq)} — Deviated cannot be more.`
+                              : (qtyUomProblem(v, null, 'Deviated') ?? true),
                     })}
                   />
+                  {maxDeviated != null ? (
+                    <div
+                      className="text3"
+                      style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-0)' }}
+                    >
+                      Max {maxDeviated}
+                    </div>
+                  ) : null}
                   {errors.rejectedQty?.message ? (
                     <div className="form-error">{errors.rejectedQty.message}</div>
                   ) : null}
@@ -556,7 +607,12 @@ export function NcRegisterForm(props: NcRegisterFormProps): React.JSX.Element {
             Cancel
           </button>
         ) : null}
-        <button type="submit" className="btn btn-primary" disabled={formState.isSubmitting}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={formState.isSubmitting || noOps}
+          title={noOps ? 'This Job Card has no operations — an NC needs one' : undefined}
+        >
           {formState.isSubmitting ? <Loader2 size={13} className="animate-spin" /> : null}
           {formState.isSubmitting
             ? 'Saving…'

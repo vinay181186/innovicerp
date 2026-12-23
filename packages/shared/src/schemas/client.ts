@@ -117,8 +117,16 @@ export interface BulkCreateClientsResponse extends MasterImportResult {
 export const clientSortFieldSchema = z.enum(['code', 'name']);
 export type ClientSortField = z.infer<typeof clientSortFieldSchema>;
 
+/** Which customer fields `search` looks in. Omitted / 'any' = the Customer
+ *  Master list's own columns (unchanged). 'gstin' = GSTIN only; 'address' =
+ *  Address, City, State and Pincode. Used by the SO / JWSO Customer · GSTIN ·
+ *  Address boxes, where each box searches its own field. */
+export const partySearchInSchema = z.enum(['any', 'gstin', 'address']);
+export type PartySearchIn = z.infer<typeof partySearchInSchema>;
+
 export const listClientsQuerySchema = z.object({
   search: z.string().min(1).max(100).optional(),
+  searchIn: partySearchInSchema.optional(),
   isActive: queryBoolean().optional(),
   sortBy: clientSortFieldSchema.optional(),
   sortDir: z.enum(['asc', 'desc']).optional(),

@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import { ActionLink } from '@/components/shared/action-link';
 import { useHistoryTab } from '@/components/shared/document-history';
 import { MasterItemNameNote } from '@/components/shared/master-item-name-note';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { undecidedChangesOf, usePendingEditForDoc } from '@/modules/document-edits/api';
 import {
   PendingChangeChip,
@@ -185,6 +186,25 @@ function CustomerDispatchDetailPage(): React.JSX.Element {
             />
             <ClusterFact num label="Dispatch Date" value={fmtDate(d.dispatchDate)} />
             <ClusterFact num label="Total Qty" value={`${d.totalQty} pcs`} />
+            {/* GSTIN · Customer Address (1 + 3) — the dispatch's SAVED legal copy
+                (owner D1); a dispatch made before 0186 has none → live master. */}
+            <PartyFacts
+              as="cluster"
+              kind="client"
+              id={d.clientId}
+              copy={
+                d.clientCopy
+                  ? {
+                      gstin: d.clientCopy.gstNumber,
+                      addressLine1: d.clientCopy.addressLine1,
+                      city: d.clientCopy.city,
+                      state: d.clientCopy.state,
+                      pincode: d.clientCopy.pincode,
+                    }
+                  : undefined
+              }
+              spans={{ address: 3 }}
+            />
           </Cluster>
           {/* The Item + Drawing Rev each line SHIPPED (ABC/1), linked to its drawing
               page — the challan below is a print preview and cannot carry links.

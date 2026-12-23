@@ -7,6 +7,7 @@
 import { computeGstTotals, type CreateJwInvoiceInput } from '@innovic/shared';
 import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { Modal, useToast } from '@/ui/feedback';
 import { SearchableSelect } from '@/ui/forms';
 import { todayLocal } from '@/lib/date';
@@ -57,6 +58,8 @@ export function NewJwInvoiceModal({
   const jwDetailQ = useJobWorkOrder(jwId ?? undefined);
   const jwLines = jwDetailQ.data?.lines ?? [];
   const gstPct = Number(jwDetailQ.data?.gstPercent ?? 0);
+  // The picked JWSO's customer — Customer · GSTIN · Customer Address, read-only.
+  const jwCustomer = jwId && jwDetailQ.data?.id === jwId ? jwDetailQ.data : null;
 
   // To Invoice (Returned − Invoiced) per line — the limit the server checks.
   const billableQ = useJwInvoiceableLines(jwId ?? undefined);
@@ -220,6 +223,14 @@ export function NewJwInvoiceModal({
             />
           </Field>
         </div>
+
+        <PartyFacts
+          kind="client"
+          id={jwCustomer?.clientId}
+          name={jwCustomer?.customerName}
+          show={['party', 'gstin', 'address']}
+          cellClassNames={{ party: '', gstin: '', address: 'form-span-2' }}
+        />
 
         <div style={{ gridColumn: 'span 2' }}>
           <Field

@@ -192,6 +192,14 @@ export async function reverseOpLog(
         `${row.logNo} was put back by an NC decision — correct it on that NC, not here.`,
       );
     }
+    // ADR-346 — an NC cancel put-back (nc-cancel.ts) belongs to its NC. The
+    // entry that took the pieces stays refused below while the NC row exists
+    // (cancelled too), so the pieces can never come back twice.
+    if (row.logNo.startsWith('NCX-')) {
+      throw new ValidationError(
+        `${row.logNo} put pieces back by cancelling NC ${row.logNo.slice(4)} — it cannot be reversed.`,
+      );
+    }
     if ((row.remarks ?? '').startsWith(INCOMING_QC_MIRROR_REMARK)) {
       throw new ValidationError(
         `${row.logNo} was written by Incoming QC on the GRN — correct it at Incoming QC.`,

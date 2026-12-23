@@ -40,6 +40,7 @@ import { jwDcKeys } from '@/modules/jw-dc/api';
 import { jwInvoicesKeys } from '@/modules/jw-invoices/api';
 import { jwReturnsKeys } from '@/modules/jw-returns/api';
 import { ncRegisterKeys } from '@/modules/nc-register/api';
+import { opEntryKeys } from '@/modules/op-entry/api';
 import { partyGrnKeys } from '@/modules/party-grn/api';
 import { partyMaterialIssuesKeys } from '@/modules/party-material-issues/api';
 import { partyMaterialsKeys } from '@/modules/party-materials/api';
@@ -48,6 +49,7 @@ import { plansKeys, stockReservationKeys } from '@/modules/plans/api';
 import { productionOrdersKeys } from '@/modules/production-orders/api';
 import { purchaseOrdersKeys } from '@/modules/purchase-orders/api';
 import { purchaseRequestsKeys } from '@/modules/purchase-requests/api';
+import { qcCommandKeys } from '@/modules/qc-command/api';
 import { salesOrdersKeys } from '@/modules/sales-orders/api';
 import { soPlanningKeys } from '@/modules/so-planning/api';
 import { stockCountKeys } from '@/modules/stock-counts/api';
@@ -89,6 +91,9 @@ function invalidateAfterCancel(qc: QueryClient): void {
     purchaseRequestsKeys.all,
     purchaseOrdersKeys.all,
     ncRegisterKeys.all,
+    // ADR-346 — a cancelled NC puts pieces back to QC Pending / Available.
+    qcCommandKeys.all,
+    opEntryKeys.all,
     partyMaterialsKeys.all,
     partyStockLedgerKeys.all,
     jcOpsBoardKeys.all,

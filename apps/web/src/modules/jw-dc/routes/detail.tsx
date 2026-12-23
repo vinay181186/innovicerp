@@ -22,6 +22,7 @@ import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { CancelDocDialog } from '@/modules/cancel-requests/components/cancel-doc-dialog';
 import { CancelPendingBanner } from '@/modules/cancel-requests/components/cancel-pending-banner';
 import { useHistoryTab } from '@/components/shared/document-history';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { runPrint } from '@/lib/print/preview-host';
@@ -281,6 +282,9 @@ function DetailGrid(props: { dc: JwDcOutwardDetail }): React.JSX.Element {
         <ClusterFact num label="Total Sent" value={`${dc.totalSentQty} pcs`} />
         <ClusterFact num label="Vehicle No." empty={!dc.vehicleNo} value={dc.vehicleNo ?? '—'} />
         <ClusterFact wrap label="Remarks" empty={!dc.remarks} value={dc.remarks ?? '—'} />
+        {/* GSTIN · Vendor Address (1 + 3) — live off the vendor master (the
+            same useVendor read this page already makes). */}
+        <PartyFacts as="cluster" kind="vendor" id={dc.vendorId} spans={{ address: 3 }} />
       </Cluster>
     </ClusterGrid>
   );

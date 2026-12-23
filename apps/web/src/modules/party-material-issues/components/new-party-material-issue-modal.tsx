@@ -10,6 +10,7 @@
 import { type CreatePartyMaterialIssueInput } from '@innovic/shared';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { Modal, useToast } from '@/ui/feedback';
 import { SearchableSelect } from '@/ui/forms';
 import { todayLocal } from '@/lib/date';
@@ -78,6 +79,9 @@ export function NewPartyMaterialIssueModal({
         : [],
     [jwDetailQ.data, jobWorkOrderId],
   );
+  // The picked JWSO's customer — Customer · GSTIN · Customer Address, read-only.
+  const jwDetail = jwDetailQ.data && jwDetailQ.data.id === jobWorkOrderId ? jwDetailQ.data : null;
+  const customerId = pickedJw?.clientId ?? jwDetail?.clientId ?? null;
 
   // Resolve the line: the JC's own source line; failing that the JWSO's only
   // line; failing that the line the user picks.
@@ -293,6 +297,14 @@ export function NewPartyMaterialIssueModal({
             />
           </Field>
         </div>
+
+        <PartyFacts
+          kind="client"
+          id={customerId}
+          name={jwDetail?.customerName}
+          show={['party', 'gstin', 'address']}
+          cellClassNames={{ party: '', gstin: '', address: 'form-span-2' }}
+        />
 
         <div style={{ gridColumn: 'span 2' }}>
           <Field label="JC No." required>

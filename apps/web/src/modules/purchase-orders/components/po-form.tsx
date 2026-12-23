@@ -46,17 +46,16 @@ import { useNavigate } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { VendorPicker } from '@/components/shared/vendor-picker';
 import { addDaysLocal, daysBetweenLocal, todayIst } from '@/lib/date';
 import { useExitConfirm } from '@/lib/exit-guard';
 import { useFormDraft } from '@/lib/use-form-draft';
-import { partyAddressLines } from '@/lib/print/company';
 import { useDocNumber } from '@/lib/use-doc-number';
 import { useLiveChangeNotice } from '@/lib/use-live-change-notice';
 import { useOpenedVersion } from '@/lib/use-opened-version';
 import { useSaveKey } from '@/lib/use-save-key';
 import { useMyCompany } from '@/modules/settings/api';
 import { useVendor, useVendorsList } from '@/modules/vendors/api';
+import { VendorLookupFields } from '@/modules/vendors/components/vendor-lookup-fields';
 import { Panel } from '@/ui/data';
 import { Banner, useToast } from '@/ui/feedback';
 import { FormField, FormGrid } from '@/ui/forms';
@@ -357,9 +356,6 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
       })
     : null;
   const vendorStateMissing = vendor != null && myCompany != null && taxType == null;
-  // Read-only Vendor Address beside the Vendor box — from the vendor master,
-  // the same vendor query as the preview above (no extra fetch).
-  const vendorAddress = vendor ? partyAddressLines(vendor).join(', ') || null : null;
   const money = orderFormTotalRows({ subtotal, gstPercent, taxType });
   // Keyed on the value the form OPENED with, so an old PO's odd rate stays on
   // the list after the buyer moves off it (and can be picked back).
@@ -730,43 +726,31 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
 
       <Panel title="PO Details">
         <FormGrid>
-          <VendorPicker
-            key={vendorSeedLabel}
-            id="pof-vendor"
-            className="form-grp f-lg"
-            labelText="Vendor"
+          {/* Vendor 4 + GSTIN 4 + Vendor Address 4 — linked: a pick in any box
+              fills the other two from the vendor master (owner 2026-12-23).
+              Only the vendor id is saved. Seeds / draft restore move `value`
+              from outside, which redraws all three boxes.
+
+              Changing the vendor is a CASCADE, not just a field edit: every
+              line's PR picker re-queries for the new vendor (the id flows down
+              as `headerVendorId`), and a line still holding the OLD vendor's PR
+              is named in the blocking banner — never wiped, that would throw
+              away typing. */}
+          <VendorLookupFields
+            idPrefix="pof-vendor"
             value={vendorId}
-            // Changing this is a CASCADE, not just a field edit: every line's PR
-            // picker re-queries for the new vendor (the id flows down as
-            // `headerVendorId`), and a line still holding the OLD vendor's PR is
-            // named in the blocking banner — never wiped, that would throw away
-            // typing.
-            onChange={(id, label) => {
-              setVendorPickedLabel(label);
+            onChange={(id, row) => {
+              setVendorPickedLabel(id && row ? `${row.code} — ${row.name}` : '');
               setValue('header.vendorId', id ?? undefined);
             }}
-            initialLabel={
-              vendorSeedLabel || (props.mode === 'edit' ? (props.detail.vendorName ?? '') : '')
+            fallbackLabel={
+              vendorSeedLabel ||
+              vendorPickedLabel ||
+              (props.mode === 'edit' ? (props.detail.vendorName ?? '') : '')
             }
+            required
             carriedText={vendorCodeText}
           />
-
-          {/* ADR-246 — from the vendor master, never typed. */}
-          <FormField label="Vendor Address" size="lg">
-            <div
-              className="text2"
-              title={vendorAddress ?? undefined}
-              style={{
-                fontSize: 'var(--fs-sm)',
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {vendorAddress ?? '—'}
-            </div>
-          </FormField>
 
           {/* standard (a buy) / job work (material out to a vendor) / service.
               'outsource' is dead — it behaves like standard — so it stays

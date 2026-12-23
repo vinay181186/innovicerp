@@ -68,6 +68,9 @@ export const dispatchableSoResponseSchema = z.object({
   /** ADR-207 — the SO's Internal SO No. (sales_orders.internal_so_no), read live. */
   soInternalNo: z.string().nullable().optional(),
   customer: z.string().nullable(),
+  /** The SO's customer (sales_orders.client_id) — the create screen reads its
+   *  GSTIN + Address read-only from the customer master. */
+  clientId: z.string().uuid().nullable(),
   lines: z.array(dispatchableLineSchema),
 });
 export type DispatchableSoResponse = z.infer<typeof dispatchableSoResponseSchema>;

@@ -45,6 +45,7 @@ import { diffFields } from '../../lib/audit-trail';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { assertJcOpWorkable } from '../../lib/jc-op-hold';
+import { nextOpLogNo } from '../../lib/op-log-no';
 import { polOf, polSql } from '../../lib/pol';
 import { drawingRevOf } from '../../lib/drawing-rev';
 import { loadQcProcessReport } from '../../lib/qc-process-report';
@@ -930,16 +931,9 @@ export function materialCapMessage(cap: MaterialCap, allowed: number, asked: num
   );
 }
 
-function nextLogNo(): string {
-  // Simple monotonic-ish marker; not unique by spec (ADR-011 #4 acknowledges
-  // legacy log_no duplicates). UUID PK is the addressable id.
-  const now = new Date();
-  const stamp = now
-    .toISOString()
-    .replace(/[-:T.Z]/g, '')
-    .slice(0, 14);
-  return `LOG-${stamp}`;
-}
+// Simple monotonic-ish marker; not unique by spec (ADR-011 #4). One writer of
+// the shape, shared with the manual NC reject (ADR-346).
+const nextLogNo = nextOpLogNo;
 
 // ─── The one production-log write path ─────────────────────────────────────
 //
@@ -1004,6 +998,62 @@ interface ProductionLogParams {
   /** Set by stopOp: when the stopped session began. Pieces made in a session
    *  started before the op was put on hold may still be recorded (ADR-291). */
   sessionStartedAt?: Date | undefined;
+}
+
+/**
+ * The steps after a production ('complete') op_log row is inserted — ONE copy
+ * (§20.1), used by writeProductionLog and by a manual NC's reject row
+ * (nc-register/manual-nc-reject.ts, ADR-346). Call after the insert, under the
+ * op's row lock.
+ */
+export async function afterProductionLogTx(
+  tx: DbTransaction,
+  args: { jcOpId: string; jobCardId: string; opSeq: number; logDate: string },
+  companyId: string,
+  user: AuthContext,
+): Promise<void> {
+  // After this insert, recompute availability — if we've consumed all
+  // available qty for this op, transition any active running_op to 'done'
+  // AND auto-set qcCallDate on the next QC op (mirrors legacy line 5471-5479).
+  const post = await loadAvailability(tx, args.jcOpId);
+  if (post.available === 0) {
+    await tx
+      .update(runningOps)
+      .set({ status: 'done', endedAt: new Date(), updatedBy: user.id })
+      .where(
+        and(
+          eq(runningOps.jcOpId, args.jcOpId),
+          eq(runningOps.companyId, companyId),
+          eq(runningOps.status, 'running'),
+        ),
+      );
+
+    // Look up the next op in the same JC; if it's a QC op without a
+    // qc_call_date, set it to today's log_date. Operators rely on this to
+    // know which QC ops are now ready to inspect.
+    const next = await tx
+      .select({
+        id: jcOps.id,
+        opType: jcOps.opType,
+        qcRequired: jcOps.qcRequired,
+        qcCallDate: jcOps.qcCallDate,
+      })
+      .from(jcOps)
+      .where(and(eq(jcOps.jobCardId, args.jobCardId), eq(jcOps.opSeq, args.opSeq + 1)))
+      .limit(1);
+    const nextOp = next[0];
+    if (nextOp && (nextOp.opType === 'qc' || nextOp.qcRequired) && !nextOp.qcCallDate) {
+      await tx
+        .update(jcOps)
+        .set({ qcCallDate: args.logDate, updatedBy: user.id })
+        .where(eq(jcOps.id, nextOp.id));
+    }
+
+    // T-033: cascade SO/JW line + header auto-close when this insert
+    // brings the JC to v_jc_status.computed_status='complete'. Idempotent;
+    // no-op for source-less JCs or already-closed lines.
+    await tryCascadeJcComplete(tx, args.jobCardId, user);
+  }
 }
 
 async function writeProductionLog(
@@ -1104,48 +1154,12 @@ async function writeProductionLog(
     })
     .returning();
 
-  // After this insert, recompute availability — if we've consumed all
-  // available qty for this op, transition any active running_op to 'done'
-  // AND auto-set qcCallDate on the next QC op (mirrors legacy line 5471-5479).
-  const post = await loadAvailability(tx, input.jcOpId);
-  if (post.available === 0) {
-    await tx
-      .update(runningOps)
-      .set({ status: 'done', endedAt: new Date(), updatedBy: user.id })
-      .where(
-        and(
-          eq(runningOps.jcOpId, input.jcOpId),
-          eq(runningOps.companyId, companyId),
-          eq(runningOps.status, 'running'),
-        ),
-      );
-
-    // Look up the next op in the same JC; if it's a QC op without a
-    // qc_call_date, set it to today's log_date. Operators rely on this to
-    // know which QC ops are now ready to inspect.
-    const next = await tx
-      .select({
-        id: jcOps.id,
-        opType: jcOps.opType,
-        qcRequired: jcOps.qcRequired,
-        qcCallDate: jcOps.qcCallDate,
-      })
-      .from(jcOps)
-      .where(and(eq(jcOps.jobCardId, op.jobCardId), eq(jcOps.opSeq, op.opSeq + 1)))
-      .limit(1);
-    const nextOp = next[0];
-    if (nextOp && (nextOp.opType === 'qc' || nextOp.qcRequired) && !nextOp.qcCallDate) {
-      await tx
-        .update(jcOps)
-        .set({ qcCallDate: input.logDate, updatedBy: user.id })
-        .where(eq(jcOps.id, nextOp.id));
-    }
-
-    // T-033: cascade SO/JW line + header auto-close when this insert
-    // brings the JC to v_jc_status.computed_status='complete'. Idempotent;
-    // no-op for source-less JCs or already-closed lines.
-    await tryCascadeJcComplete(tx, op.jobCardId, user);
-  }
+  await afterProductionLogTx(
+    tx,
+    { jcOpId: input.jcOpId, jobCardId: op.jobCardId, opSeq: op.opSeq, logDate: input.logDate },
+    companyId,
+    user,
+  );
 
   const row = inserted[0]!;
 
@@ -1294,6 +1308,163 @@ export async function submitOpLog(input: SubmitOpLogInput, user: AuthContext): P
   });
 }
 
+/**
+ * The steps after a QC op_log row is inserted — ONE copy (§20.1), used by
+ * submitQcLog and by a manual NC's reject row (nc-register/manual-nc-reject.ts,
+ * ADR-346). Order kept exactly as submitQcLog had it: recovery cascade → stock
+ * credit (accepted > 0 only) → JC complete up the chain → close the qc_call task
+ * once QC Pending is 0. Call after the insert (and after any NC it raised),
+ * under the op's row lock.
+ */
+export async function afterQcLogTx(
+  tx: DbTransaction,
+  args: {
+    jobCardId: string;
+    jcOpId: string;
+    opSeq: number;
+    jcCode: string | undefined;
+    acceptedQty: number;
+    rejectedQty: number;
+    qcLogId: string;
+    logDate: string;
+    shift: string;
+  },
+  companyId: string,
+  user: AuthContext,
+): Promise<void> {
+  // Recovery QC cascade (design §4): on a rework/repair child whose LAST op
+  // this is, credit the parent NC (cleared += accepted, failed += rejected),
+  // re-inject the accepted pieces into the parent route at the origin op,
+  // and close the NC once its whole qty is accounted for. Unconditional call:
+  // the helper is a no-op for an ordinary job card and for a non-terminal
+  // op, and keeping the branch inside it means one place decides what a
+  // "recovery QC" is.
+  await onRecoveryJobCardQc(
+    tx,
+    {
+      jobCardId: args.jobCardId,
+      jcOpId: args.jcOpId,
+      acceptedQty: args.acceptedQty,
+      rejectedQty: args.rejectedQty,
+      qcLogId: args.qcLogId,
+      logDate: args.logDate,
+      shift: args.shift,
+    },
+    companyId,
+    user,
+  );
+
+  // Finished stock must be credited exactly ONCE per piece (ADR-069). On a
+  // recovery child the accepted pieces do not stop here: the cascade above
+  // has just put them back into the PARENT route at the origin op, and the
+  // parent's own terminal QC will credit them when they get there. Crediting
+  // them now as well would count every recovered piece twice. The one case
+  // where the child IS the last inspection the pieces will ever get is when
+  // the origin op is the parent's terminal op — the re-injected op_log row
+  // is written directly, not through submitQcLog, so nothing else credits
+  // them and the child must. The rule lives in recoveryChildCreditsStock
+  // (op-entry/qc-stock-cascade.ts) and is shared with incoming-qc's mirror
+  // (mirrorIncomingQcOntoNextQcOp) so the two writers cannot drift.
+  const creditsStock = await recoveryChildCreditsStock(tx, companyId, args.jobCardId);
+
+  // T-040f: stock cascade — if this QC log is against the LAST op of the
+  // JC AND qty (accepted) > 0, write a store_transactions IN row crediting
+  // the JC's item. Mirrors legacy stock-add at HTML L3923-3940. No-op when
+  // the op isn't the last or accepted qty is 0.
+  if (args.acceptedQty > 0 && args.jcCode && creditsStock) {
+    await tryApplyQcStockCascade(
+      tx,
+      {
+        companyId,
+        jobCardId: args.jobCardId,
+        jcCode: args.jcCode,
+        opSeq: args.opSeq,
+        acceptedQty: args.acceptedQty,
+        txnDate: args.logDate,
+      },
+      user,
+    );
+  }
+
+  // Cascade: if this QC log brings the JC to complete (last QC op resolved),
+  // close the source SO/JW line + header. Idempotent; no-op for source-less
+  // JCs or already-closed lines.
+  //
+  // Walks the WHOLE ancestor chain (child → parent → grandparent …), not
+  // just this JC: a recovery child's re-injected pieces can be the ones
+  // that bring ANY ancestor to complete (the recovery cascade above writes
+  // the re-inject op_log row on every ancestor's origin op directly, never
+  // through this function), so nothing else would run their close checks.
+  // Checking only the immediate parent left a grandparent stuck at
+  // `complete` with no closed_at (QC-NC audit 2026-09-21, gap 2). For an
+  // ordinary JC (no parent) this is exactly one cascade call, as before.
+  await cascadeJcCompleteUpChain(tx, args.jobCardId, user);
+
+  // ADR-190 — a task raised against this QC call closes itself once the
+  // call has nothing left to inspect. A partial inspection leaves it open.
+  const pendRows = (await tx.execute(sql`
+    SELECT qc_pending AS "qcPending" FROM public.v_jc_op_status
+    WHERE jc_op_id = ${args.jcOpId}::uuid
+  `)) as unknown as Array<{ qcPending: number | string | null }>;
+  if (Number(pendRows[0]?.qcPending ?? 0) <= 0) {
+    await autoCloseLinkedTasks(
+      tx,
+      {
+        companyId,
+        refTypes: ['qc_call'],
+        refId: args.jcOpId,
+        doneLabel: `QC call ${args.jcCode ?? ''} Op #${opSrNo(args.opSeq)} inspected`,
+      },
+      user,
+    );
+  }
+}
+
+/** Stamp jc_ops.qc_attended_date = the QC date, and backfill qc_call_date when
+ * blank (legacy L3909-3913: most recent prior op's complete log date, fallback
+ * the QC date). Used by submitQcLog and the manual NC (ADR-346), before the
+ * insert, under the op's row lock. */
+export async function stampQcDatesTx(
+  tx: DbTransaction,
+  op: { id: string; jobCardId: string; opSeq: number; qcCallDate: string | null },
+  logDate: string,
+  user: AuthContext,
+): Promise<void> {
+  let resolvedCallDate: string = op.qcCallDate ?? logDate;
+  if (!op.qcCallDate) {
+    const priorRows = await tx.execute(sql`
+      SELECT l.log_date::text AS log_date
+      FROM public.op_log l
+      JOIN public.jc_ops o ON o.id = l.jc_op_id
+      WHERE o.job_card_id = ${op.jobCardId}::uuid
+        AND o.op_seq < ${op.opSeq}
+        AND l.log_type = 'complete'
+      ORDER BY l.log_date DESC
+      LIMIT 1
+    `);
+    const priorDate = (priorRows as unknown as Array<{ log_date: string }>)[0]?.log_date;
+    if (priorDate) resolvedCallDate = priorDate;
+  }
+
+  // Update jc_ops dates. Skip the call-date column when it was already set
+  // so we don't churn updated_at on every QC log.
+  if (op.qcCallDate) {
+    await tx
+      .update(jcOps)
+      .set({ qcAttendedDate: logDate, updatedBy: user.id })
+      .where(eq(jcOps.id, op.id));
+  } else {
+    await tx
+      .update(jcOps)
+      .set({
+        qcCallDate: resolvedCallDate,
+        qcAttendedDate: logDate,
+        updatedBy: user.id,
+      })
+      .where(eq(jcOps.id, op.id));
+  }
+}
+
 // QC inspection submit (T-040d per ADR-025). Mirrors legacy submitQcLog
 // at HTML L3893-3957. Writes log_type='qc' with qty (accepted) + reject_qty
 // against a qc-bearing op (op_type='qc' OR qc_required=true).
@@ -1378,41 +1549,7 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
       await placeQcHoldTx(tx, companyId, target, holdQty, input.holdReason, user);
     }
 
-    // Backfill qc_call_date if null. Legacy L3909-3913: most recent prior op's
-    // complete log date, fallback to today's log_date.
-    let resolvedCallDate: string = op.qcCallDate ?? input.logDate;
-    if (!op.qcCallDate) {
-      const priorRows = await tx.execute(sql`
-        SELECT l.log_date::text AS log_date
-        FROM public.op_log l
-        JOIN public.jc_ops o ON o.id = l.jc_op_id
-        WHERE o.job_card_id = ${op.jobCardId}::uuid
-          AND o.op_seq < ${op.opSeq}
-          AND l.log_type = 'complete'
-        ORDER BY l.log_date DESC
-        LIMIT 1
-      `);
-      const priorDate = (priorRows as unknown as Array<{ log_date: string }>)[0]?.log_date;
-      if (priorDate) resolvedCallDate = priorDate;
-    }
-
-    // Update jc_ops dates. Skip the call-date column when it was already set
-    // so we don't churn updated_at on every QC log.
-    if (op.qcCallDate) {
-      await tx
-        .update(jcOps)
-        .set({ qcAttendedDate: input.logDate, updatedBy: user.id })
-        .where(eq(jcOps.id, input.jcOpId));
-    } else {
-      await tx
-        .update(jcOps)
-        .set({
-          qcCallDate: resolvedCallDate,
-          qcAttendedDate: input.logDate,
-          updatedBy: user.id,
-        })
-        .where(eq(jcOps.id, input.jcOpId));
-    }
+    await stampQcDatesTx(tx, op, input.logDate, user);
 
     // Insert the QC log.
     const inserted = await tx
@@ -1560,18 +1697,13 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
       );
     }
 
-    // Recovery QC cascade (design §4): on a rework/repair child whose LAST op
-    // this is, credit the parent NC (cleared += accepted, failed += rejected),
-    // re-inject the accepted pieces into the parent route at the origin op,
-    // and close the NC once its whole qty is accounted for. Unconditional call:
-    // the helper is a no-op for an ordinary job card and for a non-terminal
-    // op, and keeping the branch inside it means one place decides what a
-    // "recovery QC" is.
-    await onRecoveryJobCardQc(
+    await afterQcLogTx(
       tx,
       {
         jobCardId: op.jobCardId,
         jcOpId: input.jcOpId,
+        opSeq: op.opSeq,
+        jcCode,
         acceptedQty: input.qty,
         rejectedQty: input.rejectQty,
         qcLogId: row.id,
@@ -1581,71 +1713,6 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
       companyId,
       user,
     );
-
-    // Finished stock must be credited exactly ONCE per piece (ADR-069). On a
-    // recovery child the accepted pieces do not stop here: the cascade above
-    // has just put them back into the PARENT route at the origin op, and the
-    // parent's own terminal QC will credit them when they get there. Crediting
-    // them now as well would count every recovered piece twice. The one case
-    // where the child IS the last inspection the pieces will ever get is when
-    // the origin op is the parent's terminal op — the re-injected op_log row
-    // is written directly, not through submitQcLog, so nothing else credits
-    // them and the child must. The rule lives in recoveryChildCreditsStock
-    // (op-entry/qc-stock-cascade.ts) and is shared with incoming-qc's mirror
-    // (mirrorIncomingQcOntoNextQcOp) so the two writers cannot drift.
-    const creditsStock = await recoveryChildCreditsStock(tx, companyId, op.jobCardId);
-
-    // T-040f: stock cascade — if this QC log is against the LAST op of the
-    // JC AND qty (accepted) > 0, write a store_transactions IN row crediting
-    // the JC's item. Mirrors legacy stock-add at HTML L3923-3940. No-op when
-    // the op isn't the last or accepted qty is 0.
-    if (input.qty > 0 && jcCode && creditsStock) {
-      await tryApplyQcStockCascade(
-        tx,
-        {
-          companyId,
-          jobCardId: op.jobCardId,
-          jcCode,
-          opSeq: op.opSeq,
-          acceptedQty: input.qty,
-          txnDate: input.logDate,
-        },
-        user,
-      );
-    }
-
-    // Cascade: if this QC log brings the JC to complete (last QC op resolved),
-    // close the source SO/JW line + header. Idempotent; no-op for source-less
-    // JCs or already-closed lines.
-    //
-    // Walks the WHOLE ancestor chain (child → parent → grandparent …), not
-    // just this JC: a recovery child's re-injected pieces can be the ones
-    // that bring ANY ancestor to complete (the recovery cascade above writes
-    // the re-inject op_log row on every ancestor's origin op directly, never
-    // through this function), so nothing else would run their close checks.
-    // Checking only the immediate parent left a grandparent stuck at
-    // `complete` with no closed_at (QC-NC audit 2026-09-21, gap 2). For an
-    // ordinary JC (no parent) this is exactly one cascade call, as before.
-    await cascadeJcCompleteUpChain(tx, op.jobCardId, user);
-
-    // ADR-190 — a task raised against this QC call closes itself once the
-    // call has nothing left to inspect. A partial inspection leaves it open.
-    const pendRows = (await tx.execute(sql`
-      SELECT qc_pending AS "qcPending" FROM public.v_jc_op_status
-      WHERE jc_op_id = ${input.jcOpId}::uuid
-    `)) as unknown as Array<{ qcPending: number | string | null }>;
-    if (Number(pendRows[0]?.qcPending ?? 0) <= 0) {
-      await autoCloseLinkedTasks(
-        tx,
-        {
-          companyId,
-          refTypes: ['qc_call'],
-          refId: input.jcOpId,
-          doneLabel: `QC call ${jcCode ?? ''} Op #${opSrNo(op.opSeq)} inspected`,
-        },
-        user,
-      );
-    }
 
     // Audit emit. Single OP_QC action with both qtys in detail (one log can
     // carry both per legacy; splitting into _ACCEPT/_REJECT loses the link).

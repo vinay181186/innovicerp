@@ -46,6 +46,9 @@ export const invoiceableSoResponseSchema = z.object({
   /** ADR-207 — the SO's Internal SO No. (sales_orders.internal_so_no), read live. */
   soInternalNo: z.string().nullable().optional(),
   customer: z.string().nullable(),
+  /** The SO's customer (sales_orders.client_id) — the create screen reads its
+   *  GSTIN + Address read-only from the customer master. */
+  clientId: z.string().uuid().nullable(),
   clientGst: z.string().nullable(),
   /** The SO's GST % (sales_orders.gst_percent) — the new invoice's default
    *  GST %, never a hard-coded 18 (ADR-188). */

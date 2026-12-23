@@ -1,18 +1,21 @@
-// Row 2 of every GRN header grid — WHO DELIVERED IT.
+// Rows 2-3 of every GRN header grid — WHO DELIVERED IT.
 //
-// One cluster, four cells: Vendor (two) · Vendor Code · GSTIN. It was written
-// out four times, byte for byte, in the three create forms and the edit form,
-// and so was the `useVendor` read behind it. One copy, one answer: Vendor Code
-// and GSTIN come off the vendor master through the same hook the GRN detail
-// page uses, so the receipt screens and the saved GRN can never show different
-// codes for one vendor. GSTIN prints today and had never been on screen at all.
+// The create screens (against PO / DC / NC): Vendor (two) · Vendor Code ·
+// GSTIN, then Vendor Address on its own continuation row. It was written out
+// four times, byte for byte, in the three create forms and the edit form, and
+// so was the `useVendor` read behind it. One copy, one answer: Vendor Code,
+// GSTIN and Address come off the vendor master through the same hook the GRN
+// detail page uses, so the receipt screens and the saved GRN can never show
+// different codes for one vendor.
 //
-// The Vendor cell itself differs by SCREEN, not by vendor: the three create
-// screens derive it from the picked source document and show a fact, the edit
-// screen lets it be changed and shows a picker. That arrives as the `vendor`
-// slot — this component does not know, and must not ask, which screen it is on.
+// The edit screen lets the vendor be changed: it hands in `lookup`, the three
+// linked boxes Vendor (two) · GSTIN · Vendor Address (VendorLookupFields), as
+// the first row; the continuation row then carries only Vendor Code, so GSTIN
+// and Address are never shown twice. This component does not know, and must
+// not ask, which screen it is on — it reads the props.
 
 import type { ReactNode } from 'react';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { useVendor } from '@/modules/vendors/api';
 import { Cluster, ClusterFact } from '@/ui/forms';
 
@@ -22,19 +25,16 @@ export interface GrnVendorClusterProps {
   vendorId?: string | null | undefined;
   /** The vendor's NAME, for the read-only Vendor cell this component then
    *  builds itself (the three create screens derive it from the picked source
-   *  document). Ignored when `vendor` is given. */
+   *  document). Ignored when `lookup` is given. */
   vendorLabel?: string | undefined;
   /** What the Vendor cell says when `vendorLabel` is empty — where the name is
    *  going to come FROM, e.g. "— from the PO —". */
   vendorFrom?: string | undefined;
-  /** A Vendor cell built by the caller, two of the row's four, for a screen
-   *  where the vendor is CHANGEABLE: the edit screen passes its <VendorPicker>
-   *  carrying `className="form-grp cl-span-2"`. Given this, `vendorLabel` and
-   *  `vendorFrom` are not read. Either way the row comes out full.
-   *
-   *  The component takes the cell, or the name, as a PROP; it never asks which
-   *  screen it is on. */
-  vendor?: ReactNode;
+  /** The edit screen's linked Vendor · GSTIN · Vendor Address boxes
+   *  (VendorLookupFields with `cellClassNames` party `cl-span-2`) — a full row
+   *  of four cells. Given this, `vendorLabel` / `vendorFrom` are not read and
+   *  the GSTIN / Address facts are not drawn (the boxes already show them). */
+  lookup?: ReactNode;
   /** Shown in the Vendor Code cell when the vendor is NOT in the master — the
    *  document's own `vendorCodeText` snapshot, or the edit screen's free-text
    *  box for it. A string is rendered as the fact's value; a node is rendered
@@ -46,11 +46,11 @@ export function GrnVendorCluster({
   vendorId,
   vendorLabel = '',
   vendorFrom,
-  vendor,
+  lookup,
   codeFallback,
 }: GrnVendorClusterProps): React.JSX.Element {
   // One fetch per screen, deduped by TanStack Query against the detail page's
-  // own read of the same vendor.
+  // own read of the same vendor (PartyFacts reads the same query key).
   const { data: master } = useVendor(vendorId || undefined);
   const code = master?.code ?? null;
   const gstin = master?.gstNumber ?? null;
@@ -62,9 +62,31 @@ export function GrnVendorCluster({
   const fallbackText = typeof codeFallback === 'string' ? codeFallback : null;
   const shown = linked ? code : fallbackText;
 
+  const codeCell =
+    !linked && fallbackIsCell ? (
+      codeFallback
+    ) : (
+      <ClusterFact
+        label="Vendor Code"
+        num
+        value={shown ?? '—'}
+        empty={!shown}
+        {...(shown ? { title: shown } : {})}
+      />
+    );
+
+  if (lookup !== undefined) {
+    return (
+      <>
+        <Cluster name="Vendor">{lookup}</Cluster>
+        <Cluster name={null}>{codeCell}</Cluster>
+      </>
+    );
+  }
+
   return (
-    <Cluster name="Vendor">
-      {vendor ?? (
+    <>
+      <Cluster name="Vendor">
         <ClusterFact
           label="Vendor"
           span={2}
@@ -72,25 +94,24 @@ export function GrnVendorCluster({
           empty={!vendorLabel}
           {...(vendorLabel ? { title: vendorLabel } : {})}
         />
-      )}
-      {!linked && fallbackIsCell ? (
-        codeFallback
-      ) : (
+        {codeCell}
         <ClusterFact
-          label="Vendor Code"
+          label="GSTIN"
           num
-          value={shown ?? '—'}
-          empty={!shown}
-          {...(shown ? { title: shown } : {})}
+          value={gstin ?? '—'}
+          empty={!gstin}
+          {...(gstin ? { title: gstin } : {})}
         />
-      )}
-      <ClusterFact
-        label="GSTIN"
-        num
-        value={gstin ?? '—'}
-        empty={!gstin}
-        {...(gstin ? { title: gstin } : {})}
-      />
-    </Cluster>
+      </Cluster>
+      <Cluster name={null}>
+        <PartyFacts
+          kind="vendor"
+          id={vendorId || null}
+          show={['address']}
+          as="cluster"
+          spans={{ address: 4 }}
+        />
+      </Cluster>
+    </>
   );
 }

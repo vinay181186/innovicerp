@@ -86,6 +86,61 @@ describe('clients service', () => {
     expect(result.clients.every((c) => c.companyId === admin.companyId)).toBe(true);
   });
 
+  // The SO / JWSO GSTIN and Address boxes search one field each (searchIn).
+  // GSTIN / address are set straight on the rows so the test does not depend on
+  // the GSTIN checksum or the Master Rules mode.
+  it("listClients searchIn='gstin' matches GSTIN only", async () => {
+    const hit = await service.createClient(
+      { code: `${TEST_PREFIX}GST-HIT`, name: 'Gstin Hit', isActive: true },
+      admin,
+    );
+    const nameOnly = await service.createClient(
+      { code: `${TEST_PREFIX}GST-MISS`, name: 'ZQ9T017GSTX Name', isActive: true },
+      admin,
+    );
+    await db.update(clients).set({ gstNumber: '24ZQ9T017GSTX1Z5' }).where(eq(clients.id, hit.id));
+    const result = await service.listClients(
+      { search: 'zq9t017gstx', searchIn: 'gstin', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(result.clients.some((c) => c.id === hit.id)).toBe(true);
+    expect(result.clients.some((c) => c.id === nameOnly.id)).toBe(false);
+    expect(result.clients.every((c) => c.companyId === admin.companyId)).toBe(true);
+  });
+
+  it("listClients searchIn='address' matches address, city, state and pincode", async () => {
+    const byCity = await service.createClient(
+      { code: `${TEST_PREFIX}ADR-CITY`, name: 'Address City', isActive: true },
+      admin,
+    );
+    const byPin = await service.createClient(
+      { code: `${TEST_PREFIX}ADR-PIN`, name: 'Address Pin', isActive: true },
+      admin,
+    );
+    const nameOnly = await service.createClient(
+      { code: `${TEST_PREFIX}ADR-MISS`, name: 'T017ADRTOWN Name', isActive: true },
+      admin,
+    );
+    await db.update(clients).set({ city: 'T017ADRTOWN' }).where(eq(clients.id, byCity.id));
+    await db
+      .update(clients)
+      .set({ addressLine1: 'Plot 1', pincode: '917017' })
+      .where(eq(clients.id, byPin.id));
+
+    const byCityResult = await service.listClients(
+      { search: 't017adrtown', searchIn: 'address', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(byCityResult.clients.some((c) => c.id === byCity.id)).toBe(true);
+    expect(byCityResult.clients.some((c) => c.id === nameOnly.id)).toBe(false);
+
+    const byPinResult = await service.listClients(
+      { search: '917017', searchIn: 'address', limit: 50, offset: 0 },
+      admin,
+    );
+    expect(byPinResult.clients.some((c) => c.id === byPin.id)).toBe(true);
+  });
+
   it('updateClient changes fields and bumps updatedBy', async () => {
     const created = await service.createClient(
       { code: `${TEST_PREFIX}U1`, name: 'Original', isActive: true },

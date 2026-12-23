@@ -43,6 +43,7 @@ import { z } from 'zod';
 import { useLinkOpen } from '@/lib/use-link-open';
 import { useCanOpen } from '@/components/shared/action-link';
 import { useHistoryTab } from '@/components/shared/document-history';
+import { PartyFacts } from '@/components/shared/party-facts';
 import { RelatedDocsTabs } from '@/components/shared/related-docs-tabs';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
@@ -328,6 +329,22 @@ function InvoiceDetailPage(): React.JSX.Element {
               label="Place of Supply"
               empty={!inv.placeOfSupply}
               value={inv.placeOfSupply ? placeOfSupplyLabel(inv.placeOfSupply) : '—'}
+            />
+            {/* GSTIN · Customer Address (1 + 3) — the invoice's SAVED legal copy
+                (owner D1); the server already falls back to the live master for
+                an invoice raised before 0186, so no fetch here. */}
+            <PartyFacts
+              as="cluster"
+              kind="client"
+              id={null}
+              copy={{
+                gstin: inv.clientGst,
+                addressLine1: inv.clientAddressLine1,
+                city: inv.clientCity,
+                state: inv.clientState,
+                pincode: inv.clientPincode,
+              }}
+              spans={{ address: 3 }}
             />
           </Cluster>
           {billFacts.length > 0 ? <MoneyCluster name="Bill" facts={billFacts} /> : null}
