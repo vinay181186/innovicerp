@@ -1055,9 +1055,17 @@ function JcStatusEditForm({
         </Banner>
       ) : null}
 
+      {/* The figure columns read the op flow: a failed read must not look like
+          "nothing produced" (CLAUDE.md §22.2.8) — same words as the detail tab. */}
+      {opFlow.isError ? (
+        <Banner tone="error">
+          {opFlow.error instanceof Error ? opFlow.error.message : 'Could not load the op qty flow.'}
+        </Banner>
+      ) : null}
       <JcEditOpsTable
         ops={ops}
         enrichedById={enrichedById}
+        flowOps={opFlow.data?.ops ?? []}
         logsByOp={logsByOp}
         shared={{
           machines,

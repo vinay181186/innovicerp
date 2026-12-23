@@ -2,15 +2,20 @@
 // panel (the detail page's Operations panel, jc-ops-table.tsx, with inputs).
 //
 // Column order follows the detail table — ▸ · Op · the operation and where it
-// runs · its figures · Op Status · ⋯ — with the fields this page edits in the
-// row and the rest behind ▸. The detail page's 10 quantity columns are not
-// repeated here (they are not editable and would leave the Operation box no
-// room at 1280); the figures the old edit card showed (Completed, Pending, QC
-// Pending, At Vendor, Back from Vendor) are in each row's ▸.
+// runs · the fields this page edits · its figures · Op Status · ⋯. The figures
+// are the detail page's own cells (jc-ops-qty-cells.tsx, shared with View):
+// "At this operation" Input … Pending and "With vendor (outsource)" Sent to
+// Vendor … At Vendor, then Check — read from the same op-flow read, so Edit and
+// View show the same numbers for a saved op; a row added here shows "—". The
+// table is wider than the screen, so it scrolls sideways with ▸ · Op ·
+// Operation held on the left. View's Next Step column is left out on purpose:
+// it leaves the page, and the unsaved edits here would be lost.
 //
 // The panel bar carries the count and the three Add buttons the old
 // "Operations Detail" bar had, with the same words.
 import type { JcOpEnriched, OpLog } from '@innovic/shared';
+import { useMemo } from 'react';
+import type { OpFlowRow } from '@/modules/flow-views/types';
 import { Panel } from '@/ui/data';
 import { endsWithPinnedFinalQc } from '../lib/jc-pinned-final-qc';
 import {
@@ -35,6 +40,7 @@ type Shared = Pick<
 export function JcEditOpsTable({
   ops,
   enrichedById,
+  flowOps,
   logsByOp,
   shared,
   openKeys,
@@ -51,6 +57,9 @@ export function JcEditOpsTable({
 }: {
   ops: JcOpEditValues[];
   enrichedById: Map<string, JcOpEnriched>;
+  /** The op-flow figures (useOpFlow) — the same read the detail page's
+   *  Operations table uses; matched to a saved op by `jcOpId`. */
+  flowOps: OpFlowRow[];
   /** Every loaded log per op, latest first. */
   logsByOp: Map<string, OpLog[]>;
   shared: Shared;
@@ -69,6 +78,7 @@ export function JcEditOpsTable({
   onRemove: (i: number) => void;
   onOutsourceBalance: (i: number) => void;
 }): React.JSX.Element {
+  const flowById = useMemo(() => new Map(flowOps.map((f) => [f.jcOpId, f])), [flowOps]);
   const opCount = ops.filter((o) => o.opType !== 'qc').length;
   const qcCount = ops.filter((o) => o.opType === 'qc').length;
   // ADR-227: a routing that ends in the system-added Final Inspection keeps it
@@ -154,35 +164,101 @@ export function JcEditOpsTable({
         </>
       }
     >
-      <div className="tbl-wrap">
+      <div className="tbl-wrap jc-edit-ops-wrap">
         <table className="innovic-table tbl-edit tbl-fixed tbl-nofreeze jc-ops-table jc-edit-ops">
-          {/* Fixed widths; Operation takes what is left. */}
+          {/* Fixed widths; the table is wider than the panel and scrolls
+              sideways with ▸ · Op · Operation pinned (jc-edit.css). */}
           <colgroup>
             <col style={{ width: 26 }} />
             <col style={{ width: 44 }} />
-            <col />
-            <col style={{ width: 96 }} />
-            <col style={{ width: 184 }} />
-            <col style={{ width: 136 }} />
-            <col style={{ width: 96 }} />
-            <col style={{ width: 148 }} />
-            <col style={{ width: 116 }} />
+            <col style={{ width: 170 }} />
+            <col style={{ width: 110 }} />
+            <col style={{ width: 190 }} />
+            <col style={{ width: 86 }} />
+            <col style={{ width: 100 }} />
+            <col style={{ width: 120 }} />
+            {/* At this operation */}
+            <col style={{ width: 60 }} />
+            <col style={{ width: 60 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 70 }} />
+            {/* With vendor (outsource) */}
+            <col style={{ width: 70 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 84 }} />
+            <col style={{ width: 76 }} />
+            <col style={{ width: 64 }} />
+            {/* Check · Op Status · ⋯ */}
+            <col style={{ width: 60 }} />
+            <col style={{ width: 110 }} />
             <col style={{ width: 36 }} />
           </colgroup>
           <thead>
+            {/* Group heads — the detail table's (jc-ops-table.tsx). */}
+            <tr className="dt-head-groups">
+              <th colSpan={3} className="jc-edit-pin jc-edit-pin-edge" />
+              <th colSpan={5} />
+              <th colSpan={7} className="th-ctr vsep">
+                At this operation
+              </th>
+              <th colSpan={5} className="th-ctr vsep jc-ops-gv">
+                With vendor (outsource)
+              </th>
+              <th colSpan={3} className="vsep" />
+            </tr>
             <tr>
-              <th className="th-ctr" aria-label="Expand" />
-              <th className="th-ctr">Op</th>
-              <th>
+              <th className="th-ctr jc-edit-pin" aria-label="Expand" />
+              <th className="th-ctr jc-edit-pin jc-edit-pin-1">Op</th>
+              <th className="jc-edit-pin jc-edit-pin-2 jc-edit-pin-edge">
                 Operation<span className="req">★</span>
               </th>
               <th>Group</th>
               <th>
                 Machine / Vendor<span className="req">★</span>
               </th>
-              <th className="th-num">Cycle Time (min)</th>
+              <th className="th-num">
+                Cycle Time
+                <br />
+                (min)
+              </th>
               <th>Program</th>
               <th className="th-ctr">Outsource</th>
+              <th className="th-num vsep">Input</th>
+              <th className="th-num vsep">Done</th>
+              <th className="th-num jc-ops-h-good">Accepted</th>
+              <th className="th-num vsep jc-ops-h-warn">
+                Deviated
+                <br />
+                (NC)
+              </th>
+              <th className="th-num">Reworked</th>
+              <th className="th-num jc-ops-h-bad">Rejected</th>
+              <th className="th-num vsep">Pending</th>
+              <th className="th-num vsep">
+                Sent to
+                <br />
+                Vendor
+              </th>
+              <th className="th-num">Received</th>
+              <th className="th-num">
+                Returned
+                <br />
+                to Vendor
+              </th>
+              <th className="th-num">
+                Re-
+                <br />
+                received
+              </th>
+              <th className="th-num">
+                At
+                <br />
+                Vendor
+              </th>
+              <th className="th-ctr vsep">Check</th>
               <th className="th-ctr">Op Status</th>
               <th className="th-ctr" aria-label="Actions" />
             </tr>
@@ -217,6 +293,7 @@ export function JcEditOpsTable({
                     index={i}
                     seqLabel={o.opSeq ?? null}
                     enriched={en}
+                    flow={o.id ? flowById.get(o.id) : undefined}
                     logs={o.id ? (logsByOp.get(o.id) ?? []).slice(0, 3) : []}
                     isFirst={i === 0}
                     isLast={i === lastIdx}

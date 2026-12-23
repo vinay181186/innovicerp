@@ -144,6 +144,70 @@
     inset 0 2px 0 var(--amber),
     inset 0 -2px 0 var(--amber);
 }
+/* The table is wider than the panel (8 edit columns + the detail page's 12
+   figures + Check): it scrolls sideways inside .tbl-wrap with ▸ · Op ·
+   Operation held on the left. Widths match the <colgroup> (26 · 44 · 170).
+   Each pinned cell carries its row's own solid fill so nothing shows through. */
+.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(-n + 3):not([colspan]) {
+  position: sticky;
+  z-index: 2;
+  background: var(--bg2);
+}
+.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(1):not([colspan]) {
+  left: 0;
+}
+.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(2):not([colspan]) {
+  left: 26px;
+}
+.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(3):not([colspan]) {
+  left: 70px;
+  border-right: 1px solid var(--border3);
+}
+.jc-edit .jc-edit-ops > tbody > tr.jc-ops-qc > td:nth-child(-n + 3):not([colspan]) {
+  background: var(--green3);
+}
+.jc-edit .jc-edit-ops > tbody > tr.jc-ops-osp > td:nth-child(-n + 3):not([colspan]) {
+  background: var(--purple3);
+}
+.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det):hover > td:nth-child(-n + 3):not([colspan]) {
+  background: var(--bg4);
+}
+/* Header: jc-ops-table.css pins the whole <thead> at the top and makes every
+   <th> static, so the three pinned heads (and the blank group head over them)
+   pin left on their own, with no top, above the scrolling heads. */
+.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin {
+  position: sticky;
+  top: auto;
+  left: 0;
+  z-index: 3;
+  background: var(--bg4);
+}
+.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-1 {
+  left: 26px;
+}
+.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-2 {
+  left: 70px;
+}
+.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-edge {
+  border-right: 1px solid var(--border3);
+}
+/* The ▸ detail stays in view when the table is scrolled sideways: the panel
+   is held at the left, one visible width wide. */
+.jc-edit .jc-edit-ops-wrap {
+  container-type: inline-size;
+}
+.jc-edit .jc-edit-ops .jc-edit-det-pin {
+  position: sticky;
+  left: 34px;
+  width: calc(100cqw - 46px);
+}
+/* Machine / vendor name under the picker, as on the detail table. */
+.jc-edit .jc-edit-ops .jc-edit-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .jc-edit .jc-edit-osp {
   display: inline-flex;
   align-items: center;

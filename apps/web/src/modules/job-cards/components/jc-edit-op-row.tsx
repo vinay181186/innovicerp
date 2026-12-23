@@ -46,7 +46,9 @@ import { fmtDate } from '@/lib/date';
 import { MachineGroupPicker } from '@/modules/machines/components/machine-group-picker';
 import { RowMenu } from '@/ui/data';
 import { cx } from '@/ui/forms/class-names';
+import type { OpFlowRow } from '@/modules/flow-views/types';
 import { OP_STATUS } from '../lib/jc-op-labels';
+import { OpQtyCells } from './jc-ops-qty-cells';
 import { LogRemark } from './jc-ops-table-logs';
 
 /** Editable op row shape. `hasStarted` locks re-sequence/removal/retype;
@@ -92,8 +94,9 @@ export interface JcOpEditValues {
   available: number;
 }
 
-/** Columns of the edit table — the ▸ detail row spans them all. */
-export const EDIT_COLS = 10;
+/** Columns of the edit table — the ▸ detail row spans them all: 8 lead
+ *  columns, the 12 figures + Check (jc-ops-qty-cells.tsx), Op Status, ⋯. */
+export const EDIT_COLS = 23;
 
 export interface JcEditOpRowProps {
   op: JcOpEditValues;
@@ -111,6 +114,8 @@ export interface JcEditOpRowProps {
    *  has no stored number, so it shows none rather than borrowing a position. */
   seqLabel: number | null;
   enriched: JcOpEnriched | undefined;
+  /** The op's figures from the op-flow read; undefined on a row added here. */
+  flow: OpFlowRow | undefined;
   /** Latest first, already cut to 3 (as the card showed). */
   logs: OpLog[];
   machines: { id: string; code: string; name: string }[];
@@ -160,6 +165,7 @@ export function JcEditOpRow(props: JcEditOpRowProps): React.JSX.Element {
     index,
     seqLabel,
     enriched: en,
+    flow,
     machines,
     machineOptions,
     machineGroupCodeById,
@@ -341,6 +347,10 @@ export function JcEditOpRow(props: JcEditOpRowProps): React.JSX.Element {
               selectedLabel={(m) => (m.code ? codeAndName(m.code, m.name) : m.name)}
             />
           )}
+          {/* The name on a second line, as the detail table shows it. */}
+          {!isQc && (isOut ? vendor?.name : machine?.name) ? (
+            <span className="jc-ops-sub jc-edit-sub">{isOut ? vendor?.name : machine?.name}</span>
+          ) : null}
         </td>
         <td className="td-num">
           {/* ADR-227: read-only on the pinned Final Inspection, like its
@@ -405,6 +415,7 @@ export function JcEditOpRow(props: JcEditOpRowProps): React.JSX.Element {
             </label>
           )}
         </td>
+        <OpQtyCells flow={flow} hasOsp={flow?.hasOsp ?? isOut} />
         <td className="td-ctr">
           {st ? (
             <span className={`badge ${st.cls}`}>{st.label}</span>
@@ -464,7 +475,10 @@ export function JcEditOpRow(props: JcEditOpRowProps): React.JSX.Element {
       {open ? (
         <tr className="jc-ops-det">
           <td colSpan={EDIT_COLS}>
-            <JcEditOpDetail {...props} opRef={opRef} />
+            {/* Held in view while the table scrolls sideways (jc-edit.css). */}
+            <div className="jc-edit-det-pin">
+              <JcEditOpDetail {...props} opRef={opRef} />
+            </div>
           </td>
         </tr>
       ) : null}
@@ -478,6 +492,7 @@ function JcEditOpDetail({
   op,
   index,
   enriched: en,
+  flow,
   logs,
   onChange,
   opRef,
@@ -485,9 +500,14 @@ function JcEditOpDetail({
   const isQc = op.opType === 'qc';
   const isOut = op.opType === 'outsource';
   const key = op.id ?? index;
-  const doneQty = en ? (isQc ? en.qcAcceptedQty : en.completedQty) : 0;
-  // Pending is the server's (v_jc_op_status.pending_qty); a new op reads "—".
-  const pendingQty = en ? en.pendingQty : 0;
+  // §26.3 one number, one reader: Completed, Pending, At Vendor and Back from
+  // Vendor read the SAME op-flow row as the row's Done / Pending / At Vendor
+  // cells, so ▸ never shows a second figure for one fact. The enriched op is
+  // only the fallback while the op-flow read is not in yet; a new op reads "—".
+  const doneQty = flow ? flow.doneQty : en ? (isQc ? en.qcAcceptedQty : en.completedQty) : 0;
+  const pendingQty = flow ? flow.pendingQty : en ? en.pendingQty : 0;
+  const atVendorQty = flow ? flow.atVendorQty : (en?.atVendorQty ?? 0);
+  const backFromVendorQty = flow ? flow.inQcQty : (en?.inQcQty ?? 0);
   return (
     <>
       <div className="jc-edit-detf">
@@ -569,9 +589,9 @@ function JcEditOpDetail({
         {isOut ? (
           <div className="jc-ops-f">
             <span className="jc-ops-k">At Vendor</span>
-            <span className="jc-ops-v mono">{!en ? '—' : en.atVendorQty}</span>
+            <span className="jc-ops-v mono">{!en ? '—' : atVendorQty}</span>
             <span className="jc-ops-k">Back from Vendor</span>
-            <span className="jc-ops-v mono">{!en ? '—' : en.inQcQty}</span>
+            <span className="jc-ops-v mono">{!en ? '—' : backFromVendorQty}</span>
           </div>
         ) : (
           <div />
