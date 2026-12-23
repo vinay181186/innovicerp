@@ -56,28 +56,9 @@ export function useOrderSupplyPreview(clientId: string | null | undefined): Orde
   };
 }
 
-/** Read-only Customer Address beside the Customer picker — from the customer
- *  master, never typed. Same client query as the preview above (no extra fetch). */
-export function CustomerAddressField(props: { preview: OrderSupplyPreview }): React.JSX.Element {
-  const address = props.preview.customerAddress;
-  return (
-    <FormField label="Customer Address" size="lg">
-      <div
-        className="text2"
-        title={address ?? undefined}
-        style={{
-          fontSize: 'var(--fs-sm)',
-          fontWeight: 600,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {address ?? '—'}
-      </div>
-    </FormField>
-  );
-}
+// The read-only Customer Address box that sat here moved into the linked
+// Customer · GSTIN · Customer Address boxes (modules/clients/components/
+// customer-lookup-fields.tsx), which read the same client query.
 
 /** The two read-only header fields beside the customer, plus the orange note. */
 export function OrderSupplyFormFields(props: { preview: OrderSupplyPreview }): React.JSX.Element {

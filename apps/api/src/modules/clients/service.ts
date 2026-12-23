@@ -109,25 +109,42 @@ export async function listClients(
   return withUserContext(user, async (tx) => {
     const conditions: SQL[] = [eq(clients.companyId, companyId), isNull(clients.deletedAt)];
     if (input.search) {
-      // Search covers every column the Client Master list actually shows —
-      // Code, Client Name, Address, Contact and Email (the column defs in
+      // Default search (searchIn omitted or 'any') is unchanged: it covers
+      // every column the Client Master list actually shows — Code, Client
+      // Name, Address, Contact and Email (the column defs in
       // apps/web/src/modules/clients/routes/list.tsx).
-      // Deliberately NOT searched:
+      // Deliberately NOT searched by default:
       //  - phone, GST number, city, state, pincode — held on the client, but
       //    not on this screen;
       //  - Status — it is a boolean rendered as an "active"/"inactive" badge,
       //    and a substring match on "active" also matches "inactive", so it
       //    would return every row. The StatStrip tiles already filter status.
+      // `searchIn` narrows the search for the SO / JWSO Customer · GSTIN ·
+      // Address boxes, where each box searches its own field:
+      //  - 'gstin'   → GSTIN only;
+      //  - 'address' → Address, City, State and Pincode.
       // No money or quantity column exists on this table, so there is nothing
       // here that could leak a value to someone without price access.
-      const term = `%${escapeLikeTerm(input.search)}%`;
-      const s = or(
-        ilike(clients.code, term),
-        ilike(clients.name, term),
-        ilike(clients.addressLine1, term),
-        ilike(clients.contactPerson, term),
-        ilike(clients.email, term),
-      );
+      const searchIn = input.searchIn ?? 'any';
+      const raw = searchIn === 'gstin' ? input.search.trim().toUpperCase() : input.search;
+      const term = `%${escapeLikeTerm(raw)}%`;
+      const s =
+        searchIn === 'gstin'
+          ? ilike(clients.gstNumber, term)
+          : searchIn === 'address'
+            ? or(
+                ilike(clients.addressLine1, term),
+                ilike(clients.city, term),
+                ilike(clients.state, term),
+                ilike(clients.pincode, term),
+              )
+            : or(
+                ilike(clients.code, term),
+                ilike(clients.name, term),
+                ilike(clients.addressLine1, term),
+                ilike(clients.contactPerson, term),
+                ilike(clients.email, term),
+              );
       if (s) conditions.push(s);
     }
     if (typeof input.isActive === 'boolean') {

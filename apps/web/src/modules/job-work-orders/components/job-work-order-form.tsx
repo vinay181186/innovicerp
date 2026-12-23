@@ -46,7 +46,7 @@ import { todayLocal } from '@/lib/date';
 import { useDraftSinkFill, useFormDraft, type FormDraft } from '@/lib/use-form-draft';
 import { inrFormat } from '@/lib/print/doc-print';
 import { useClientPoCheck } from '@/lib/use-client-po-check';
-import { useClientsList } from '@/modules/clients/api';
+import { CustomerLookupFields } from '@/modules/clients/components/customer-lookup-fields';
 import { QuickAddClient } from '@/modules/clients/components/quick-add-client';
 import { useItemsList } from '@/modules/items/api';
 import {
@@ -64,7 +64,6 @@ import { useEnsureJwRmItem } from '../api';
 import { parseJwLineFile } from '../lib/import-export';
 import { LineUndoDialog } from './line-undo-dialog';
 import {
-  CustomerAddressField,
   OrderSupplyFormFields,
   orderFormTotalRows,
   useOrderSupplyPreview,
@@ -349,17 +348,8 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
   const errors = formState.errors;
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'lines' });
 
-  // ── Searchable client picker (server-searched; scales past the 200 cap) ──
-  const [clientSearch, setClientSearch] = useState('');
-  // Active customers only (A10) — the server refuses a newly linked inactive
-  // one; an edit keeps its current customer's label via clientLabel below.
-  const { data: clientsData, isFetching: clientsFetching } = useClientsList({
-    ...(clientSearch.trim() ? { search: clientSearch.trim() } : {}),
-    isActive: true,
-    limit: 50,
-    offset: 0,
-  });
-  const clients = clientsData?.clients ?? [];
+  // Customer · GSTIN · Customer Address: CustomerLookupFields (server-searched,
+  // active customers only, A10) — see the JWSO Details section below.
 
   // Active BOMs, offered per line as "Assembly BOM". Deliberately NOT filtered
   // to BOMs free of bought parts — the list endpoint doesn't carry line types,
@@ -394,7 +384,6 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
 
   // ── Client select label + inline quick-add ──
   const selectedClientId = watch('header.clientId') ?? null;
-  const selectedClient = clients.find((c) => c.id === selectedClientId);
   const supply = useOrderSupplyPreview(selectedClientId);
   // ADR-245 — live Client PO No. check (unique per customer in the JWSO list).
   // On edit the server never flags the order's own unchanged number + customer.
@@ -977,38 +966,29 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
         />
       ) : null}
       {draft.band}
-      {/* Header on the 12-column grid, in reading order: Customer + Customer
-          Address, then Client PO, then JWSO No. / dates, GST % and (edit) status, then Remarks.
+      {/* Header on the 12-column grid, in reading order: Customer + GSTIN +
+          Customer Address (linked: a pick in any one fills the other two,
+          CustomerLookupFields), then Client PO, then JWSO No. / dates, GST % and (edit) status, then Remarks.
           No material fields (ADR-203) — each line carries its Customer RM. */}
       <Section standalone={standalone} title="JWSO Details">
         <div className="form-grid-12">
-          <div className="form-grp f-lg">
-            <label className="form-label">
-              Customer<span className="req">★</span>
-            </label>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-              <div style={{ flex: 1 }}>
-                <SearchableSelect
-                  id="clientId"
-                  disabled={anyLineInUse}
-                  value={selectedClientId}
-                  onChange={(id) => {
-                    setValue('header.clientId', id ?? undefined, { shouldValidate: true });
-                    const c = clients.find((x) => x.id === id);
-                    setClientLabel(c ? `${c.code} — ${c.name}` : '');
-                  }}
-                  onSearch={setClientSearch}
-                  loading={clientsFetching}
-                  options={clients.map((c) => ({ id: c.id, code: c.code, name: c.name }))}
-                  placeholder="🔍 Type customer code or name…"
-                  valueLabel={
-                    selectedClient
-                      ? `${selectedClient.code} — ${selectedClient.name}`
-                      : clientLabel || undefined
-                  }
-                />
-              </div>
-              {canAddClient ? (
+          <CustomerLookupFields
+            disabled={anyLineInUse}
+            value={selectedClientId}
+            onChange={(id, row) => {
+              setValue('header.clientId', id ?? undefined, { shouldValidate: true });
+              setClientLabel(row ? `${row.code} — ${row.name}` : '');
+            }}
+            fallbackLabel={clientLabel}
+            required
+            error={errors.header?.clientId?.message}
+            help={
+              anyLineInUse
+                ? 'Locked — a line of this JWSO is already used by a Job Card, Party GRN or another document.'
+                : undefined
+            }
+            addSlot={
+              canAddClient ? (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -1021,24 +1001,15 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                 >
                   + New
                 </button>
-              ) : null}
-            </div>
-            {anyLineInUse ? (
-              <div className="form-help">
-                Locked — a line of this JWSO is already used by a Job Card, Party GRN or another
-                document.
-              </div>
-            ) : null}
-            <input
-              type="hidden"
-              {...register('header.clientId', { required: 'Customer is required.' })}
-            />
-            {errors.header?.clientId?.message ? (
-              <div className="form-error">{errors.header.clientId.message}</div>
-            ) : null}
-          </div>
-
-          <CustomerAddressField preview={supply} />
+              ) : null
+            }
+            partyExtra={
+              <input
+                type="hidden"
+                {...register('header.clientId', { required: 'Customer is required.' })}
+              />
+            }
+          />
 
           <div className="form-grp f-lg">
             <div

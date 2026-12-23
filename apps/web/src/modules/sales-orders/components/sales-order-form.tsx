@@ -83,7 +83,7 @@ import { cascadeField, useFieldCascade } from '@/lib/use-field-cascade';
 import { useClientPoCheck } from '@/lib/use-client-po-check';
 import { inrFormat } from '@/lib/print/doc-print';
 import { useBomMastersList } from '@/modules/bom-master/api';
-import { useClientsList } from '@/modules/clients/api';
+import { CustomerLookupFields } from '@/modules/clients/components/customer-lookup-fields';
 import { QuickAddClient } from '@/modules/clients/components/quick-add-client';
 import { useItemsList } from '@/modules/items/api';
 import {
@@ -98,7 +98,6 @@ import { useNextSoCode, useSoNoCheck } from '../api';
 import { parseSoLineFile } from '../lib/import-export';
 import { SO_TYPE_LABEL } from '../lib/so-status-label';
 import {
-  CustomerAddressField,
   OrderSupplyFormFields,
   orderFormTotalRows,
   useOrderSupplyPreview,
@@ -277,17 +276,8 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
     remove: removeMs,
   } = useFieldArray({ control, name: 'milestones' });
 
-  // ── Searchable master pickers (server-searched; scales past the 200 cap) ──
-  const [clientSearch, setClientSearch] = useState('');
-  // Active customers only (A10) — the server refuses a newly linked inactive
-  // one; an edit keeps its current customer's label via clientLabel below.
-  const { data: clientsData, isFetching: clientsFetching } = useClientsList({
-    ...(clientSearch.trim() ? { search: clientSearch.trim() } : {}),
-    isActive: true,
-    limit: 50,
-    offset: 0,
-  });
-  const clients = clientsData?.clients ?? [];
+  // Customer · GSTIN · Customer Address: CustomerLookupFields (server-searched,
+  // active customers only, A10) — see the Order Details panel below.
 
   // Seeded on an EDIT form from the SO's own first-line item code. `items` is
   // one 50-row page, so a saved equipment parent outside it never landed in
@@ -351,7 +341,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
     ? internalSoNoTakenMessage(soNoFromInternal(typedSoNo), soNoCheck.usedBy)
     : null;
   const selectedClientId = watch('header.clientId') ?? null;
-  const selectedClient = clients.find((c) => c.id === selectedClientId);
   const supply = useOrderSupplyPreview(selectedClientId);
   // ADR-245 — live Client PO No. check (unique per customer in the SO list).
   // On edit the server never flags the order's own unchanged number + customer.
@@ -1017,34 +1006,23 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
       {draft.band}
 
       {/* Header — customer first, then the document no. / dates / type, then
-          remarks. Row 1: Customer 6 + Customer Address 6; then Client PO 4 + GST 2
+          remarks. Customer 4 + GSTIN 4 + Customer Address 4 (linked: a pick in any
+          one fills the other two, CustomerLookupFields); then Client PO 4 + GST 2
           + Place of Supply / Tax Type, SO No. + SO Date +
           Due Date + SO Type; Remarks full width. */}
       <Panel title="Order Details" actions={canAttach ? attachButtons : undefined}>
         <FormGrid>
-          <FormField label="Customer" required size="lg" error={errors.header?.clientId?.message}>
-            <div style={{ display: 'flex', gap: 'var(--sp-1)', alignItems: 'flex-start' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <SearchableSelect
-                  id="clientId"
-                  value={selectedClientId}
-                  onChange={(id) => {
-                    setValue('header.clientId', id ?? undefined, { shouldValidate: true });
-                    const c = clients.find((x) => x.id === id);
-                    setClientLabel(c ? `${c.code} — ${c.name}` : '');
-                  }}
-                  onSearch={setClientSearch}
-                  loading={clientsFetching}
-                  options={clients.map((c) => ({ id: c.id, code: c.code, name: c.name }))}
-                  placeholder="🔍 Type customer code or name..."
-                  valueLabel={
-                    selectedClient
-                      ? `${selectedClient.code} — ${selectedClient.name}`
-                      : clientLabel || undefined
-                  }
-                />
-              </div>
-              {canAddClient ? (
+          <CustomerLookupFields
+            value={selectedClientId}
+            onChange={(id, row) => {
+              setValue('header.clientId', id ?? undefined, { shouldValidate: true });
+              setClientLabel(row ? `${row.code} — ${row.name}` : '');
+            }}
+            fallbackLabel={clientLabel}
+            required
+            error={errors.header?.clientId?.message}
+            addSlot={
+              canAddClient ? (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -1053,15 +1031,15 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                 >
                   + New
                 </button>
-              ) : null}
-            </div>
-            <input
-              type="hidden"
-              {...register('header.clientId', { required: 'Customer is required' })}
-            />
-          </FormField>
-
-          <CustomerAddressField preview={supply} />
+              ) : null
+            }
+            partyExtra={
+              <input
+                type="hidden"
+                {...register('header.clientId', { required: 'Customer is required' })}
+              />
+            }
+          />
 
           {/* No ★: clientPoNo is schema-optional (max(64).optional()) and legacy
               stars neither mode — an attached Email Ref satisfies the rule. */}
