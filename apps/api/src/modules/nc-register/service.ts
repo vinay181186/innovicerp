@@ -66,7 +66,7 @@ import { emitActivityLog } from '../activity-log/service';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { autoCloseLinkedTasks } from '../tasks/service';
 import { type DisposeNcContext, disposeNcCascade, nextNcCode, resolveNcSource } from './cascades';
-import { postManualNcRejectTx } from './manual-nc-reject';
+import { afterManualNcRejectTx, postManualNcRejectTx } from './manual-nc-reject';
 import { markNcClosed, ncCloseBlockedReason, ncOpenQty } from './recovery';
 import { NC_SF_COLUMNS } from './sf-columns';
 import { ncOrderCodeSql, ncSoKeySql } from './so-key';
@@ -1751,7 +1751,7 @@ export async function createNcRegister(
 
     // ADR-346 — the Deviated pieces leave the op (QC Pending / Available),
     // capped under the op lock; the NC points at the entry that took them.
-    const qcLogId = await postManualNcRejectTx(
+    const posted = await postManualNcRejectTx(
       tx,
       companyId,
       {
@@ -1774,7 +1774,7 @@ export async function createNcRegister(
         ncDate: input.ncDate,
         jobCardId: input.jobCardId,
         jcOpId: input.jcOpId,
-        qcLogId,
+        qcLogId: posted.qcLogId,
         opSeq: input.opSeq ?? null,
         operationText: input.operationText ?? null,
         qcOperationText: input.qcOperationText ?? null,
@@ -1797,6 +1797,10 @@ export async function createNcRegister(
       })
       .returning();
     const row = inserted[0]!;
+    // ADR-346 — the reject row's follow-on steps (recovery cascade, JC
+    // complete, qc_call task), now that the NC exists — the same order as a
+    // QC entry that raises its own NC.
+    await afterManualNcRejectTx(tx, companyId, posted, user);
     await emitActivityLog(
       tx,
       {
