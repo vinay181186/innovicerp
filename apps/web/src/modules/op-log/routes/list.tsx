@@ -54,7 +54,7 @@ export const opLogListRoute = createRoute({
   component: OpLogListPage,
 });
 
-/** Reverse is offered on a Completed / QC entry that is neither a reversal
+/** "Cancel entry" (ADR-197 reversal) is offered on a Completed / QC entry that is neither a reversal
  *  nor already reversed, and never on a non-conformance entry. */
 function canReverseRow(r: OpLogListItem): boolean {
   return (
@@ -323,7 +323,7 @@ function OpLogListPage(): React.JSX.Element {
                       ? [
                           {
                             key: 'reverse',
-                            label: 'Reverse',
+                            label: 'Cancel entry',
                             onSelect: () => setReversing(r),
                           },
                         ]

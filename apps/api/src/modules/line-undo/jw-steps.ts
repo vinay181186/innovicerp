@@ -36,6 +36,7 @@ interface OpLogRow {
   logType: string;
   qty: number;
   rejectQty: number;
+  putBack: number;
   remarks: string | null;
   jobCardId: string;
   opSeq: number;
@@ -106,11 +107,18 @@ async function jobCardSteps(
              (o.op_seq = (SELECT MAX(o2.op_seq) FROM public.jc_ops o2
                            WHERE o2.job_card_id = o.job_card_id AND o2.deleted_at IS NULL)) AS "isLastOp",
              (SELECT string_agg(nc.code, ', ' ORDER BY nc.code) FROM public.nc_register nc
-               WHERE nc.qc_log_id = l.id AND nc.deleted_at IS NULL) AS "ncCodes"
+               WHERE nc.qc_log_id = l.id AND nc.deleted_at IS NULL
+                 AND nc.status <> 'cancelled') AS "ncCodes",
+             -- ADR-352: deviated pieces a cancelled NC already put back (NCX-)
+             COALESCE((SELECT -SUM(x.reject_qty) FROM public.nc_register nc
+                        JOIN public.op_log x ON x.jc_op_id = l.jc_op_id AND x.log_no = 'NCX-' || nc.code
+                       WHERE nc.qc_log_id = l.id AND nc.deleted_at IS NULL
+                         AND nc.status = 'cancelled'), 0)::int AS "putBack"
         FROM public.op_log l JOIN public.jc_ops o ON o.id = l.jc_op_id
        WHERE o.job_card_id IN (${ids(jcIds)}) AND l.company_id = ${companyId}::uuid
          AND o.deleted_at IS NULL
          AND l.log_type <> 'start' AND l.reversal_of_id IS NULL
+         AND l.log_no NOT LIKE 'NCX-%'
          AND (l.qty <> 0 OR l.reject_qty <> 0)
          AND NOT EXISTS (SELECT 1 FROM public.op_log r WHERE r.reversal_of_id = l.id)
        ORDER BY l.created_at DESC, l.log_no DESC
@@ -158,8 +166,8 @@ async function jobCardSteps(
           docId: l.id,
           docLabel: 'Op Log entry',
           docCode: `${l.logNo} · ${opRef(l.opSeq, l.operation)}`,
-          whatHappens: `Reverse the entry — ${Number(l.qty) + Number(l.rejectQty)} pcs`,
-          actionLabel: manual ? 'Open' : 'Reverse',
+          whatHappens: `Cancel the entry — ${Number(l.qty) + Math.max(0, Number(l.rejectQty) - Number(l.putBack))} pcs`,
+          actionLabel: manual ? 'Open' : 'Cancel entry',
           href: jcHref,
           needsApproval: false,
           state: manual ? 'manual' : 'todo',

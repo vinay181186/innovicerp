@@ -119,7 +119,7 @@ function NcRegisterDetailPage(): React.JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [showDispose, setShowDispose] = useState(false);
-  // ADR-324 — the "Undo decision" Cancel dialog (customer-material NC only).
+  // ADR-324 — the "Cancel decision" dialog (any decided NC).
   const [undoDecisionOpen, setUndoDecisionOpen] = useState(false);
   // ADR-346 — the "Cancel NC" dialog (decision-free NC raised by mistake).
   const [cancelNcOpen, setCancelNcOpen] = useState(false);
@@ -241,13 +241,13 @@ function NcRegisterDetailPage(): React.JSX.Element {
   // is not yet closed. Disabled (never hidden) while the server says why not,
   // so the operator sees the shortfall rather than a missing button.
   const showClose = canAdvance && !isPending && mayMoveTo('closed') && !isLegacyRework;
-  // ADR-324 — "Undo decision" puts a customer-material NC back to Pending
+  // ADR-324 — "Cancel decision" puts a decided NC (customer material or job card) back to Pending
   // through the standard Cancel (docType nc_disposition). Same rights as
   // Dispose (nc_dispose); the cancel registry decides with nc_dispose Edit to
   // request and Approve to decide, so either of those shows it too. The
   // server re-checks and the dialog shows its blockers.
-  const showUndoDecision =
-    isPartyNc && !isPending && !isCancelled && (canAdvance || ncPerms.edit || ncPerms.approve);
+  const showCancelDecision =
+    !isPending && !isCancelled && (canAdvance || ncPerms.edit || ncPerms.approve);
   // ADR-346 — "Cancel NC": only a production NC (raised on a JC operation) that
   // has no decision yet. Edit requests, Approve decides (cancel registry, form
   // nc_dispose). The server re-checks and the dialog shows its blockers/effects.
@@ -382,10 +382,10 @@ function NcRegisterDetailPage(): React.JSX.Element {
                     void ncPrint('download', { id: detail.id, code: detail.code, jcCode }, isDraft),
                 },
                 {
-                  label: 'Undo decision',
+                  label: 'Cancel decision',
                   icon: 'refresh-cw',
                   danger: true,
-                  hidden: !showUndoDecision,
+                  hidden: !showCancelDecision,
                   onClick: () => setUndoDecisionOpen(true),
                 },
                 {

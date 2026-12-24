@@ -209,7 +209,7 @@ export function OpLogHistory({ logs, isLoading, jcOpId }: Props): React.JSX.Elem
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {reversal ? 'Reversal' : TYPE_LABEL[l.logType]}
+                    {reversal ? 'Cancellation' : TYPE_LABEL[l.logType]}
                   </span>
                   {editing ? (
                     <div style={{ display: 'flex', gap: 'var(--sp-1)', flexWrap: 'wrap' }}>
