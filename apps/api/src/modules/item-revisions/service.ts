@@ -258,7 +258,25 @@ export async function getItemRevision(id: string, user: AuthContext): Promise<It
     }));
     // ADR-290 — drawing corrections, newest first (pending + decided).
     const corrections = await listRevCorrections(tx, companyId, id);
-    return { ...head, history, linkedDocs, corrections };
+    const used = (await tx.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM public.bom_master_lines
+                      WHERE child_item_revision_id = ${id}::uuid AND deleted_at IS NULL)
+          OR EXISTS (SELECT 1 FROM public.ml_bom_lines
+                      WHERE child_item_revision_id = ${id}::uuid AND deleted_at IS NULL)
+          OR EXISTS (SELECT 1 FROM public.ml_plan_nodes n JOIN public.ml_plans m ON m.id = n.ml_plan_id
+                      WHERE n.item_revision_id = ${id}::uuid AND n.deleted_at IS NULL
+                        AND m.deleted_at IS NULL AND m.status <> 'cancelled')
+          OR EXISTS (SELECT 1 FROM public.item_rev_stock_balances
+                      WHERE item_revision_id = ${id}::uuid AND on_hand_qty <> 0) AS used`)) as unknown as Array<{
+      used: boolean;
+    }>;
+    return {
+      ...head,
+      history,
+      linkedDocs,
+      usedElsewhere: Boolean(used[0]?.used),
+      corrections,
+    };
   });
 }
 

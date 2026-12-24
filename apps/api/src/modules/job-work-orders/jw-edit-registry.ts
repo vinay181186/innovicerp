@@ -221,7 +221,9 @@ function applyLineAttr(row: JobWorkOrderLineInput, p: JobWorkOrderLineInput, att
     if (p.revision !== undefined) r['revision'] = p.revision;
     // ADR-289 — the requester's reason for the Rev change rides in the staged
     // line, so the approved replay passes it to applyLineRevChange.
-    if (p.revChangeReason !== undefined) r['revChangeReason'] = p.revChangeReason;
+    // ADR-352 — none asked when nothing was made from the line; a Plan made while
+    // the edit waited must not leave the approver with an edit nobody can approve.
+    r['revChangeReason'] = p.revChangeReason?.trim() || 'Approved edit request';
     return;
   }
   const v = (p as Record<string, unknown>)[attr];

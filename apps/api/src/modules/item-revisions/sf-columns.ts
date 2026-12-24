@@ -1,6 +1,6 @@
 // Sort & Filter (ADR-200) — the Drawing Register list's sortable / filterable
 // fields (ADR-290). Each expression is the SAME one listDrawingRegister
-// SELECTs (aliases ir, i, ru, ol, oj, so — used by its list and count query).
+// SELECTs (aliases ir, i, ru, cu, rc, ol, oj, so — used by its list and count query).
 
 import { sql } from 'drizzle-orm';
 
@@ -26,6 +26,8 @@ export const DRAWING_REGISTER_SF_COLUMNS: SfColumnMap = {
   },
   // ADR-315 — SO No. (alias so: the order codes, newest first).
   orders: { sql: sql`so.codes`, type: 'text' },
+  // ADR-352 — the one live Route Card of this Item + Rev.
+  routeCardCode: { sql: sql`rc.code`, type: 'text' },
   openLines: { sql: sql`ol.n`, type: 'num' },
   openJobCards: { sql: sql`oj.n`, type: 'num' },
   // ADR-317 — lead block: Created On (IST date) / Created By.

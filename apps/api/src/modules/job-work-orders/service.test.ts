@@ -8,10 +8,12 @@ import {
   approvalConfig,
   clients,
   documentEditRequests,
+  itemRevisionChanges,
   items,
   jobCards,
   jobWorkOrderLines,
   jobWorkOrders,
+  plans,
   users,
 } from '../../db/schema';
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
@@ -87,6 +89,13 @@ afterAll(async () => {
   const ids = testHeaders.map((h) => h.id);
   if (ids.length > 0) {
     for (const id of ids) {
+      const lines = await db
+        .select({ id: jobWorkOrderLines.id })
+        .from(jobWorkOrderLines)
+        .where(eq(jobWorkOrderLines.jobWorkOrderId, id));
+      for (const l of lines) {
+        await db.delete(itemRevisionChanges).where(eq(itemRevisionChanges.jwLineId, l.id));
+      }
       await db.delete(jobWorkOrderLines).where(eq(jobWorkOrderLines.jobWorkOrderId, id));
     }
     await db.delete(jobWorkOrders).where(like(jobWorkOrders.code, `${TEST_PREFIX}%`));
@@ -772,6 +781,7 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
   let cfgExisted = false;
   let origDocEditApproval = false;
   const jcIds: string[] = [];
+  const planIds: string[] = [];
 
   beforeAll(async () => {
     const cfg = await db
@@ -812,6 +822,7 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
       .delete(documentEditRequests)
       .where(like(documentEditRequests.docCode, `${TEST_PREFIX}%`));
     for (const id of jcIds) await db.delete(jobCards).where(eq(jobCards.id, id));
+    for (const id of planIds) await db.delete(plans).where(eq(plans.id, id));
   }, 180_000);
 
   type LineSpec = { pol: string; qty: number };
@@ -1236,12 +1247,33 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
   it('CODE/REV: item and Rev are ONE box on a JWSO line; approve writes the Rev', async () => {
     const jw = await newJw('LA13');
     const lineId = jw.lines[0]!.id;
-    await putJc(lineId, 1);
+    // ADR-352 — a Job Card would refuse the Rev change; a Plan makes the line in use.
+    const [plan] = await db
+      .insert(plans)
+      .values({
+        companyId: admin.companyId!,
+        code: `${TEST_PREFIX}PLN-${Date.now()}`,
+        planDate: '2026-05-02',
+        planStatus: 'planned',
+        planType: 'manufacture',
+        opsSource: 'route_card',
+        jwLineId: lineId,
+        itemId: firstItemId,
+        itemCodeText: firstItemCode,
+        orderQty: 2,
+        planQty: 1,
+        createdBy: admin.id,
+        updatedBy: admin.id,
+      })
+      .returning({ id: plans.id });
+    planIds.push(plan!.id);
     const staged = (await service.updateJobWorkOrderOrStage(
       jw.id,
       {
         header: { clientId: firstClientId },
-        lines: [{ ...lineInput(lineId, '20', 2), revision: 'B' }],
+        lines: [
+          { ...lineInput(lineId, '20', 2), revision: 'B', revChangeReason: 'Customer sent Rev B' },
+        ],
         expectedUpdatedAt: new Date(jw.updatedAt).toISOString(),
       },
       admin,
@@ -1250,7 +1282,7 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
     expect(ids).toEqual([`line:${lineId}:codeRev`]);
     const box = staged.request.changes[0]!;
     expect(box.label).toBe('Line 1 · CODE/REV');
-    expect(box.before).toBe(firstItemCode);
+    expect(box.before).toBe(`${firstItemCode}/0`);
     expect(box.after).toBe(`${firstItemCode}/B`);
     await decideDocumentEdit(
       { id: staged.request.id, decisions: [{ changeId: box.id, decision: 'approve' }] },

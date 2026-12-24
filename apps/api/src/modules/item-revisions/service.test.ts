@@ -460,7 +460,8 @@ describe('Item + Drawing Rev register', () => {
 
   it('reads: list / lookup / detail / changes / fix-list', async () => {
     const list = await svc.listItemRevisions({ itemId, limit: 50, offset: 0 }, admin);
-    expect(list.items.map((r) => r.label)).toEqual([`${P}SHAFT/1`, `${P}SHAFT/2`, `${P}SHAFT/3`]);
+    // Newest first (ADR-318).
+    expect(list.items.map((r) => r.label)).toEqual([`${P}SHAFT/3`, `${P}SHAFT/2`, `${P}SHAFT/1`]);
     const two = list.items.find((r) => r.drawingRev === '2')!;
     expect(two.routeCardCode).toBeTruthy();
     const look = await svc.lookupItemRevision({ itemId, rev: '9' }, admin);

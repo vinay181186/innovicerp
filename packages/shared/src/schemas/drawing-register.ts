@@ -145,6 +145,9 @@ export const drawingRegisterRowSchema = z.object({
   /** Open SO / JWSO lines and open Job Cards on this Rev. */
   openLines: z.number().int().nonnegative(),
   openJobCards: z.number().int().nonnegative(),
+  /** The one live Route Card of this Item + Rev (ADR-352); null when none. */
+  routeCardId: z.string().uuid().nullable().default(null),
+  routeCardCode: z.string().nullable().default(null),
   /** ADR-315 — "SO No.": every live SO / JWSO naming this Rev, newest first
    *  (closed ones included — history). `kind` picks the page the number opens. */
   orders: z

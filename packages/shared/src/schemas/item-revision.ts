@@ -10,9 +10,8 @@
 //     compulsory reason; the old file stays in the history.
 //   • Rev applies to MAKE items only (items.procurement_type = 'make'). Buy
 //     items and raw material carry no Rev (item_revision_id stays null).
-//   • A Rev change on an SO/JWSO line moves only OPEN Job Cards (and their
-//     plan / PRO); closed Job Cards, the stock they made, dispatches and
-//     invoices keep the Rev they were made with. All JCs closed → blocked.
+//   • A line's Rev may go up or down until a PRO / Job Card (then an ECR) or a
+//     PO exists; its Plan moves with it (ADR-352, item-revisions/line-rev.ts).
 //
 // Naming: the field is "Drawing Rev" (`drawingRev`). It is NOT the Route Card
 // edit counter ("Route Card Rev R0/R1", route_cards.current_revision), and NOT
@@ -70,6 +69,22 @@ export const ITEM_REVISION_DRAWING_ACTIONS = [
   'cleared',
 ] as const;
 export type ItemRevisionDrawingAction = (typeof ITEM_REVISION_DRAWING_ACTIONS)[number];
+
+// ─── May this SO / JWSO line's Drawing Rev change? (ADR-352) ───────────────
+
+/** Up or down alike:
+ *    free    — no Plan / PR on the line: just retype it
+ *    reason  — a Plan or PR exists: "Reason for Rev change" is compulsory and
+ *              the Plan moves with the line
+ *    blocked — a PRO / Job Card (raise an ECR), a PO for the line's own item, or
+ *              pieces dispatched / invoiced / booked from stock */
+export const REV_CHANGE_RULES = ['free', 'reason', 'blocked'] as const;
+export const lineRevChangeSchema = z.object({
+  rule: z.enum(REV_CHANGE_RULES),
+  /** The documents behind the rule ("PLN-0199"); empty when free. */
+  docs: z.array(z.string()),
+});
+export type LineRevChangeState = z.infer<typeof lineRevChangeSchema>;
 
 // ─── Read shapes ───────────────────────────────────────────────────────────
 
@@ -134,6 +149,9 @@ export type ItemRevisionLinkedDoc = z.infer<typeof itemRevisionLinkedDocSchema>;
 export const itemRevisionDetailSchema = itemRevisionSchema.extend({
   history: z.array(itemRevisionDrawingEventSchema).default([]),
   linkedDocs: z.array(itemRevisionLinkedDocSchema).default([]),
+  /** ADR-352 — a live BOM, Multi-Level Plan or stock on the shelf also carries
+   *  this Rev (they are not in linkedDocs). */
+  usedElsewhere: z.boolean().default(false),
   /** ADR-290 — old drawing corrections (history only; none raised since ADR-323). */
   corrections: z.array(drawingCorrectionSchema).default([]),
 });

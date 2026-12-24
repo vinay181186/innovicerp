@@ -83,6 +83,8 @@ async function cleanup(): Promise<void> {
         UNION SELECT id FROM public.plans WHERE item_id = ANY(ids)
         UNION SELECT id FROM public.sales_orders WHERE code LIKE 'TECR-%');
       UPDATE public.job_cards SET production_order_id = NULL WHERE item_id = ANY(ids);
+      DELETE FROM public.pro_close_notices WHERE production_order_id IN (
+        SELECT id FROM public.production_orders WHERE item_id = ANY(ids));
       DELETE FROM public.production_orders WHERE item_id = ANY(ids);
       DELETE FROM public.plans WHERE item_id = ANY(ids);
       DELETE FROM public.jc_ops WHERE job_card_id IN (SELECT id FROM public.job_cards WHERE item_id = ANY(ids));
