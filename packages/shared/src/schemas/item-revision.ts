@@ -149,6 +149,9 @@ export type ItemRevisionLinkedDoc = z.infer<typeof itemRevisionLinkedDocSchema>;
 export const itemRevisionDetailSchema = itemRevisionSchema.extend({
   history: z.array(itemRevisionDrawingEventSchema).default([]),
   linkedDocs: z.array(itemRevisionLinkedDocSchema).default([]),
+  /** ADR-352 — a live BOM, Multi-Level Plan or stock on the shelf also carries
+   *  this Rev (they are not in linkedDocs). */
+  usedElsewhere: z.boolean().default(false),
   /** ADR-290 — old drawing corrections (history only; none raised since ADR-323). */
   corrections: z.array(drawingCorrectionSchema).default([]),
 });

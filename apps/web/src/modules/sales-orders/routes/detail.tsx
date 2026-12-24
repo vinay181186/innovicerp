@@ -55,6 +55,7 @@ import { Banner, ConfirmDialog, useToast } from '@/ui/feedback';
 import { Cluster, ClusterFact, ClusterGrid } from '@/ui/forms';
 import { ActionMenu, DetailHeader, PageState } from '@/ui/layout';
 import { SoDrawingHistory, useSoDrawingHistory } from '../components/so-drawing-history';
+import { RevChangedNote } from '@/modules/item-revisions/components/rev-changed-note';
 import {
   RevChangesSection,
   useRevChangeCount,
@@ -98,7 +99,12 @@ type PreviewFile = {
 
 /** `uploadFailed` — set by New SO when the SO saved but a picked Client PO /
  *  Email Reference file did not upload; names the file(s) for the red banner. */
-const detailSearchSchema = z.object({ uploadFailed: z.string().optional() });
+const detailSearchSchema = z.object({
+  uploadFailed: z.string().optional(),
+  /** ADR-352 — set by Edit SO: the lines whose Drawing Rev was just changed,
+   *  with the Rev they had (revFromParam). Drives the RevChangedNote. */
+  revFrom: z.string().optional().catch(undefined),
+});
 
 export const salesOrderDetailRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -109,7 +115,7 @@ export const salesOrderDetailRoute = createRoute({
 
 function SalesOrderDetailPage(): React.JSX.Element {
   const { id } = salesOrderDetailRoute.useParams();
-  const { uploadFailed } = salesOrderDetailRoute.useSearch();
+  const { uploadFailed, revFrom } = salesOrderDetailRoute.useSearch();
   const navigate = useNavigate();
   const {
     data: detail,
@@ -357,7 +363,7 @@ function SalesOrderDetailPage(): React.JSX.Element {
             void navigate({
               to: '/sales-orders/$id',
               params: { id: detail.id },
-              search: {},
+              search: revFrom ? { revFrom } : {},
               replace: true,
             })
           }
@@ -365,6 +371,19 @@ function SalesOrderDetailPage(): React.JSX.Element {
           SO {detail.code} was saved but {uploadFailed} did not upload. Re-upload it below.
         </Banner>
       ) : null}
+
+      <RevChangedNote
+        revFrom={revFrom}
+        lines={detail.lines}
+        onDismiss={() =>
+          void navigate({
+            to: '/sales-orders/$id',
+            params: { id: detail.id },
+            search: uploadFailed ? { uploadFailed } : {},
+            replace: true,
+          })
+        }
+      />
 
       <SoFilesPanel
         detail={detail}

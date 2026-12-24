@@ -500,6 +500,12 @@ export async function createReservation(
       WHERE id = ${args.soLineId}::uuid AND company_id = ${args.companyId}::uuid
       FOR UPDATE
     `);
+    // The column also holds a JWSO line id. ADR-352 — wait for a Rev change on it.
+    await tx.execute(sql`
+      SELECT 1 FROM public.job_work_order_lines
+      WHERE id = ${args.soLineId}::uuid AND company_id = ${args.companyId}::uuid
+      FOR UPDATE
+    `);
   }
   const soRows = (await tx.execute(sql`
     SELECT sol.status::text AS "lineStatus", sol.short_closed_at IS NOT NULL AS "shortClosed",
