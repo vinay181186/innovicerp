@@ -257,17 +257,17 @@ export function opLogColumns(firstRowNo: number): DataTableColumn<OpLogListItem>
       // cancels names the reversal. Used to be a second line in Log Type.
       id: 'reversal',
       kind: 'badge',
-      header: 'Reversal',
+      header: 'Cancellation',
       render: (r) =>
         isReversalRow(r) ? (
           <span
             className="badge b-red"
             title={r.reversalReason ? `Reason: ${r.reversalReason}` : undefined}
           >
-            Reversal of {r.reversalOfLogNo ?? 'an earlier entry'}
+            Cancels {r.reversalOfLogNo ?? 'an earlier entry'}
           </span>
         ) : r.reversedById ? (
-          <span className="badge b-grey">Reversed by {r.reversedByLogNo ?? 'a later entry'}</span>
+          <span className="badge b-grey">Cancelled by {r.reversedByLogNo ?? 'a later entry'}</span>
         ) : (
           <span className="text3">—</span>
         ),
@@ -276,7 +276,7 @@ export function opLogColumns(firstRowNo: number): DataTableColumn<OpLogListItem>
       id: 'reversal_reason',
       sortFilterField: 'reversalReason',
       kind: 'text',
-      header: 'Reversal Reason',
+      header: 'Cancel Reason',
       align: 'left',
       ellipsis: true,
       className: 'text2',

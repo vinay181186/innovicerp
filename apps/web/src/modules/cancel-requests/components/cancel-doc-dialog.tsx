@@ -100,7 +100,7 @@ export function CancelDocDialog({
     </button>
   );
 
-  let title = `Cancel ${docCode}`;
+  let title = docType === 'nc_disposition' ? `Cancel decision — ${docCode}` : `Cancel ${docCode}`;
   let body: React.ReactNode;
   let footer: React.ReactNode = btnClose();
 
@@ -189,8 +189,8 @@ export function CancelDocDialog({
     body = (
       <div style={TEXT}>
         <div>
-          ⛔ <b className="mono">{docCode}</b> can&apos;t be cancelled yet — other documents have
-          been made from it. Cancel them first, in this order:
+          ⛔ <b className="mono">{docCode}</b> can&apos;t be cancelled yet. Cancel these first, in
+          this order:
         </div>
         <BlockerList blockers={p.blockers} />
       </div>

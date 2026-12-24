@@ -50,18 +50,18 @@ export function ReverseOpLogModal({
       { id: row.id, reason: trimmed },
       {
         onSuccess: () => {
-          toast.ok(`Op Log ${row.logNo} reversed`);
+          toast.ok(`Op Log ${row.logNo} cancelled`);
           onClose();
         },
         onError: (e) =>
-          setErr(e instanceof Error ? e.message : 'Could not reverse this entry. Try again.'),
+          setErr(e instanceof Error ? e.message : 'Could not cancel this entry. Try again.'),
       },
     );
   };
 
   return (
     <Modal
-      title={`Reverse ${row.logNo}`}
+      title={`Cancel entry ${row.logNo}`}
       size="sm"
       onClose={onClose}
       closeLocked={reverse.isPending}
@@ -73,16 +73,16 @@ export function ReverseOpLogModal({
             onClick={onClose}
             disabled={reverse.isPending}
           >
-            Cancel
+            Close
           </button>
           <button
             type="button"
             className="btn btn-danger"
             onClick={onSubmit}
             disabled={!trimmed || reverse.isPending}
-            title={!trimmed ? 'Type the reason first' : 'Add the opposite entry'}
+            title={!trimmed ? 'Type the reason first' : 'Cancel this entry — an opposite entry is added'}
           >
-            {reverse.isPending ? <Loader2 size={14} className="animate-spin" /> : null} Reverse
+            {reverse.isPending ? <Loader2 size={14} className="animate-spin" /> : null} Cancel entry
           </button>
         </>
       }
@@ -125,7 +125,7 @@ export function ReverseOpLogModal({
           maxLength={REASON_MAX}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="Why is this entry being reversed?"
+          placeholder="Why is this entry being cancelled?"
         />
       </div>
 

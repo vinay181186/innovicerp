@@ -176,7 +176,7 @@ export function partyGrnLineColumns(): DataTableColumn<PartyGrnLine>[] {
 /** ADR-324 — which line-level undo the ⋯ of a Party GRN line opens. */
 export type PartyGrnLineUndo = 'party_grn_line_qc' | 'party_grn_line';
 
-/** ADR-324 — the ⋯ of one Party GRN line: "Reverse QC" (back to Waiting QC)
+/** ADR-324 — the ⋯ of one Party GRN line: "Cancel QC" (back to Waiting QC)
  *  and "Remove line" (off a saved GRN). The screen only greys an item out for
  *  a reason it can already see; the Cancel dialog's preview shows the
  *  server's own blockers, and the server re-checks everything. */
@@ -197,7 +197,7 @@ export function partyGrnLineMenu(
   return [
     {
       key: 'reverse-qc',
-      label: 'Reverse QC',
+      label: 'Cancel QC',
       icon: 'refresh-cw',
       hidden: removed || !ctx.canReverseQc,
       disabledReason: qcTouched ? undefined : 'no QC on it',

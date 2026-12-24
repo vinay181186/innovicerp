@@ -1,7 +1,9 @@
-// ADR-324 line undo (P1) — "Undo decision" on an NC, as a Cancel Request of
-// type nc_disposition (doc_id = the NC id). P1 covers customer-material NCs
-// (raised at Party GRN Incoming QC on a JWSO Party GRN) only.
+// ADR-324 line undo (P1) — "Cancel decision" on an NC, as a Cancel Request of
+// type nc_disposition (doc_id = the NC id). Covers customer-material NCs
+// (raised at Party GRN Incoming QC on a JWSO Party GRN) and — owner 24-Dec-2026 —
+// JOB CARD NCs (Scrap / Use As Is / Rework / Repair, jc-disposition-undo.ts).
 //
+// Customer-material NCs:
 //   use_as_is          → the pieces go back from Accepted to Deviated through
 //                        the inverse of the Use As Is writer
 //                        (party-grn/deviation.ts undoPartyGrnUseAsIs: register
@@ -16,14 +18,15 @@
 //
 // DOCUMENTED EXCEPTION to NC_STATUS_MOVES (packages/shared status-moves.ts):
 // moving a decided NC (closed / disposed) back to 'pending' is not a move the
-// map allows, and the map is NOT widened for it. The decision is undone only
-// here, by an approved Undo decision request, after its effects were taken
+// map allows, and the map is NOT widened for it. The decision is cancelled only
+// here, by an approved Cancel decision request, after its effects were taken
 // back in the same transaction — the same shape as
 // customer-material-returns rebalanceReturnToCustomerNcs re-opening a closed
 // NC when the return it rested on is cancelled.
 //
 // LOCK ORDER = the disposition's own: the NC (lock), then the JWSO line, then
 // the Party GRN line, then the material (all inside undoPartyGrnUseAsIs).
+// Job card NCs: see jc-disposition-undo.ts.
 
 import {
   ActivityAction,
@@ -42,6 +45,12 @@ import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import type { CancelHandler } from '../cancel-requests/registry';
 import { undoPartyGrnUseAsIs } from '../party-grn/deviation';
 import { jwLineRegisterBalance } from '../party-grn/service';
+import {
+  isJobCardNc,
+  jcNcUndoBlockers,
+  jcNcUndoEffects,
+  undoJobCardNcTx,
+} from './jc-disposition-undo';
 
 interface NcRow {
   id: string;
@@ -49,6 +58,8 @@ interface NcRow {
   status: string;
   disposition: string | null;
   partyGrnLineId: string | null;
+  grnLineId: string | null;
+  jcOpId: string | null;
   clearedQty: number;
   rtvSentQty: number;
   deleted: boolean;
@@ -70,7 +81,8 @@ async function readNc(
 ): Promise<NcRow | null> {
   const rows = (await tx.execute(sql`
     SELECT nc.id, nc.code, nc.status::text AS status, nc.disposition::text AS disposition,
-           nc.party_grn_line_id AS "partyGrnLineId",
+           nc.party_grn_line_id AS "partyGrnLineId", nc.grn_line_id AS "grnLineId",
+           nc.jc_op_id AS "jcOpId",
            nc.cleared_qty::float8 AS "clearedQty", nc.rtv_sent_qty::float8 AS "rtvSentQty",
            (nc.deleted_at IS NOT NULL) AS deleted,
            pgl.line_no AS "lineNo", (pgl.deleted_at IS NOT NULL) AS "lineDead",
@@ -100,10 +112,11 @@ async function ncUndoBlockers(
   const self = (reason: string): CancelBlocker[] => [
     { docLabel: 'NC', docNo: nc.code, href, reason },
   ];
+  if (isJobCardNc(nc)) return jcNcUndoBlockers(tx, companyId, ncId);
   if (!nc.partyGrnLineId) {
-    return self('Undo decision is available for customer-material NCs only for now');
+    return self('Cancel decision is available for customer-material and Job Card NCs only for now');
   }
-  if (nc.status === 'pending' || !nc.disposition) return self('no decision to undo');
+  if (nc.status === 'pending' || !nc.disposition) return self('no decision to cancel');
   if (nc.grnDead || nc.lineDead) {
     return [
       {
@@ -115,7 +128,7 @@ async function ncUndoBlockers(
     ];
   }
   if (nc.salesOrderId || !nc.jwLineId) {
-    return self('Undo decision is available for JWSO customer material only for now');
+    return self('Cancel decision is available for JWSO customer material only for now');
   }
 
   const out: CancelBlocker[] = [];
@@ -151,7 +164,7 @@ async function ncUndoBlockers(
   if (nc.disposition === 'use_as_is' && nc.partyMaterialId) {
     const balance = await jwLineRegisterBalance(tx, nc.jwLineId, nc.partyMaterialId);
     if (balance < nc.clearedQty) {
-      const tail = `— undo needs ${nc.clearedQty} back, only ${balance} left in the register`;
+      const tail = `— Cancel decision needs ${nc.clearedQty} back, only ${balance} left in the register`;
       const issues = (await tx.execute(sql`
         SELECT mi.code, mi.jc_code_text AS "jcCode",
                (mi.qty - mi.returned_to_store_qty)::int AS net
@@ -210,7 +223,9 @@ async function ncUndoEffects(
   if (!nc || !nc.disposition) return [];
   const out: CancelEffect[] = [];
   const at = nc.grnCode && nc.lineNo != null ? `${nc.grnCode} Ln ${nc.lineNo}` : nc.code;
-  if (nc.disposition === 'use_as_is' && nc.clearedQty > 0) {
+  if (isJobCardNc(nc)) {
+    out.push(...(await jcNcUndoEffects(tx, companyId, ncId)));
+  } else if (nc.disposition === 'use_as_is' && nc.clearedQty > 0) {
     out.push({
       kind: 'stock',
       text: `${at} — ${nc.clearedQty} used as is leave the customer material register and go back to Deviated`,
@@ -225,7 +240,7 @@ async function ncUndoEffects(
   return out;
 }
 
-/** The Undo decision worker — in the approver's transaction. */
+/** The Cancel decision worker — in the approver's transaction. */
 export async function undoNcDispositionTx(
   tx: DbTransaction,
   companyId: string,
@@ -234,14 +249,38 @@ export async function undoNcDispositionTx(
   user: AuthContext,
 ): Promise<void> {
   const trimmed = (reason ?? '').trim();
-  if (!trimmed) throw new ValidationError('Reason is required to undo a decision.');
+  if (!trimmed) throw new ValidationError('Reason is required to cancel a decision.');
   const nc = await readNc(tx, companyId, ncId, true);
   if (!nc || nc.deleted) throw new NotFoundError('NC not found. Refresh the page.');
   const blockers = await ncUndoBlockers(tx, companyId, ncId);
   if (blockers.length > 0) throw new ConflictError(blockerRefusal(nc.code, blockers), { blockers });
   if (nc.grnId) await assertNoPendingCancel(tx, 'party_grn', nc.grnId);
 
-  if (nc.disposition === 'use_as_is' && nc.clearedQty > 0) {
+  // §20.2 — only the decision that was read under the NC lock is cancelled.
+  // A rework / repair cancel also unlinks the child card (cancelled next).
+  const reset = async (clearChild: boolean): Promise<void> => {
+    const done = (await tx.execute(sql`
+      UPDATE public.nc_register
+         SET status = 'pending',
+             disposition = NULL, disposition_date = NULL, disposition_by_text = NULL,
+             disposition_by = NULL, disposition_at = NULL, disposition_remarks = NULL,
+             cleared_qty = 0, failed_qty = 0, scrap_cost = 0, rtv_sent_qty = 0,
+             closed_at = NULL, closed_by = NULL,
+             ${clearChild ? sql`child_job_card_id = NULL, rework_jc_code_text = NULL,` : sql``}
+             updated_at = now(), updated_by = ${user.id}::uuid
+       WHERE id = ${nc.id}::uuid AND deleted_at IS NULL
+         AND status::text = ${nc.status} AND disposition::text = ${nc.disposition}
+      RETURNING id
+    `)) as unknown as Array<{ id: string }>;
+    if (done.length === 0) {
+      throw new ConflictError(`NC ${nc.code} changed a moment ago. Refresh the page.`);
+    }
+  };
+
+  let jcDetail: string | null = null;
+  if (isJobCardNc(nc)) {
+    jcDetail = await undoJobCardNcTx(tx, companyId, nc.id, trimmed, user, reset);
+  } else if (nc.disposition === 'use_as_is' && nc.clearedQty > 0) {
     await undoPartyGrnUseAsIs(
       tx,
       {
@@ -253,23 +292,9 @@ export async function undoNcDispositionTx(
       },
       user,
     );
-  }
-
-  // §20.2 — only the decision that was read under the NC lock is undone.
-  const reset = (await tx.execute(sql`
-    UPDATE public.nc_register
-       SET status = 'pending',
-           disposition = NULL, disposition_date = NULL, disposition_by_text = NULL,
-           disposition_by = NULL, disposition_at = NULL, disposition_remarks = NULL,
-           cleared_qty = 0, failed_qty = 0, scrap_cost = 0, rtv_sent_qty = 0,
-           closed_at = NULL, closed_by = NULL,
-           updated_at = now(), updated_by = ${user.id}::uuid
-     WHERE id = ${nc.id}::uuid AND deleted_at IS NULL
-       AND status::text = ${nc.status} AND disposition::text = ${nc.disposition}
-    RETURNING id
-  `)) as unknown as Array<{ id: string }>;
-  if (reset.length === 0) {
-    throw new ConflictError(`NC ${nc.code} changed a moment ago. Refresh the page.`);
+    await reset(false);
+  } else {
+    await reset(false);
   }
 
   const decision = labelOf(NC_DISPOSITION_LABELS, nc.disposition);
@@ -290,7 +315,9 @@ export async function undoNcDispositionTx(
           after: labelOf(NC_STATUS_LABELS, 'pending'),
         },
       ],
-      detail: `${nc.code} decision (${decision}) undone — ${trimmed}`,
+      detail:
+        `${nc.code} decision (${decision}) cancelled` +
+        `${jcDetail ? ` — ${jcDetail}` : ''} — ${trimmed}`,
     },
     companyId,
     user,
@@ -304,7 +331,7 @@ export const ncDispositionCancelHandler: CancelHandler = {
   async lock(tx, companyId, docId, forUpdate) {
     const nc = await readNc(tx, companyId, docId, forUpdate);
     // "Cancelled" here = the NC itself is gone; a pending NC is refused by
-    // the blockers ("no decision to undo"), not as already cancelled.
+    // the blockers ("no decision to cancel"), not as already cancelled.
     return nc ? { code: nc.code, cancelled: nc.deleted } : null;
   },
   blockers: ncUndoBlockers,

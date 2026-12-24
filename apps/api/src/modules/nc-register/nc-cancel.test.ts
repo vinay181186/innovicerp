@@ -240,11 +240,11 @@ describe('Cancel NC (ADR-346 B)', () => {
     expect((await figures(c.qcOpId)).qcPending).toBe(10);
   });
 
-  it('a disposed NC is refused — undo the decision first', async () => {
+  it('a disposed NC is refused — cancel the decision first', async () => {
     const c = await card(10);
     const nc = await manualNc(c, c.qcOpId, 1);
     await disposeNcRegister(nc.id, { action: 'scrap' }, admin);
-    await expect(cancelNow(nc.id)).rejects.toThrow(/undo the decision first/);
+    await expect(cancelNow(nc.id)).rejects.toThrow(/cancel the decision first/);
   });
 
   it('a pending cancel request blocks a decision on the NC', async () => {

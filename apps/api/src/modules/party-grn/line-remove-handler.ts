@@ -34,7 +34,7 @@ async function removeLineBlockers(
       docLabel: 'Party GRN line',
       docNo: l.code,
       href,
-      reason: `QC is recorded on Ln ${l.lineNo} — Reverse QC first`,
+      reason: `QC is recorded on Ln ${l.lineNo} — Cancel QC first`,
     });
   }
   out.push(...(await openQcHoldBlockers(tx, companyId, { kind: 'party_grn_line', ids: [l.id] })));

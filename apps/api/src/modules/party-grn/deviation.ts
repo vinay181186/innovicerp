@@ -198,7 +198,7 @@ export async function undoPartyGrnUseAsIs(
   }
   if (!jwLineId || peek[0].salesOrderId) {
     throw new ConflictError(
-      `${ncCode}: Undo decision is available for JWSO customer material only for now.`,
+      `${ncCode}: Cancel decision is available for JWSO customer material only for now.`,
     );
   }
 

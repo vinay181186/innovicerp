@@ -3,7 +3,7 @@
 // the approver's transaction.
 //
 // Only an NC with NO decision may be cancelled (NC Raised, disposition NULL);
-// a decided NC is undone first ("Undo decision", nc_disposition). Bought /
+// a decided NC has its decision cancelled first ("Cancel decision", nc_disposition). Bought /
 // customer material NCs (GRN line / Party GRN line) are corrected at Incoming
 // QC / Party GRN, never here.
 //
@@ -147,7 +147,11 @@ const LINE_TERMINAL = ['closed', 'cancelled'] as const;
  *  cancelled: the order takes no more pieces, so none may come back on the
  *  card. `lock` (ncCancelTx, after the op lock) holds the line row FOR SHARE
  *  until commit, so a close racing the put-back waits or is waited on. */
-async function orderLineClosed(tx: DbTransaction, nc: NcRow, lock: boolean): Promise<boolean> {
+export async function orderLineClosed(
+  tx: DbTransaction,
+  nc: { sourceSoLineId: string | null; sourceJwLineId: string | null },
+  lock: boolean,
+): Promise<boolean> {
   const forShare = lock ? sql`FOR SHARE` : sql``;
   const terminal = sql.join(
     LINE_TERMINAL.map((s) => sql`${s}`),
@@ -181,7 +185,7 @@ const lineClosedReason = (nc: NcRow): string =>
 /** The refusal text of a gate (without its last full stop), or null when it
  *  passes. Only a refusal (Conflict / Validation) becomes text; anything
  *  else is re-thrown. */
-async function gateMessage(gate: () => Promise<void>): Promise<string | null> {
+export async function gateMessage(gate: () => Promise<void>): Promise<string | null> {
   try {
     await gate();
     return null;
@@ -209,7 +213,7 @@ async function ncCancelBlockers(
     const what = nc.disposition
       ? labelOf(NC_DISPOSITION_LABELS, nc.disposition)
       : labelOf(NC_STATUS_LABELS, nc.status);
-    return self(`it has a decision (${what}) — undo the decision first`);
+    return self(`it has a decision (${what}) — cancel the decision first`);
   }
   if (nc.grnLineId) return self('raised at Incoming QC — correct this NC at Incoming QC');
   if (nc.partyGrnLineId) return self('raised at Party GRN — correct this NC on the Party GRN');
@@ -255,34 +259,41 @@ async function ncCancelBlockers(
     if (held) return jcRef(held);
   }
   if (jobCardId) {
-    const orders = (await tx.execute(sql`
-      ${jobCardOrderChainCte(jobCardId)}
-      SELECT po.id, po.code, po.status::text AS status
-      FROM chain
-      JOIN public.production_orders po ON po.id = chain.production_order_id
-      WHERE po.deleted_at IS NULL AND po.status <> 'open'
-      ORDER BY chain.depth
-      LIMIT 1
-    `)) as unknown as Array<{ id: string; code: string; status: string }>;
-    const po = orders[0];
-    if (po) {
-      const how =
-        po.status === 'partially_closed'
-          ? 'partly closed'
-          : po.status === 'short_closed'
-            ? 'short closed'
-            : 'closed';
-      return [
-        {
-          docLabel: 'Production Order',
-          docNo: po.code,
-          href: `/production-orders/${po.id}`,
-          reason: `it is ${how} — reverse its close first`,
-        },
-      ];
-    }
+    const po = await closedOrderOnChainBlocker(tx, jobCardId);
+    if (po) return [po];
   }
   return [];
+}
+
+/** The first Production Order on the card's chain that is not open (closed,
+ *  partly closed, short closed), as a blocker — or null when all are open. */
+export async function closedOrderOnChainBlocker(
+  tx: DbTransaction,
+  jobCardId: string,
+): Promise<CancelBlocker | null> {
+  const orders = (await tx.execute(sql`
+    ${jobCardOrderChainCte(jobCardId)}
+    SELECT po.id, po.code, po.status::text AS status
+    FROM chain
+    JOIN public.production_orders po ON po.id = chain.production_order_id
+    WHERE po.deleted_at IS NULL AND po.status <> 'open'
+    ORDER BY chain.depth
+    LIMIT 1
+  `)) as unknown as Array<{ id: string; code: string; status: string }>;
+  const po = orders[0];
+  if (!po) return null;
+  const how =
+    po.status === 'partially_closed'
+      ? 'partly closed'
+      : po.status === 'short_closed'
+        ? 'short closed'
+        : 'closed';
+  return {
+    docLabel: 'Production Order',
+    docNo: po.code,
+    href: `/production-orders/${po.id}`,
+    reason: `it is ${how} — reverse its close first`,
+  };
 }
 
 async function ncCancelEffects(

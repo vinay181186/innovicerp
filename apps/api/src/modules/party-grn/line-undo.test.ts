@@ -243,7 +243,7 @@ describe('ADR-324 — Reverse QC on one Party GRN line', () => {
         .where(and(eq(ncRegister.partyGrnLineId, a), isNull(ncRegister.deletedAt)))
     )[0]!;
     await disposeNcRegister(nc.id, { action: 'scrap', remarks: 'customer agreed' }, admin);
-    await expect(reverseQc(a)).rejects.toThrow(/has a decision .* undo the decision first/);
+    await expect(reverseQc(a)).rejects.toThrow(/has a decision .* cancel the decision first/);
   });
 
   it('is refused while the accepted pieces are issued (names the issue)', async () => {
@@ -292,7 +292,7 @@ describe('ADR-324 — Remove a Party GRN line', () => {
   it('is refused when QC is recorded, and on the last live line', async () => {
     const { grn, a, b } = await grnWith(4, 4);
     await qcPartyGrn(grn.id, { lines: [{ lineId: a, acceptedQty: 1, rejectedQty: 0 }] }, admin);
-    await expect(removeLine(a)).rejects.toThrow(/QC is recorded on Ln \d+ — Reverse QC first/);
+    await expect(removeLine(a)).rejects.toThrow(/QC is recorded on Ln \d+ — Cancel QC first/);
     // B is untouched and not the last line → removed at once (one-step).
     const res = await removeLine(b);
     expect(res.cancelled).toBe(true);
