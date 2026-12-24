@@ -339,7 +339,7 @@ export async function reverseOpLog(
         machineCodeText: row.machineCodeText,
         qcUserId: row.logType === 'qc' ? user.id : null,
         startTime: now.time,
-        remarks: `Reversal of ${row.logNo}: ${reason}`,
+        remarks: `Cancels ${row.logNo}: ${reason}`,
         isTpi: row.isTpi,
         reversalOfId: row.id,
         reversalReason: reason,

@@ -204,7 +204,7 @@ export async function jcNcUndoEffects(
   if (nc.disposition === 'use_as_is' && nc.clearedQty > 0) {
     out.push({
       kind: 'reopen',
-      text: `${place(nc)} — ${nc.clearedQty} used as is taken back; Available drops by ${nc.clearedQty}`,
+      text: `${place(nc)} — ${nc.clearedQty} used as is taken back; the next operation's Available goes down`,
       qty: -nc.clearedQty,
     });
   } else if (nc.disposition === 'scrap') {
@@ -277,7 +277,7 @@ export async function undoJobCardNcTx(
       machineCodeText: row.machineCodeText,
       qcUserId: row.logType === 'qc' ? user.id : null,
       startTime: now.time,
-      remarks: `Reversal of ${row.logNo}: decision (Use As Is) of ${nc.code} cancelled — ${reason}`,
+      remarks: `Cancels ${row.logNo}: decision (Use As Is) of ${nc.code} cancelled — ${reason}`,
       isTpi: row.isTpi,
       reportRequired: false,
       reversalOfId: row.id,
