@@ -21,6 +21,8 @@ import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
 import { polSql } from '../../lib/pol';
 import {
   CLIENT_PO_NO_SQL,
+  INC_ACCEPTED_NOW_SQL,
+  INC_DEVIATED_NOW_SQL,
   INC_SO_QTY_SQL,
   OP_DEVIATED_NOW_SQL,
   PGRN_CLIENT_PO_NO,
@@ -188,8 +190,8 @@ export const INC_PENDING_SF = sfSelect(P, {
   itemName: INC_ITEM_NAME,
   soQty: INC_SO_QTY_SQL,
   jcQty: sql`jc.order_qty`,
-  accepted: sql`l.qc_accepted_qty`,
-  rejected: sql`l.qc_rejected_qty`,
+  accepted: INC_ACCEPTED_NOW_SQL,
+  rejected: INC_DEVIATED_NOW_SQL,
   qcPending: INC_PENDING_QTY,
   calledDate: sql`h.grn_date`,
   pol: POL,
