@@ -15,7 +15,7 @@ import {
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
-import { CLIENT_PO_NO_SQL } from './register-facts';
+import { CLIENT_PO_NO_SQL, INC_SO_QTY_SQL } from './register-facts';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { OP_ORDER_CODE, tsOrNull } from './sql';
 
@@ -119,6 +119,8 @@ export const INC_PENDING_SELECT = sql`
   ${ITEM_CODE} AS "itemCode", ${ITEM_REV} AS "itemRevision",
   ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo", COALESCE(i.name, l.item_name) AS "itemName",
   l.received_qty AS "receivedQty", ${INC_PENDING_QTY} AS "pendingQty",
+  ${INC_SO_QTY_SQL} AS "soQty", jc.order_qty AS "jcQty",
+  l.qc_accepted_qty AS "acceptedQty", l.qc_rejected_qty AS "rejectedQty",
   ${openQcHoldsSql('grn_line', sql`l.id`)} AS "qcHolds",
   GREATEST(0, (CURRENT_DATE - h.grn_date))::int AS "waitDays", ${GRN_TYPE_SQL} AS "grnType"`;
 

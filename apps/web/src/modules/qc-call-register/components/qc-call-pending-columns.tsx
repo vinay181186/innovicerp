@@ -6,8 +6,9 @@
 //
 // Visible columns: the locked lead block (SO No. · Internal SO No. · POL ·
 // Created On · Item Code · Item Name, owner rule 2026-10-31), then Doc No. ·
-// Doc Date · Operation · Stage · QC Pending · Days Waiting · Planned Machine ·
-// Actual Machine · Client PO No. The secondary facts — Vendor / Customer,
+// Doc Date · Operation · Stage · SO Qty · JC Qty · Accepted · Deviated ·
+// QC Pending · Days Waiting · Planned Machine · Actual Machine · Client PO No.
+// Incoming QC leaves the four quantities before QC Pending out. The secondary facts — Vendor / Customer,
 // Received Qty, Assigned To — start hidden (PENDING_HIDDEN) so the fit engine
 // drops them into the ▸ detail row. A pending call has not been
 // inspected yet, so the completed-only facts the sheet used to imply (response
@@ -22,7 +23,12 @@
 // Vendor / Customer the customer; Operation reads "Party GRN". It files under the
 // Incoming stage. Whole pieces only.
 
-import { type PartyGrnQcRow, type QcRegisterPendingItem, opSrNo } from '@innovic/shared';
+import {
+  type PartyGrnQcRow,
+  type QcPendingQtys,
+  type QcRegisterPendingItem,
+  opSrNo,
+} from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
 import { fmtDate, todayIst } from '@/lib/date';
 import { QcPendingWithHold } from '@/modules/qc-holds/components/qc-hold-badge';
@@ -119,6 +125,71 @@ function waitDisplay(vm: PendingVM): React.JSX.Element {
   );
 }
 
+/** One quantity cell, coloured as on the Completed table; null (no order line /
+ *  no job card behind the call) shows a dash. */
+function qtyCell(value: number | null, deviated?: boolean): React.JSX.Element {
+  if (value == null) return <span className="text3">—</span>;
+  return (
+    <span
+      className="mono fw-700"
+      style={{
+        color:
+          deviated && value > 0 ? 'var(--red)' : value === 0 ? 'var(--text3)' : 'var(--text)',
+      }}
+    >
+      {value}
+    </span>
+  );
+}
+
+/** SO Qty · JC Qty · Accepted · Deviated — the four columns before QC Pending
+ *  here and on QC Center's Assign Inspector table (owner 2026-12-24).
+ *  `serverSf` turns on the register's server Sort & Filter; QC Center has none. */
+export function pendingQtyColumns<T extends QcPendingQtys>(
+  serverSf: boolean,
+): DataTableColumn<T>[] {
+  return [
+    {
+      id: 'so_qty',
+      ...(serverSf ? { sortFilterField: 'soQty' } : {}),
+      header: 'SO Qty',
+      align: 'right',
+      nowrap: true,
+      render: (r) => qtyCell(r.soQty),
+      filterValue: (r) => r.soQty,
+    },
+    {
+      id: 'jc_qty',
+      ...(serverSf ? { sortFilterField: 'jcQty' } : {}),
+      header: 'JC Qty',
+      align: 'right',
+      nowrap: true,
+      render: (r) => qtyCell(r.jcQty),
+      filterValue: (r) => r.jcQty,
+    },
+    {
+      id: 'accepted',
+      ...(serverSf ? { sortFilterField: 'accepted' } : {}),
+      header: 'Accepted',
+      align: 'right',
+      nowrap: true,
+      headColor: 'var(--green)',
+      render: (r) => qtyCell(r.qcAcceptedQty),
+      filterValue: (r) => r.qcAcceptedQty,
+    },
+    {
+      id: 'rejected',
+      ...(serverSf ? { sortFilterField: 'rejected' } : {}),
+      header: 'Deviated',
+      align: 'right',
+      nowrap: true,
+      headColor: 'var(--red)',
+      render: (r) => qtyCell(r.qcRejectedQty, true),
+      filterValue: (r) => r.qcRejectedQty,
+    },
+  ];
+}
+
 /** Columns that start hidden — the fit engine shows them in the ▸ detail row. */
 export const PENDING_HIDDEN = ['vendor', 'assigned_to', 'received_qty'];
 
@@ -195,6 +266,7 @@ export function pendingColumns(firstRowNo: number): DataTableColumn<PendingVM>[]
     },
     operationColumn<PendingVM>(),
     stageColumn<PendingVM>(),
+    ...pendingQtyColumns<PendingVM>(true),
     {
       id: 'qc_pending',
       sortFilterField: 'qcPending',

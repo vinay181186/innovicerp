@@ -31,6 +31,7 @@
 
 import { type SQL, sql } from 'drizzle-orm';
 import {
+  type QcPendingQtys,
   type QcRegisterCompletedItem,
   type QcRegisterPendingItem,
   type QcRegisterResponse,
@@ -67,7 +68,7 @@ import {
   pgrnSearchWhere,
   toPgrnRow,
 } from './register-party';
-import { CLIENT_PO_NO_SQL, PGRN_CLIENT_PO_NO, loadSourceSteps } from './register-facts';
+import { CLIENT_PO_NO_SQL, PGRN_CLIENT_PO_NO, SO_QTY_SQL, loadSourceSteps } from './register-facts';
 import {
   INC_COMPLETED_SF,
   INC_PENDING_SF,
@@ -253,6 +254,22 @@ function unionOf(parts: Array<SQL | null>, view: Input['view']): SQL {
 /** The Client PO No. each row query adds beside its SELECT (register-facts.ts). */
 const clientPoOf = (x: Raw): string | null => (x['clientPoNo'] as string | null) ?? null;
 
+/** A pending call's four quantities. SO Qty / JC Qty stay null when there is no
+ *  order line / job card — never 0. */
+function pendingQtysOf(
+  soQty: unknown,
+  jcQty: unknown,
+  accepted: unknown,
+  rejected: unknown,
+): QcPendingQtys {
+  return {
+    soQty: soQty != null ? Number(soQty) : null,
+    jcQty: jcQty != null ? Number(jcQty) : null,
+    qcAcceptedQty: Number(accepted ?? 0),
+    qcRejectedQty: Number(rejected ?? 0),
+  };
+}
+
 /** Read the page's rows in full, in the page's order — each with its
  *  QcRegisterFacts (Client PO No.; the source step on job-card calls, read for
  *  the whole page in one query). */
@@ -281,6 +298,7 @@ async function hydrate(
         byId.set(`inc:${String(x['grnLineId'])}`, {
           kind: 'inc',
           row: toIncPendingRow(x),
+          ...pendingQtysOf(x['soQty'], x['jcQty'], x['acceptedQty'], x['rejectedQty']),
           grnType: toIncGrnType(x['grnType']),
           clientPoNo: clientPoOf(x),
           docDate: x['grnDate'] != null ? dateLike(x['grnDate']) : null,
@@ -296,6 +314,8 @@ async function hydrate(
         byId.set(`pgrn:${String(x['partyGrnLineId'])}`, {
           kind: 'pgrn',
           row: toPgrnRow(x),
+          // A Party GRN has no job card, so no JC Qty.
+          ...pendingQtysOf(x['soQty'], null, x['acceptedQty'], x['rejectedQty']),
           clientPoNo: clientPoOf(x),
           docDate: x['grnDate'] != null ? dateLike(x['grnDate']) : null,
           sourceStep: null,
@@ -304,7 +324,7 @@ async function hydrate(
     if (opIds.length > 0) {
       const today = overdueToday();
       const r = await tx.execute(
-        sql`SELECT ${PENDING_SELECT}, ${CLIENT_PO_NO_SQL} AS "clientPoNo"
+        sql`SELECT ${PENDING_SELECT}, ${CLIENT_PO_NO_SQL} AS "clientPoNo", ${SO_QTY_SQL} AS "soQty"
           ${pendingFrom(companyId)} AND vos.jc_op_id IN (${idList(opIds)})`,
       );
       for (const x of rows(r)) {
@@ -312,6 +332,7 @@ async function hydrate(
         byId.set(`op:${id}`, {
           kind: 'op',
           row: toPendingRow(x, today),
+          ...pendingQtysOf(x['soQty'], x['orderQty'], x['qcAccepted'], x['qcRejected']),
           clientPoNo: clientPoOf(x),
           docDate: (x['jcDate'] as string | null) ?? null,
           sourceStep: stepOf(id),

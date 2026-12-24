@@ -30,6 +30,20 @@ export const CLIENT_PO_NO_SQL = sql`COALESCE(NULLIF(btrim(so.client_po_no), ''),
 export const PGRN_CLIENT_PO_NO = sql`(CASE WHEN jw.deleted_at IS NULL
   THEN NULLIF(btrim(jw.client_po_no), '') END)`;
 
+// ── SO Qty (NAMING.md "SO Qty") — null = no order line behind the call ──────
+
+/** Job-card call: order_qty of the card's SO line, else its JWSO line. Reads the
+ *  `sol` / `rev_jwl` aliases of pendingFrom (sql.ts) and QC Center's queue. */
+export const SO_QTY_SQL = sql`COALESCE(sol.order_qty, rev_jwl.order_qty)`;
+
+/** GRN call: the card's order line as above, else the SO line its PO line was
+ *  raised against (incJoins' `po_sol`). */
+export const INC_SO_QTY_SQL = sql`COALESCE(sol.order_qty, rev_jwl.order_qty, po_sol.order_qty)`;
+
+/** Party GRN call: its JWSO line's order_qty. pgrnJoins' `jwl` join does not
+ *  drop a soft-deleted line, so that is done here. */
+export const PGRN_SO_QTY_SQL = sql`(CASE WHEN jwl.deleted_at IS NULL THEN jwl.order_qty END)`;
+
 // ── Source step (NAMING.md "Planned Machine" / "Actual Machine") ───────────
 
 /**
