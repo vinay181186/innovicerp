@@ -41,7 +41,7 @@ async function lineQcBlockers(
         docLabel: 'Party GRN',
         docNo: l.grnCode,
         href,
-        reason: 'Reverse QC is available for JWSO Party GRNs only for now',
+        reason: 'Cancel QC is available for JWSO Party GRNs only for now',
       },
     ];
   }
@@ -74,7 +74,7 @@ async function lineQcBlockers(
       docLabel: 'NC',
       docNo: nc.code,
       href: `/nc-register/${nc.id}`,
-      reason: `${nc.code} has a decision (${what}) — undo the decision first`,
+      reason: `${nc.code} has a decision (${what}) — cancel the decision first`,
     });
   }
   out.push(...(await partyGrnCancelBlockers(tx, companyId, l.partyGrnId, [l.id])));

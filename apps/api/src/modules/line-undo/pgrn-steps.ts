@@ -60,8 +60,8 @@ export async function partyGrnSteps(
           nc.id,
           nc.code,
           `/nc-register/${nc.id}`,
-          `Undo the decision — ${nc.code} goes back to NC Raised`,
-          'Undo decision',
+          `Cancel the decision — ${nc.code} goes back to NC Raised`,
+          'Cancel decision',
         ),
       );
     }
@@ -73,8 +73,8 @@ export async function partyGrnSteps(
           l.id,
           code,
           href,
-          `Reverse QC — ${l.acceptedQty} accepted leave the customer material register; the line waits for QC again`,
-          'Reverse QC',
+          `Cancel QC — ${l.acceptedQty} accepted leave the customer material register; the line waits for QC again`,
+          'Cancel QC',
         ),
       );
     }
