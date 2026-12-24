@@ -20,6 +20,7 @@ import {
   type DataTableColumn,
 } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
+import { pendingQtyColumns } from '@/modules/qc-call-register/components/qc-call-pending-columns';
 import { type QcPager, TablePager, rowNo } from './TablePager';
 
 const SORTS: { id: QcQueueSort; label: string }[] = [
@@ -138,6 +139,8 @@ export function QueueTab({
       ),
       filterValue: (it) => it.ageDays,
     },
+    // SO Qty · JC Qty · Accepted · Deviated, as on the QC Call Register.
+    ...pendingQtyColumns<QcCommandQueueRow>(false),
     {
       id: 'qc_pending',
       header: 'QC Pending',
