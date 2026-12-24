@@ -17663,11 +17663,12 @@ note for a new Party GRN, but no pop-up.
   and `issue_create` Entry, Super Admin and Full Access included). The figure is ADR-349's Available to
   Issue, read every 5 minutes (`work-notices/jc-issue.ts`). A card released before its material is in
   store is announced when the material passes Incoming QC.
-- Told again only when more material arrives, or when new material comes after everything was issued.
+- Told again only when new material arrives: available + issued rises above its lowest value since the
+  last message (`base_qty`). Issuing, or returning unused pieces to store, is never news.
 - **Party GRN received → QC:** a pop-up to whoever holds Incoming QC Entry, except the GRN's maker. The
   bell note stays the activity rule.
 - One `work_notices` row (0283) per person per event. The pop-up is dropped when the work is already done.
-- Cards already waiting at release get a bell note without a pop-up.
+- Cards already waiting at the first check get a bell note without a pop-up (one `jc_issue_start` marker).
 - `WORK_NOTICES_ENABLED=false` switches both off.
 
 ### Alternatives Considered

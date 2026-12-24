@@ -9853,7 +9853,8 @@ export const proCloseNotices = pgTable(
 
 // work_notices (0283, ADR-350): one row per person per event. Store: a released
 // Job Card has material to issue (bell AND pop-up). QC: a Party GRN was received
-// (pop-up only). Private to the recipient, not live. Written only by
+// (pop-up only). jc_issue_start = one marker per company, no recipient: the
+// first check ran. Private to the recipient, not live. Written only by
 // modules/work-notices; push_status only by push/sender.ts.
 export const workNotices = pgTable(
   'work_notices',
@@ -9862,22 +9863,19 @@ export const workNotices = pgTable(
     companyId: uuid('company_id')
       .notNull()
       .references(() => companies.id),
-    recipientId: uuid('recipient_id')
-      .notNull()
-      .references((): AnyPgColumn => users.id),
+    recipientId: uuid('recipient_id').references((): AnyPgColumn => users.id),
     kind: text('kind').notNull(),
     jobCardId: uuid('job_card_id').references((): AnyPgColumn => jobCards.id),
     partyGrnId: uuid('party_grn_id').references((): AnyPgColumn => partyGrn.id),
     /** Available to Issue, or the GRN's Received Qty, at that time. */
-    qty: integer('qty').notNull(),
-    /** jc_issue_ready: qty + already issued. More than this = new material. */
-    totalQty: integer('total_qty').notNull(),
+    qty: integer('qty').notNull().default(0),
+    /** jc_issue_ready: the lowest (available + issued) since this notice. More
+     *  than this = new material. */
+    baseQty: integer('base_qty').notNull().default(0),
     eventAt: timestamp('event_at', { withTimezone: true }).notNull().defaultNow(),
     pushStatus: text('push_status').notNull().default('pending'),
     pushAttempts: integer('push_attempts').notNull().default(0),
     sentAt: timestamp('sent_at', { withTimezone: true }),
-    /** Nothing was left to issue after this notice: later material is news. */
-    clearedAt: timestamp('cleared_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -9887,10 +9885,11 @@ export const workNotices = pgTable(
   },
   (t) => [
     uniqueIndex('work_notices_jc_uq')
-      .on(t.jobCardId, t.recipientId, t.totalQty)
-      .where(
-        sql`${t.kind} = 'jc_issue_ready' and ${t.clearedAt} is null and ${t.deletedAt} is null`,
-      ),
+      .on(t.jobCardId, t.recipientId, t.eventAt)
+      .where(sql`${t.kind} = 'jc_issue_ready' and ${t.deletedAt} is null`),
+    uniqueIndex('work_notices_start_uq')
+      .on(t.companyId)
+      .where(sql`${t.kind} = 'jc_issue_start'`),
     uniqueIndex('work_notices_pgrn_uq')
       .on(t.partyGrnId, t.recipientId)
       .where(sql`${t.kind} = 'party_grn_qc' and ${t.deletedAt} is null`),
@@ -9902,8 +9901,12 @@ export const workNotices = pgTable(
       .where(sql`${t.pushStatus} = 'pending' and ${t.deletedAt} is null`),
     check(
       'work_notices_doc_chk',
-      sql`(${t.kind} = 'jc_issue_ready' AND ${t.jobCardId} IS NOT NULL AND ${t.partyGrnId} IS NULL)
-        OR (${t.kind} = 'party_grn_qc' AND ${t.partyGrnId} IS NOT NULL AND ${t.jobCardId} IS NULL)`,
+      sql`(${t.kind} = 'jc_issue_ready' AND ${t.recipientId} IS NOT NULL AND ${t.qty} > 0
+          AND ${t.jobCardId} IS NOT NULL AND ${t.partyGrnId} IS NULL)
+        OR (${t.kind} = 'party_grn_qc' AND ${t.recipientId} IS NOT NULL AND ${t.qty} > 0
+          AND ${t.partyGrnId} IS NOT NULL AND ${t.jobCardId} IS NULL)
+        OR (${t.kind} = 'jc_issue_start' AND ${t.recipientId} IS NULL AND ${t.pushStatus} = 'off'
+          AND ${t.jobCardId} IS NULL AND ${t.partyGrnId} IS NULL)`,
     ),
     check(
       'work_notices_push_status_chk',
@@ -9911,7 +9914,7 @@ export const workNotices = pgTable(
     ),
     check(
       'work_notices_qty_chk',
-      sql`${t.qty} > 0 AND ${t.totalQty} >= ${t.qty} AND ${t.pushAttempts} >= 0`,
+      sql`${t.qty} >= 0 AND ${t.baseQty} >= 0 AND ${t.pushAttempts} >= 0`,
     ),
     pgPolicy('work_notices_self_read', {
       for: 'select',

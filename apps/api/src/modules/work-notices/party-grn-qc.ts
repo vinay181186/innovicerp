@@ -35,7 +35,6 @@ export async function recordPartyGrnQcNotices(
           kind: 'party_grn_qc',
           partyGrnId: grn.partyGrnId,
           qty: grn.receivedQty,
-          totalQty: grn.receivedQty,
           createdBy: grn.actorId,
           updatedBy: grn.actorId,
         }));

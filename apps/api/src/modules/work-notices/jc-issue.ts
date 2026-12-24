@@ -7,7 +7,7 @@
 //
 // One transaction per company:
 //   1. pg_try_advisory_xact_lock: a second API instance skips;
-//   2. cards with nothing left to issue get their notices cleared;
+//   2. the base of a told card is lowered when its material went away;
 //   3. jcIssueNoticeDue (pure) decides; one row per person who may issue.
 // The pop-up sender (push/sender.ts) sends the rows after commit.
 // Started from server.ts only, never under test.
@@ -22,7 +22,7 @@ import { listUsersWithRight } from '../access-control/users-with-right';
 import { jcToIssueSql } from '../dashboard/checks/jc-issue';
 import { istToday } from '../dashboard/personal/util';
 import { kickPushSender } from '../push/kick';
-import { jcIssueNoticeDue, type ReadyCard, type ToldCard } from './jc-issue-rule';
+import { jcIssueNoticeDue, type ReadyCard } from './jc-issue-rule';
 import { WORK_NOTICES_ENV, workNoticesOn } from './switch';
 
 const INTERVAL_MS = 5 * 60 * 1000;
@@ -46,14 +46,8 @@ async function storePeople(tx: DbTransaction, companyId: string): Promise<string
   return party.filter((p) => mayIssue.has(p.id)).map((p) => p.id);
 }
 
-/** One check for one company. `firstRun` = this server's first check: when
- *  Store was never told anything, what is waiting then is the backlog of the
- *  release and gets a bell note without a pop-up (owner 2026-12-24). */
-export async function recordJcIssueNotices(
-  db: Db,
-  companyId: string,
-  opts: { firstRun: boolean },
-): Promise<NoticeRunResult> {
+/** One check for one company. */
+export async function recordJcIssueNotices(db: Db, companyId: string): Promise<NoticeRunResult> {
   return db.transaction(async (tx) => {
     const got = (await tx.execute(
       sql`SELECT pg_try_advisory_xact_lock(hashtext(${`${LOCK_KEY}:${companyId}`})) AS got`,
@@ -72,40 +66,57 @@ export async function recordJcIssueNotices(
         issued: Number(r['issued']),
       }),
     );
-    const ids = ready.map((r) => r.id);
+    // The marker is written once, by the first check ever: what waits then is
+    // the backlog of the release (bell note, no pop-up).
+    const marker = await tx
+      .insert(workNotices)
+      .values({ companyId, kind: 'jc_issue_start', pushStatus: 'off' })
+      .onConflictDoNothing()
+      .returning({ id: workNotices.id });
+    const backlog = marker.length > 0;
+
+    // Lower the base of every told card whose total fell. A card not in the
+    // list has nothing available: its total is what is issued to it.
     await tx.execute(sql`
-      UPDATE public.work_notices SET cleared_at = now()
-      WHERE company_id = ${companyId}::uuid AND kind = 'jc_issue_ready'
-        AND cleared_at IS NULL AND deleted_at IS NULL
-        AND job_card_id <> ALL(${sql.param(ids)}::uuid[])`);
+      UPDATE public.work_notices n SET base_qty = t.total
+      FROM (
+        SELECT told.job_card_id, COALESCE(r.total, iss.qty, 0)::int AS total
+        FROM (SELECT DISTINCT job_card_id FROM public.work_notices
+              WHERE company_id = ${companyId}::uuid AND kind = 'jc_issue_ready'
+                AND deleted_at IS NULL AND base_qty > 0) told
+        LEFT JOIN unnest(${sql.param(ready.map((r) => r.id))}::uuid[],
+                         ${sql.param(ready.map((r) => r.qty + r.issued))}::int[]) AS r(id, total)
+          ON r.id = told.job_card_id
+        LEFT JOIN (
+          SELECT mi.job_card_id, SUM(mi.qty - mi.returned_to_store_qty) AS qty
+          FROM public.party_material_issues mi
+          WHERE mi.company_id = ${companyId}::uuid AND mi.deleted_at IS NULL
+          GROUP BY mi.job_card_id) iss ON iss.job_card_id = told.job_card_id
+      ) t
+      WHERE n.job_card_id = t.job_card_id AND n.kind = 'jc_issue_ready'
+        AND n.deleted_at IS NULL AND n.base_qty > t.total`);
     if (ready.length === 0) return { status: 'done', cards: 0, rows: 0 } as const;
 
     const told = await tx
-      .select({
-        jobCardId: workNotices.jobCardId,
-        totalQty: workNotices.totalQty,
-        clearedAt: workNotices.clearedAt,
-      })
+      .select({ jobCardId: workNotices.jobCardId, baseQty: workNotices.baseQty })
       .from(workNotices)
-      .where(and(inArray(workNotices.jobCardId, ids), isNull(workNotices.deletedAt)))
+      .where(
+        and(
+          inArray(
+            workNotices.jobCardId,
+            ready.map((r) => r.id),
+          ),
+          isNull(workNotices.deletedAt),
+        ),
+      )
       .orderBy(desc(workNotices.eventAt));
-    const newest = new Map<string, ToldCard>();
+    const base = new Map<string, number>();
     for (const t of told) {
-      if (t.jobCardId && !newest.has(t.jobCardId)) {
-        newest.set(t.jobCardId, { totalQty: t.totalQty, cleared: t.clearedAt !== null });
-      }
+      if (t.jobCardId && !base.has(t.jobCardId)) base.set(t.jobCardId, t.baseQty);
     }
-    const due = ready.filter((r) => jcIssueNoticeDue(r, newest.get(r.id)));
+    const due = ready.filter((r) => jcIssueNoticeDue(r, base.get(r.id)));
     if (due.length === 0) return { status: 'done', cards: 0, rows: 0 } as const;
 
-    let backlog = false;
-    if (opts.firstRun && told.length === 0) {
-      const any = (await tx.execute(sql`SELECT EXISTS (SELECT 1 FROM public.work_notices
-        WHERE company_id = ${companyId}::uuid AND kind = 'jc_issue_ready') AS y`)) as unknown as Array<{
-        y: boolean;
-      }>;
-      backlog = !any[0]?.y;
-    }
     const people = await storePeople(tx, companyId);
     if (people.length === 0) return { status: 'done', cards: due.length, rows: 0 } as const;
     const eventAt = new Date();
@@ -116,7 +127,7 @@ export async function recordJcIssueNotices(
         kind: 'jc_issue_ready',
         jobCardId: card.id,
         qty: card.qty,
-        totalQty: card.qty + card.issued,
+        baseQty: card.qty + card.issued,
         eventAt,
         pushStatus: backlog ? 'off' : 'pending',
       })),
@@ -132,8 +143,6 @@ export async function recordJcIssueNotices(
 }
 
 let running = false;
-/** Companies this server has already checked once. */
-const checked = new Set<string>();
 
 /** One tick: every company in turn. Never throws. */
 async function runAll(log: Logger): Promise<void> {
@@ -146,10 +155,8 @@ async function runAll(log: Logger): Promise<void> {
       .where(isNull(companies.deletedAt));
     for (const c of list) {
       try {
-        const res = await recordJcIssueNotices(rootDb, c.id, { firstRun: !checked.has(c.id) });
-        if (res.status === 'skipped') continue;
-        checked.add(c.id);
-        if (res.rows > 0) {
+        const res = await recordJcIssueNotices(rootDb, c.id);
+        if (res.status === 'done' && res.rows > 0) {
           log.info({ companyId: c.id, ...res }, 'item-to-issue notices written');
           kickPushSender();
         }

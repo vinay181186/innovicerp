@@ -1,10 +1,11 @@
 // ADR-350: when is Store told that a released Job Card has material to issue?
-// Pure, no database.
+// Pure, no database. The card's total = available + already issued.
 //   never told                          → yes
-//   nothing was left since the last one → yes (cleared: this is new work)
-//   more material than the last one     → yes
-// "More" compares available + already issued, so a part issue (available
-// drops, issued rises) is never news.
+//   total above the lowest since then   → yes (new material came)
+// A part issue, a full issue or pieces returned to store move qty between the
+// two halves and leave the total alone: never news. Material that goes away (QC
+// reversed, sent back to the customer) lowers the base (jc-issue.ts), so what
+// comes after it is news.
 
 export interface ReadyCard {
   id: string;
@@ -14,17 +15,12 @@ export interface ReadyCard {
   issued: number;
 }
 
-export interface ToldCard {
-  totalQty: number;
-  cleared: boolean;
-}
-
-/** `newest` = the card's newest notice, or undefined. */
+/** `baseQty` = the lowest total since the card's newest notice; undefined =
+ *  never told. */
 export function jcIssueNoticeDue(
   card: Pick<ReadyCard, 'qty' | 'issued'>,
-  newest: ToldCard | undefined,
+  baseQty: number | undefined,
 ): boolean {
   if (card.qty <= 0) return false;
-  if (!newest || newest.cleared) return true;
-  return card.qty + card.issued > newest.totalQty;
+  return baseQty === undefined || card.qty + card.issued > baseQty;
 }

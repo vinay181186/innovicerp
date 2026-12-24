@@ -4,25 +4,22 @@ import { jcIssueNote } from '../dashboard/personal/jc-issue-notes';
 import { buildJcIssuePushPayload, buildPartyGrnPushPayload } from '../push/payload';
 import { jcIssueNoticeDue } from './jc-issue-rule';
 
-const told = (totalQty: number, cleared = false) => ({ totalQty, cleared });
-
 describe('jcIssueNoticeDue', () => {
   it('first material: told; nothing to issue: not', () => {
     expect(jcIssueNoticeDue({ qty: 10, issued: 0 }, undefined)).toBe(true);
     expect(jcIssueNoticeDue({ qty: 0, issued: 10 }, undefined)).toBe(false);
   });
-  it('same material, or a part issue: no second message', () => {
-    expect(jcIssueNoticeDue({ qty: 10, issued: 0 }, told(10))).toBe(false);
-    expect(jcIssueNoticeDue({ qty: 6, issued: 4 }, told(10))).toBe(false);
+  it('part issue, or pieces returned after a full issue: no message', () => {
+    expect(jcIssueNoticeDue({ qty: 6, issued: 4 }, 10)).toBe(false);
+    expect(jcIssueNoticeDue({ qty: 3, issued: 7 }, 10)).toBe(false);
   });
-  it('more material after a part issue: a new message', () => {
-    expect(jcIssueNoticeDue({ qty: 9, issued: 4 }, told(10))).toBe(true);
+  it('more material, also after everything was issued: a new message', () => {
+    expect(jcIssueNoticeDue({ qty: 9, issued: 4 }, 10)).toBe(true);
+    expect(jcIssueNoticeDue({ qty: 3, issued: 10 }, 10)).toBe(true);
   });
-  it('material reversed (less than before): no message', () => {
-    expect(jcIssueNoticeDue({ qty: 5, issued: 0 }, told(10))).toBe(false);
-  });
-  it('all issued, then material again: a new message', () => {
-    expect(jcIssueNoticeDue({ qty: 2, issued: 8 }, told(10, true))).toBe(true);
+  it('material went away (base 4), then 5 more: a new message', () => {
+    expect(jcIssueNoticeDue({ qty: 4, issued: 0 }, 4)).toBe(false);
+    expect(jcIssueNoticeDue({ qty: 9, issued: 0 }, 4)).toBe(true);
   });
 });
 
