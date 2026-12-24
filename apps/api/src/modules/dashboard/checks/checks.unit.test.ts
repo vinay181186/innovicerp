@@ -302,6 +302,7 @@ describe('phase 2 departments', () => {
       'store_so_customer_parts',
       'store_po_grn',
       'store_po_dc',
+      'store_jc_issue',
       'store_tools_out',
       'store_count_approval',
     ]);
@@ -434,6 +435,69 @@ describe('phase 2 fragments render', () => {
     expect(q).toContain('PARTITION BY d.item_id, d.rev_id ORDER BY');
     expect(q).toContain('bml.child_item_revision_id');
     expect(q).toContain('v_item_stock_availability');
+  });
+
+  it('store_jc_issue: its columns, and the figures of each row (ADR-349)', () => {
+    const d = find('store_jc_issue');
+    const cols = [
+      { key: 'lineNo', label: 'Line', place: 'item' },
+      { key: 'jcQty', label: 'JC Qty', place: 'qty' },
+      { key: 'receivedQty', label: 'Received Qty', place: 'qty' },
+      { key: 'issuedQty', label: 'Issued Qty', place: 'qty' },
+    ];
+    const res = t.parseCheckSummary({
+      total: 1,
+      late: 0,
+      dueToday: 0,
+      rows: [
+        {
+          row_key: 'jc-1',
+          id: 'jc-1',
+          code: 'IN-JC-1',
+          qty: 4,
+          is_late: 0,
+          x1: 'IN-JW-1',
+          x2: 'jw-1',
+          // issuedQty missing → null; a key the check does not name is dropped.
+          extra: { lineNo: 10, jcQty: 10, receivedQty: '6', other: 1 },
+        },
+      ],
+    });
+    const out = t.toCheck(d, res, c.today);
+    expect(out).toMatchObject({
+      label: 'JC released – item to issue pending',
+      head: ['JC No.', 'JWSO No.', 'JC Date'],
+      qtyHead: 'Available to Issue',
+      extraCols: cols,
+    });
+    expect(out.rows[0]).toMatchObject({
+      docHref: '/job-cards/jc-1',
+      refCode: 'IN-JW-1',
+      refHref: '/job-work-orders/jw-1',
+      qty: 4,
+    });
+    expect(out.rows[0]!.extra).toEqual({ lineNo: 10, jcQty: 10, receivedQty: 6, issuedQty: null });
+    // A check with no columns of its own sends neither key.
+    const plain = t.toCheck(find('store_po_dc'), res, c.today);
+    expect(plain).not.toHaveProperty('extraCols');
+    expect(plain.rows[0]).not.toHaveProperty('extra');
+  });
+
+  it('store_jc_issue: open work only, one company, a piece on one card only', () => {
+    const q = render(find('store_jc_issue').query(c));
+    expect(q.sql).toContain('(jc.closed_at IS NULL AND jc.deleted_at IS NULL)');
+    expect(q.sql).toContain('jc.recovery_kind IS NULL');
+    expect(q.sql).toContain("l.status = 'open' AND l.short_closed_at IS NULL");
+    expect(q.sql).toContain("jw.status <> 'cancelled'");
+    expect(q.sql).toContain('PARTITION BY s.line_id ORDER BY s.created_at, s.jc_id');
+    for (const a of ['jc', 'pgl', 'mi', 'cl']) {
+      expect(q.sql).toMatch(new RegExp(`WHERE ${a}\\.company_id = \\$\\d+::uuid`));
+    }
+    expect(new Set(q.params)).toEqual(new Set(['c1']));
+    // The summary carries the figures out of the inner query.
+    expect(render(t.checkSummarySql(sql`SELECT 1`, c.today)).sql).toContain(
+      "to_jsonb(x)->'extra' AS extra",
+    );
   });
 
   it('prod_pro_close sits right after prod_due_week and names its own columns', () => {

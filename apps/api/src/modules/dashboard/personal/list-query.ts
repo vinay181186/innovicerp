@@ -51,6 +51,9 @@ export interface RawRow {
    *  inner query MAY carry column x4; the checks runner reads it as NULL when
    *  absent (checks/types.ts x4Of). The ADR-250 lists never read it. */
   x4?: string | null;
+  /** ADR-349: the figures of a home check's own columns, by column key
+   *  (CheckDef.extraCols). Optional like x4 (checks/types.ts extraOf). */
+  extra?: Record<string, unknown> | null;
 }
 
 export interface ListResult {

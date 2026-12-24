@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
+import { dashboardKeys } from '@/modules/dashboard/api';
 import { jcOpsBoardKeys } from '@/modules/jc-ops/api';
 import { jobCardsKeys } from '@/modules/job-cards/api';
 import { jobWorkOrdersKeys } from '@/modules/job-work-orders/api';
@@ -95,6 +96,8 @@ export function useCreatePartyMaterialIssue(saveKey?: SaveKey) {
       // Register (customer-RM rows) show this issue too.
       void qc.invalidateQueries({ queryKey: materialKeys.all });
       void qc.invalidateQueries({ queryKey: storeIssuesKeys.all });
+      // ADR-349: Home › Store "JC released – item to issue pending".
+      void qc.invalidateQueries({ queryKey: dashboardKeys.home() });
     },
   });
 }
@@ -130,6 +133,8 @@ export function useReturnPartyMaterialIssueToStore() {
       void qc.invalidateQueries({ queryKey: jcOpsBoardKeys.all });
       // OW-143: In Store / Issued to JC on the JWSO's Customer RM Status.
       void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.all });
+      // ADR-349: Home › Store "JC released – item to issue pending".
+      void qc.invalidateQueries({ queryKey: dashboardKeys.home() });
     },
   });
 }
