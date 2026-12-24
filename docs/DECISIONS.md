@@ -17700,7 +17700,37 @@ No PR / PO / DC steps and no new column (owner: "only two filter").
 over every card the other filters match. The rule is one SQL helper, `jcOspSql`, read from
 `v_jc_op_status`. No migration.
 
-## ADR-352: One word "Cancel" for taking things back; Cancel decision on job card NCs (owner 2026-12-24)
+## ADR-352: A line's Drawing Rev may go up or down until a PRO, Job Card or PO is made (owner 2026-12-24)
+
+**Replaces** the "a Rev never goes backwards" rule of ADR-178.
+
+**Why.** A Rev typed 3 by mistake could not be put back to 2, even on an SO line nothing was made from.
+
+**Decision.** One rule for SO and JWSO, up and down alike (`item-revisions/line-rev.ts`):
+
+| The line has                                                 | Rev change                               | Reason |
+| ------------------------------------------------------------ | ---------------------------------------- | ------ |
+| No Plan or PR                                                | Allowed                                  | No     |
+| A Plan or PR only                                            | Allowed; the Plan moves in the same save | Yes    |
+| A PRO or Job Card                                            | Refused: Engineering Change (ADR-291)    | -      |
+| A PO for the line's own item                                 | Refused, naming the PO                   | -      |
+| Pieces dispatched, invoiced / returned, or booked from stock | Refused                                  | -      |
+
+- A raw-material PO does not block. Cancelled and deleted documents do not count.
+- The PO stop is new and also applies going up. It covers Buy items, which have no Drawing Register row.
+- The line, its Plans and its PRs are locked before the rule is read, so a PRO or PO made in the same
+  second either stops the change or waits for it.
+- The Plan keeps its operations and raw material. After Save the order page says so, and names the wrong
+  Rev's Route Card. Nothing is trashed or made Obsolete automatically: another order may use that Rev.
+- An edit that goes for approval says the same when it is sent (to the requester) and when it is approved
+  (to the approver). The order page note shows only after a direct save.
+- A PO with goods received cannot be cancelled, so its refusal says to add a new line. So does work in
+  progress on a line with no Drawing Register row, which an ECR cannot move.
+- The Drawing Register list shows the RC No.
+
+No migration.
+
+## ADR-353: One word "Cancel" for taking things back; Cancel decision on job card NCs (owner 2026-12-24)
 
 **Date:** 2026-12-24
 **Status:** Accepted

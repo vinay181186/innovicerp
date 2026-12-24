@@ -233,6 +233,13 @@ export function useDecideApproval(rows: readonly WaitingApprovalRow[]) {
             : { changeId, decision: 'approve' as const },
         ),
       });
+      // ADR-352 — the order's Plans moved to the new Rev with this approval, but
+      // keep their operations and raw material. The approver is the one here.
+      if (decision === 'approve' && changeIds.some((id) => id.endsWith(':codeRev'))) {
+        toast.ok(
+          `✓ ${r.docCode}: CODE/REV approved. If the line has a Plan, check its operations and raw material.`,
+        );
+      }
     } finally {
       refresh(['edit']);
     }

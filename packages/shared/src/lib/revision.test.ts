@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  REVISION_PATTERN,
-  compareRevision,
-  normalizeRevision,
-  revisionBackwardsMessage,
-  revisionGoesBackwards,
-} from './revision';
+import { REVISION_PATTERN, compareRevision, normalizeRevision } from './revision';
 
 describe('normalizeRevision', () => {
   it('upper-cases and trims', () => {
@@ -38,26 +32,5 @@ describe('compareRevision', () => {
     expect(compareRevision('1', 'A')).toBeNull();
     expect(compareRevision('R1', 'B')).toBeNull();
     expect(compareRevision('R1', 'S1')).toBeNull();
-  });
-});
-
-describe('revisionGoesBackwards', () => {
-  it('refuses B → A and 2 → 1', () => {
-    expect(revisionGoesBackwards('B', 'A')).toBe(true);
-    expect(revisionGoesBackwards('b', 'a')).toBe(true);
-    expect(revisionGoesBackwards('2', '1')).toBe(true);
-    expect(revisionGoesBackwards('R2', 'R1')).toBe(true);
-  });
-  it('allows forward, same, and a change of kind', () => {
-    expect(revisionGoesBackwards('A', 'B')).toBe(false);
-    expect(revisionGoesBackwards('A', 'a')).toBe(false);
-    expect(revisionGoesBackwards('1', '2')).toBe(false);
-    expect(revisionGoesBackwards('1', 'A')).toBe(false);
-    expect(revisionGoesBackwards('', 'A')).toBe(false);
-  });
-  it('writes the sentence with normalized values', () => {
-    expect(revisionBackwardsMessage(2, 'b', 'a')).toBe(
-      'Ln 2: Drawing revision cannot go back from B to A.',
-    );
   });
 });

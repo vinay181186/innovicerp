@@ -36,6 +36,7 @@ import { servicePoTaxTypeSchema } from './service-po';
 import { SO_STATUSES } from '../enums/so-status';
 import { SO_TYPES } from '../enums/so-type';
 import { uomSchema } from './item';
+import { lineRevChangeSchema } from './item-revision';
 
 export const soTypeSchema = z.enum(SO_TYPES);
 export const soStatusSchema = z.enum(SO_STATUSES);
@@ -111,6 +112,9 @@ export const salesOrderLineSchema = z.object({
    *  `revision` / `drawingFilePath` above are kept in step with it. Null for
    *  Buy items and lines with no item. */
   itemRevisionId: z.string().uuid().nullable().default(null),
+  /** ADR-352 — may this line's Drawing Rev change now? Only the detail read
+   *  fills it; the server asks again on save. */
+  revChange: lineRevChangeSchema.optional(),
   /** Item Master product image (items.image_path via itemId), for the thumbnail. */
   itemImagePath: z.string().nullable().default(null),
   uom: uomSchema,
@@ -321,8 +325,7 @@ export const salesOrderLineInputSchema = z
     // Server paths that insert a line without going through this schema (the BOM
     // cascade, JW-sourced lines) fall back to the column default.
     /** ADR-178: upper-cased on the way in ("b" → "B"); letters, digits, . - /
-     *  only. Going backwards (B → A, 2 → 1) is refused on update by the server
-     *  and the form — see lib/revision.ts. */
+     *  only. ADR-352: it may go up or down until a PRO / Job Card / PO exists. */
     revision: z
       .string()
       .trim()
@@ -340,7 +343,7 @@ export const salesOrderLineInputSchema = z
     // key entirely, which is why clearing a drawing silently did nothing.)
     drawingFilePath: z.string().max(512).nullable().optional(),
     /** ADR-289 — why the Drawing Rev of this line changed. Required by the server
-     *  when the line already has a Plan / PRO / Job Card (min 5 characters);
+     *  when the line already has a Plan or PR (min 5 characters);
      *  ignored when the Rev does not change. */
     revChangeReason: z.string().trim().max(500).optional(),
     uom: uomSchema.default('NOS'),

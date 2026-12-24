@@ -109,7 +109,7 @@ async function jobCardSteps(
              (SELECT string_agg(nc.code, ', ' ORDER BY nc.code) FROM public.nc_register nc
                WHERE nc.qc_log_id = l.id AND nc.deleted_at IS NULL
                  AND nc.status <> 'cancelled') AS "ncCodes",
-             -- ADR-352: deviated pieces a cancelled NC already put back (NCX-)
+             -- ADR-353: deviated pieces a cancelled NC already put back (NCX-)
              COALESCE((SELECT -SUM(x.reject_qty) FROM public.nc_register nc
                         JOIN public.op_log x ON x.jc_op_id = l.jc_op_id AND x.log_no = 'NCX-' || nc.code
                        WHERE nc.qc_log_id = l.id AND nc.deleted_at IS NULL
