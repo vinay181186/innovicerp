@@ -27,8 +27,6 @@ import {
   ActivityAction,
   ITEM_TYPE_RULES,
   normalizeRevision,
-  revisionBackwardsMessage,
-  revisionGoesBackwards,
   sumCustomerRmQty,
   customerRmLine,
   customerRmTotal,
@@ -76,7 +74,12 @@ import {
   type RelatedRow,
 } from '../../lib/traceability';
 import { emitActivityLog } from '../activity-log/service';
-import { type LineRevResult, resolveLineRevision } from '../item-revisions/line-rev';
+import {
+  type LineRevResult,
+  readLineRevRules,
+  resolveLineRevision,
+  toRevChangeState,
+} from '../item-revisions/line-rev';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import { assertBomUsableForJobWork, cascadeBomToJwLine } from '../bom-master/cascade';
@@ -593,7 +596,7 @@ async function loadJobWorkOrderDetail(
   if (!header) throw new NotFoundError('JWSO not found. It may have been moved to Trash.');
   const lineIds = lineRows.map((l) => l.id);
 
-  const [codeMap, pmCodes, rmRows, usage] = await Promise.all([
+  const [codeMap, pmCodes, rmRows, usage, revRules] = await Promise.all([
     // Order items and RM items share the items table — one lookup serves both.
     resolveItemCodesById(
       tx,
@@ -608,6 +611,8 @@ async function loadJobWorkOrderDetail(
     // OW-143: every Customer RM figure per line in one read (customer-rm.ts).
     customerRmByJw(tx, companyId, [id]),
     jwLineUsage(tx, lineIds),
+    // ADR-352 — may each line's Drawing Rev change now?
+    readLineRevRules(tx, companyId, 'jw', lineIds),
   ]);
   const rmByLine = new Map(rmRows.map((r) => [r.lineId, r.qty]));
   const cancelled = header.status === 'cancelled';
@@ -641,7 +646,11 @@ async function loadJobWorkOrderDetail(
         rmWaitingQcQty: rmQty.qcPendingQty,
         inUse: usage.has(l.id),
       });
-      const withRm = { ...line, customerRm: customerRmLine(rmQty, cancelled) };
+      const withRm = {
+        ...line,
+        customerRm: customerRmLine(rmQty, cancelled),
+        revChange: toRevChangeState(revRules.get(l.id)),
+      };
       return showMoney ? withRm : hideJwLineMoney(withRm);
     }),
   };
@@ -1870,17 +1879,10 @@ async function mergeLines(
     // line already on a Job Card may still have its POL / Remarks corrected.
     lineUpdate['clientPoLineNo'] = u.data.clientPoLineNo;
     if (u.data.remarks !== undefined) lineUpdate['remarks'] = u.data.remarks ?? null;
-    // ADR-177: a Rev is stored upper-cased and may never go backwards on a
-    // line (B → A, 2 → 1). A change of kind (1 → A) is allowed.
-    if (u.data.revision !== undefined) {
-      const nextRevision = normalizeRevision(u.data.revision);
-      if (revisionGoesBackwards(before.revision, nextRevision)) {
-        throw new ValidationError(
-          revisionBackwardsMessage(before.lineNo, before.revision, nextRevision),
-        );
-      }
-      lineUpdate['revision'] = nextRevision;
-    }
+    // A Rev is stored upper-cased. ADR-352: it may go up or down until a PRO /
+    // Job Card / PO / return / invoice exists — checked by resolveLineRevision
+    // below, under this line's lock.
+    if (u.data.revision !== undefined) lineUpdate['revision'] = normalizeRevision(u.data.revision);
     // ADR-323 — the JWSO line takes no drawing file: its copy follows the
     // Drawing Register only (a sent drawingFilePath is ignored).
     // Item + Drawing Rev register (0232) + D1 — the line links to ABC/<rev>; a

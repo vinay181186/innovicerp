@@ -34,13 +34,17 @@ import { DRAWING_REGISTER_SF_COLUMNS } from './sf-columns';
 /** Order statuses that end a line's open life (header or line). */
 const DONE = sql`('closed', 'dispatched', 'cancelled')`;
 
-/** The rows themselves (aliases ir, i, ru) — all the count needs unless a
- *  filter reads one of the three counts below. */
+/** The rows themselves (aliases ir, i, ru, cu, rc) — all the count needs unless
+ *  a filter reads one of the three counts below. rc = the one live Route Card of
+ *  the Item + Rev (ADR-352; at most one — unique index on route_cards), so it
+ *  never multiplies rows, and its search / filter works in the count too. */
 const BASE_FROM = sql`
   FROM public.item_revisions ir
   JOIN public.items i ON i.id = ir.item_id
   LEFT JOIN public.users ru ON ru.id = ir.released_by
-  LEFT JOIN public.users cu ON cu.id = ir.created_by`;
+  LEFT JOIN public.users cu ON cu.id = ir.created_by
+  LEFT JOIN public.route_cards rc
+    ON rc.item_revision_id = ir.id AND rc.company_id = ir.company_id AND rc.deleted_at IS NULL`;
 
 /** ADR-315 — "SO No.": every live SO / JWSO naming this Rev, newest first
  *  (alias so: `list` for the cell, `codes` for Sort & Filter). */
@@ -114,7 +118,7 @@ export async function listDrawingRegister(
               // literal is an escape and sent ESCAPE '' — "_" then matched any char).
               sql`AND (i.code ILIKE ${term} ESCAPE '\\' OR i.name ILIKE ${term} ESCAPE '\\'
                      OR i.customer_part_no ILIKE ${term} ESCAPE '\\' OR ir.rev ILIKE ${term} ESCAPE '\\'
-                     OR ir.drawing_no ILIKE ${term} ESCAPE '\\'
+                     OR ir.drawing_no ILIKE ${term} ESCAPE '\\' OR rc.code ILIKE ${term} ESCAPE '\\'
                      OR (i.code || '/' || ir.rev) ILIKE ${term} ESCAPE '\\'
                      OR EXISTS (SELECT 1 FROM public.sales_order_lines l
                                   JOIN public.sales_orders h ON h.id = l.sales_order_id
@@ -136,6 +140,7 @@ export async function listDrawingRegister(
                   ELSE COALESCE(NULLIF(btrim(ru.full_name), ''), split_part(ru.email, '@', 1)) END
                AS "verifiedByName",
              ol.n AS "openLines", oj.n AS "openJobCards",
+             rc.id AS "routeCardId", rc.code AS "routeCardCode",
              so.list AS "orders", ir.updated_at AS "updatedAt",
              ir.created_at AS "createdAt",
              CASE WHEN cu.id IS NULL THEN NULL
@@ -169,6 +174,8 @@ export async function listDrawingRegister(
       verifiedByName: (r['verifiedByName'] as string | null) ?? null,
       openLines: Number(r['openLines'] ?? 0),
       openJobCards: Number(r['openJobCards'] ?? 0),
+      routeCardId: (r['routeCardId'] as string | null) ?? null,
+      routeCardCode: (r['routeCardCode'] as string | null) ?? null,
       orders: (r['orders'] as DrawingRegisterRow['orders'] | null) ?? [],
       createdAt: iso(r['createdAt'])!,
       createdByName: (r['createdByName'] as string | null) ?? null,

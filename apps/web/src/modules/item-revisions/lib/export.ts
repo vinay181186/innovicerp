@@ -2,8 +2,8 @@
 // Fix List (copies the JWSO pilot). One sheet each.
 //
 // Drawing Register: server-paged, so every Drawing Rev matching the search /
-// status / PDF / column filters. Item Code (a link), PDF (✓ / ✕) and the
-// Drawing Rev Status badge are components → plain values.
+// status / PDF / column filters. Item Code and RC No. (links), PDF (✓ / ✕) and
+// the Drawing Rev Status badge are components → plain values.
 // Fix List: one unpaged read; the sheet is the open tab's rows after the
 // search box and the ▾ filters (ADR-336). RC No. (a link), the RC Status badge and the SO No. link → plain.
 
@@ -34,6 +34,7 @@ const REGISTER_EV: Ev<DrawingRegisterRow> = {
   so_no: (r) => r.orders.map((o) => o.code).join(', ') || null,
   pdf: (r) => (r.hasFile ? 'Available' : 'Missing'),
   release_status: (r) => REV_RELEASE_STATUS_LABELS[r.releaseStatus],
+  route_card_no: (r) => r.routeCardCode,
 };
 
 export const withRegisterExportValues = (

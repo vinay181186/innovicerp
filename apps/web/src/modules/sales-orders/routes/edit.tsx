@@ -1,6 +1,7 @@
 // SO new + edit routes (UI-003-05).
 
 import type { CreateSalesOrderInput, UpdateSalesOrderInput } from '@innovic/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
@@ -15,6 +16,10 @@ import { soNoWithInternal } from '@/lib/so-number';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { useToast } from '@/ui/feedback';
+import {
+  refreshRevViews,
+  revFromParam,
+} from '@/modules/item-revisions/components/rev-changed-note';
 import { uploadSoDocFile, useCreateSoDocument } from '@/modules/so-documents/api';
 import { useCreateSalesOrder, useSalesOrder, useUpdateSalesOrder } from '../api';
 import { SalesOrderForm } from '../components/sales-order-form';
@@ -173,6 +178,7 @@ function SalesOrderEditPage(): React.JSX.Element {
   const { data: detail, isLoading, error } = useSalesOrder(id);
   const saveKey = useSaveKey();
   const update = useUpdateSalesOrder(id, saveKey);
+  const qc = useQueryClient();
   // E6 — the Client PO document / Email Ref picked on the edit form, uploaded
   // after the save (they used to be silently dropped).
   const createDoc = useCreateSoDocument();
@@ -231,8 +237,17 @@ function SalesOrderEditPage(): React.JSX.Element {
       }
       opened.saved(saved.updatedAt);
       toast.ok(`SO ${detail?.code ?? ''} saved`);
+      // ADR-352 — `detail` here is still the SO as it was before this save.
+      const revFrom = revFromParam(detail?.lines ?? [], saved.lines);
+      if (revFrom) refreshRevViews(qc);
       exit.leave(
-        () => void navigate({ to: '/sales-orders/$id', params: { id }, search, replace: true }),
+        () =>
+          void navigate({
+            to: '/sales-orders/$id',
+            params: { id },
+            search: { ...search, ...(revFrom ? { revFrom } : {}) },
+            replace: true,
+          }),
       );
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Could not save changes. Try again.');

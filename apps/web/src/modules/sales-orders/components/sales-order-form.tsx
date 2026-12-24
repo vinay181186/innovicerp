@@ -46,8 +46,6 @@ import {
   soNoFromInternal,
   POL_MAX,
   polError,
-  revisionBackwardsMessage,
-  revisionGoesBackwards,
   type SalesOrderDetail,
   SELECTABLE_SO_TYPES,
   SO_GST_DEFAULT,
@@ -87,12 +85,14 @@ import { CustomerLookupFields } from '@/modules/clients/components/customer-look
 import { QuickAddClient } from '@/modules/clients/components/quick-add-client';
 import { useItemsList } from '@/modules/items/api';
 import {
-  drawingRevChanged,
   isRevChangeReasonError,
   REV_CHANGED_INPUT_STYLE,
   revChangeReasonError,
   RevChangeReasonRow,
+  RevChangeReasonStrip,
   RevReasonGoToButton,
+  revReasonNeeded,
+  useRevReasonAsked,
 } from '@/modules/item-revisions/components/rev-change-reason';
 import { useNextSoCode, useSoNoCheck } from '../api';
 import { parseSoLineFile } from '../lib/import-export';
@@ -119,8 +119,8 @@ interface LineFormValue {
    *  were never printed on any drawing. */
   revision: string;
   drawingFilePath?: string | undefined;
-  /** ADR-289 — "Reason for Rev change", asked only when a saved line's Drawing
-   *  Rev differs from the Rev it was loaded with. */
+  /** ADR-289 / ADR-352 — "Reason for Rev change", asked only when a saved line
+   *  with a Plan / PR gets another Drawing Rev. */
   revChangeReason?: string | undefined;
   uom: Uom;
   orderQty: number;
@@ -489,6 +489,10 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
       : '— No BOM (BOM Pending) —';
 
   const [lineError, setLineError] = useState<string | null>(null);
+  // ADR-352 — a Plan made after this form opened: the server asked for the reason.
+  const revReasonAsked = useRevReasonAsked(props.submitError);
+  const savedLineOf = (id: string | undefined) =>
+    props.mode === 'edit' && id ? props.detail.lines.find((d) => d.id === id) : undefined;
   // ADR-290 — "Confirmed" ticks for lines on an older Rev than the latest released.
   // At least one of Client PO No. / Email Ref must be provided (create form).
   const [poEmailError, setPoEmailError] = useState<string | null>(null);
@@ -728,30 +732,6 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
           );
           return;
         }
-        // ADR-177: a saved line's Rev never goes backwards (B → A, 2 → 1). Checked
-        // here against the revision the SO was loaded with, with the same sentence
-        // the API answers, so the person is told before the round trip. A change
-        // of kind (1 → A) cannot be ordered and is allowed.
-        if (props.mode === 'edit') {
-          const savedById = new Map(props.detail.lines.map((d) => [d.id, d]));
-          for (const l of values.lines) {
-            const saved = l.id ? savedById.get(l.id) : undefined;
-            if (!saved) continue;
-            const typed = String(l.revision ?? '');
-            if (revisionGoesBackwards(saved.revision, typed)) {
-              setLineError(revisionBackwardsMessage(saved.lineNo, saved.revision, typed));
-              return;
-            }
-            // ADR-289: a changed Rev carries its reason.
-            if (drawingRevChanged(saved.revision, typed)) {
-              const msg = revChangeReasonError(saved.lineNo, l.revChangeReason);
-              if (msg) {
-                setLineError(msg);
-                return;
-              }
-            }
-          }
-        }
       }
 
       // ADR-311: the Equipment line now carries its own typed Drawing Rev.
@@ -760,6 +740,18 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
           "Equipment line: enter the Drawing Rev — the revision printed on the customer's drawing.",
         );
         return;
+      }
+
+      // ADR-352: a saved line's Rev may go up or down; the reason is compulsory
+      // once the line has a Plan / PR (the Equipment line too).
+      for (const l of equip ? values.lines.slice(0, 1) : values.lines) {
+        const saved = savedLineOf(l.id);
+        if (!saved || !revReasonNeeded(saved, l.revision, revReasonAsked)) continue;
+        const msg = revChangeReasonError(saved.lineNo, l.revChangeReason);
+        if (msg) {
+          setLineError(msg);
+          return;
+        }
       }
 
       // ADR-321 (owner 24-Nov-2026): the drawing file is optional on an SO —
@@ -819,17 +811,11 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
           // requires a non-empty string. ADR-311: the equipment line has its own
           // Rev box now, and both paths refuse a blank Rev above — no fallback.
           revision: normalizeRevision(String(l.revision ?? '')),
-          // ADR-289: only when this saved line's Rev really changed.
-          ...(() => {
-            const savedRev =
-              props.mode === 'edit' && l.id
-                ? props.detail.lines.find((d) => d.id === l.id)?.revision
-                : undefined;
-            const reason = l.revChangeReason?.trim();
-            return drawingRevChanged(savedRev, String(l.revision ?? '')) && reason
-              ? { revChangeReason: reason }
-              : {};
-          })(),
+          // ADR-352: only while the reason strip is shown.
+          ...(revReasonNeeded(savedLineOf(l.id), l.revision, revReasonAsked) &&
+          l.revChangeReason?.trim()
+            ? { revChangeReason: l.revChangeReason.trim() }
+            : {}),
           uom: l.uom,
           orderQty: Number(l.orderQty),
           rate: Number(l.rate),
@@ -901,6 +887,13 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
     (m): m is string => Boolean(m),
   );
   const hasFieldErrors = Object.keys(errors).length > 0;
+  // ADR-352 — the Equipment line has no table row, so its strip sits under its fields.
+  const equipSaved = isEquip ? savedLineOf(watchedLines?.[0]?.id) : undefined;
+  const equipReasonNeeded = revReasonNeeded(
+    equipSaved,
+    watchedLines?.[0]?.revision,
+    revReasonAsked,
+  );
 
   // "▸ More" per line: which rows have their detail row open (keyed by the
   // field-array id, so deleting a line never opens its neighbour).
@@ -1308,7 +1301,10 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                 autoComplete="off"
                 placeholder="Rev"
                 maxLength={32}
-                style={{ textTransform: 'uppercase' }}
+                style={{
+                  textTransform: 'uppercase',
+                  ...(equipReasonNeeded ? REV_CHANGED_INPUT_STYLE : {}),
+                }}
                 pattern={REV_INPUT_PATTERN}
                 title={REV_INPUT_TITLE}
                 {...upperCaseRevField(register('lines.0.revision'))}
@@ -1363,6 +1359,15 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
               ) : null}
             </FormField>
           </FormGrid>
+          {equipReasonNeeded && equipSaved ? (
+            <RevChangeReasonStrip
+              lineNo={equipSaved.lineNo}
+              savedRev={equipSaved.revision}
+              newRev={String(watchedLines?.[0]?.revision ?? '')}
+              reason={watchedLines?.[0]?.revChangeReason}
+              registration={register('lines.0.revChangeReason')}
+            />
+          ) : null}
         </Panel>
       ) : (
         /* ── Component / With-Material line items (legacy L12278) ── */
@@ -1495,15 +1500,10 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                       const ln = watchedLines?.[idx];
                       const amt = lineBasicValue(ln?.orderQty, ln?.rate);
                       const open = openLines.has(field.id);
-                      // ADR-289: a saved line whose Drawing Rev was changed opens
-                      // the orange "Reason for Rev change" strip row under it.
-                      const savedRev =
-                        props.mode === 'edit' && ln?.id
-                          ? props.detail.lines.find((d) => d.id === ln.id)?.revision
-                          : undefined;
-                      const revChanged = Boolean(
-                        savedRev && drawingRevChanged(savedRev, ln?.revision),
-                      );
+                      // ADR-352: a saved line with a Plan / PR whose Drawing Rev was
+                      // changed opens the orange "Reason for Rev change" strip under it.
+                      const saved = savedLineOf(ln?.id);
+                      const reasonNeeded = revReasonNeeded(saved, ln?.revision, revReasonAsked);
                       return (
                         <Fragment key={field.id}>
                           <tr>
@@ -1546,7 +1546,7 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                                   maxLength={32}
                                   style={{
                                     textTransform: 'uppercase',
-                                    ...(revChanged ? REV_CHANGED_INPUT_STYLE : {}),
+                                    ...(reasonNeeded ? REV_CHANGED_INPUT_STYLE : {}),
                                   }}
                                   pattern={REV_INPUT_PATTERN}
                                   title={REV_INPUT_TITLE}
@@ -1674,11 +1674,11 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
                               </div>
                             </td>
                           </tr>
-                          {revChanged && savedRev ? (
+                          {reasonNeeded && saved ? (
                             <RevChangeReasonRow
                               colSpan={10}
                               lineNo={idx + 1}
-                              savedRev={savedRev}
+                              savedRev={saved.revision}
                               newRev={String(ln?.revision ?? '')}
                               reason={ln?.revChangeReason}
                               registration={register(`lines.${idx}.revChangeReason` as const)}

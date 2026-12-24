@@ -1,6 +1,7 @@
 // JW new + edit routes (UI-003-04).
 
 import type { CreateJobWorkOrderInput, UpdateJobWorkOrderInput } from '@innovic/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
@@ -12,10 +13,19 @@ import { useOpenedVersion } from '@/lib/use-opened-version';
 import { useSaveKey } from '@/lib/use-save-key';
 import { useSession } from '@/lib/session';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
+import {
+  refreshRevViews,
+  revFromParam,
+} from '@/modules/item-revisions/components/rev-changed-note';
 import { uploadJwDocFile, useCreateJwDocument } from '@/modules/jwso-documents/api';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { useToast } from '@/ui/feedback';
-import { useCreateJobWorkOrder, useJobWorkOrder, useUpdateJobWorkOrder } from '../api';
+import {
+  jobWorkOrdersKeys,
+  useCreateJobWorkOrder,
+  useJobWorkOrder,
+  useUpdateJobWorkOrder,
+} from '../api';
 import { JobWorkOrderForm } from '../components/job-work-order-form';
 
 /** Upload a picked file to Storage + register it against the JWSO under a given
@@ -167,6 +177,7 @@ function JobWorkOrderEditPage(): React.JSX.Element {
   const { data: detail, isLoading, isError, error, isPlaceholderData } = useJobWorkOrder(id);
   const saveKey = useSaveKey();
   const update = useUpdateJobWorkOrder(id, saveKey);
+  const qc = useQueryClient();
   // R5 — the version this form opened with; a save over someone else's newer
   // edit is refused (409 edit_conflict) and its message shows in the banner.
   const opened = useOpenedVersion(detail?.updatedAt);
@@ -233,8 +244,20 @@ function JobWorkOrderEditPage(): React.JSX.Element {
       }
       opened.saved(saved.updatedAt);
       toast.ok(`JWSO ${saved.code} saved`);
+      // ADR-352 — only the detail READ says what each line's Rev may do now, so
+      // re-read it behind the save's own answer (the SO save does the same).
+      void qc.invalidateQueries({ queryKey: jobWorkOrdersKeys.detail(id) });
+      // `detail` here is still the JWSO as it was before this save.
+      const revFrom = revFromParam(detail?.lines ?? [], saved.lines);
+      if (revFrom) refreshRevViews(qc);
       exit.leave(
-        () => void navigate({ to: '/job-work-orders/$id', params: { id }, search, replace: true }),
+        () =>
+          void navigate({
+            to: '/job-work-orders/$id',
+            params: { id },
+            search: { ...search, ...(revFrom ? { revFrom } : {}) },
+            replace: true,
+          }),
       );
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Could not save changes. Try again.');
