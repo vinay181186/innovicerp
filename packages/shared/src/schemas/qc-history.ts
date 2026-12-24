@@ -334,7 +334,24 @@ export interface QcRegisterFacts {
   sourceStep: QcSourceStep | null;
 }
 
+/** The four quantities beside QC Pending on a pending QC call: the register's
+ *  pending rows and QC Center's queue both carry them (owner 2026-12-24). */
+export interface QcPendingQtys {
+  /** NAMING.md "SO Qty": order_qty of the SO / JWSO line behind the call. On a job
+   *  card for a BOM part it is the ordered item's qty. Null = no order line. */
+  soQty: number | null;
+  /** NAMING.md "JC Qty": job_cards.order_qty of the call's own card (a GRN call: the
+   *  card its PO was raised from). Null = no job card (Party GRN, direct purchase). */
+  jcQty: number | null;
+  /** Accepted so far at THIS operation / on this GRN line. */
+  qcAcceptedQty: number;
+  /** Deviated so far at THIS operation / on this GRN line; a cancelled NC's pieces
+   *  are off it (ADR-346), a reworked piece stays on it. */
+  qcRejectedQty: number;
+}
+
 export type QcRegisterPendingItem = QcRegisterFacts &
+  QcPendingQtys &
   (
     | { kind: 'op'; row: QcHistoryPendingRow }
     | { kind: 'inc'; row: IncomingQcPendingRow; grnType: Exclude<QcGrnType, 'party_grn'> }
@@ -362,6 +379,10 @@ export const QC_REGISTER_PENDING_SF_FIELDS = [
   'docDate',
   'itemCode',
   'itemName',
+  'soQty',
+  'jcQty',
+  'accepted',
+  'rejected',
   'qcPending',
   /** No column since ADR-286; kept so a tab still sorted on it does not fail. */
   'calledDate',
