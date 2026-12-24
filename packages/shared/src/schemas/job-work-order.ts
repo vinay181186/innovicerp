@@ -38,6 +38,7 @@ import { queryBoolean } from '../lib/query-boolean';
 import { CUSTOMER_RM_STATUSES } from '../lib/customer-rm-status';
 import { SO_STATUSES } from '../enums/so-status';
 import { uomSchema } from './item';
+import { lineRevChangeSchema } from './item-revision';
 import { sfRawParamSchema } from './list-query';
 
 export const jwStatusSchema = z.enum(SO_STATUSES);
@@ -91,6 +92,9 @@ export const jobWorkOrderLineSchema = z.object({
    *  `revision` / `drawingFilePath` above are kept in step with it. Null for
    *  Buy items and lines with no item. */
   itemRevisionId: z.string().uuid().nullable().default(null),
+  /** ADR-352 — may this line's Drawing Rev change now? Only the detail read
+   *  fills it; the server asks again on save. */
+  revChange: lineRevChangeSchema.optional(),
   /** Item Master product image (items.image_path via itemId), for the thumbnail. */
   itemImagePath: z.string().nullable().default(null),
   uom: uomSchema,
@@ -261,8 +265,7 @@ export const jobWorkOrderLineInputSchema = z.object({
   // the BOM cascade and the SO-to-JW conversions — still work. Same split the
   // sales-order line makes.
   /** ADR-178: upper-cased on the way in ("b" → "B"); letters, digits, . - /
-   *  only. Going backwards (B → A, 2 → 1) is refused on update by the server
-   *  and the form — see lib/revision.ts. */
+   *  only. ADR-352: it may go up or down until a PRO / Job Card / PO exists. */
   revision: z
     .string()
     .trim()
@@ -272,7 +275,7 @@ export const jobWorkOrderLineInputSchema = z.object({
     .optional(),
   drawingFilePath: z.string().max(512).nullable().optional(),
   /** ADR-289 — why the Drawing Rev of this line changed. Required by the server
-   *  when the line already has a Plan / PRO / Job Card (min 5 characters);
+   *  when the line already has a Plan or PR (min 5 characters);
    *  ignored when the Rev does not change. */
   revChangeReason: z.string().trim().max(500).optional(),
   // No default: a partial update that leaves `uom` out must not reset it.
