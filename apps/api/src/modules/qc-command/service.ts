@@ -43,7 +43,7 @@ import { soOrJwCodeSql } from '../../lib/order-code';
 import { raiseOrMoveQcCallTask } from '../tasks/qc-call-task';
 import { istToday } from '../tasks/history';
 import { polSql } from '../../lib/pol';
-import { SO_QTY_SQL } from '../qc-history/register-facts';
+import { OP_DEVIATED_NOW_SQL, SO_QTY_SQL } from '../qc-history/register-facts';
 import { QC_COMMAND_ALL, pageOf, sortQueue } from './paging';
 
 function requireCompany(user: AuthContext): string {
@@ -176,7 +176,7 @@ export async function getQcCommand(
           ${soOrJwCodeSql('so', 'rev_jwl')} AS "soCode", so.internal_so_no AS "soInternalNo",
           so.customer_name AS "customer", jc.due_date AS "dueDate",
           vos.qc_pending AS "qcPending", ${SO_QTY_SQL} AS "soQty", jc.order_qty AS "jcQty",
-          vos.qc_accepted_qty AS "qcAcceptedQty", vos.qc_rejected_qty AS "qcRejectedQty",
+          vos.qc_accepted_qty AS "qcAcceptedQty", ${OP_DEVIATED_NOW_SQL} AS "qcRejectedQty",
           (SELECT MAX(ol.log_date) FROM public.op_log ol
             WHERE ol.jc_op_id = vos.jc_op_id AND ol.log_type = 'complete') AS "lastComplete",
           jc.created_at AS "jcCreatedAt", jo.created_at AS "opCreatedAt",

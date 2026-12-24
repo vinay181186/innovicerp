@@ -345,8 +345,9 @@ export interface QcPendingQtys {
   jcQty: number | null;
   /** Accepted so far at THIS operation / on this GRN line. */
   qcAcceptedQty: number;
-  /** Deviated so far at THIS operation / on this GRN line; a cancelled NC's pieces
-   *  are off it (ADR-346), a reworked piece stays on it. */
+  /** Pieces deviated NOW at this operation / on this GRN line (owner 2026-12-24): one
+   *  an NC has made good (rework passed, Use As Is) is in Accepted instead, a scrapped
+   *  one stays. Not the row's own qcRejected, which is every piece ever deviated. */
   qcRejectedQty: number;
 }
 

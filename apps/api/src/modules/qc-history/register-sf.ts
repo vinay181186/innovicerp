@@ -22,6 +22,7 @@ import { polSql } from '../../lib/pol';
 import {
   CLIENT_PO_NO_SQL,
   INC_SO_QTY_SQL,
+  OP_DEVIATED_NOW_SQL,
   PGRN_CLIENT_PO_NO,
   PGRN_SO_QTY_SQL,
   SO_QTY_SQL,
@@ -162,7 +163,7 @@ export const OP_PENDING_SF = sfSelect(P, {
   soQty: SO_QTY_SQL,
   jcQty: sql`jc.order_qty`,
   accepted: sql`vos.qc_accepted_qty`,
-  rejected: sql`vos.qc_rejected_qty`,
+  rejected: OP_DEVIATED_NOW_SQL,
   qcPending: sql`vos.qc_pending`,
   calledDate: sql`COALESCE(jo.qc_call_date, ${PEND_SINCE})`,
   pol: POL,

@@ -44,6 +44,16 @@ export const INC_SO_QTY_SQL = sql`COALESCE(sol.order_qty, rev_jwl.order_qty, po_
  *  drop a soft-deleted line, so that is done here. */
 export const PGRN_SO_QTY_SQL = sql`(CASE WHEN jwl.deleted_at IS NULL THEN jwl.order_qty END)`;
 
+// ── Deviated now — a piece is counted once, by what it is today ─────────────
+
+/** Job-card call: pieces QC deviated at the op less those an NC has since made good
+ *  (its LOG-NC-… 'qc' rows, already in Accepted) — the netting v_jc_op_status does
+ *  for qc_pending (0196), so Accepted + Deviated + QC Pending never passes what
+ *  reached the op. Scrapped pieces stay. Reads pendingFrom's / QC Center's `vos`. */
+export const OP_DEVIATED_NOW_SQL = sql`GREATEST(0, vos.qc_rejected_qty - COALESCE((
+  SELECT SUM(rl.qty) FROM public.op_log rl
+  WHERE rl.jc_op_id = vos.jc_op_id AND rl.log_type = 'qc' AND rl.log_no LIKE 'LOG-NC-%'), 0))::int`;
+
 // ── Source step (NAMING.md "Planned Machine" / "Actual Machine") ───────────
 
 /**
