@@ -8,7 +8,14 @@ import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { readSf, sfWhere } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
 import { displayRouteCardIdSql } from '../../lib/route-card-for-rev';
-import type { JcStatusCountsQuery, JcStatusCountsResponse, ListJobCardsQuery } from './schema';
+import type {
+  JcOspCountsQuery,
+  JcOspCountsResponse,
+  JcOspFilter,
+  JcStatusCountsQuery,
+  JcStatusCountsResponse,
+  ListJobCardsQuery,
+} from './schema';
 import { JC_ITEM_CODE_REV, JC_SF_COLUMNS } from './sf-columns';
 
 /** Escape the ILIKE metacharacters in a user's search term. Without this a
@@ -67,6 +74,30 @@ export function jcOverdueSql(today: string = sfTodayIst()): SQL {
     AND COALESCE(s.computed_status, 'no_ops') NOT IN ('closed', 'complete'))`;
 }
 
+/** The OSP filter (ADR-351). `immediate`: the card is not complete / closed and
+ *  its first operation not complete is OSP — one pass of the view, never a read
+ *  per card. `available`: OSP is defined on any operation, finished or not. */
+export function jcOspSql(companyId: string, osp: JcOspFilter): SQL {
+  if (osp === 'available') {
+    return sql`EXISTS (
+          SELECT 1 FROM public.jc_ops jo
+          WHERE jo.job_card_id = jc.id
+            AND jo.op_type = 'outsource'
+            AND jo.deleted_at IS NULL
+        )`;
+  }
+  return sql`(COALESCE(s.computed_status, 'no_ops') NOT IN ('closed', 'complete')
+    AND jc.id IN (
+      SELECT cur.job_card_id FROM (
+        SELECT DISTINCT ON (v.job_card_id) v.job_card_id, v.op_type
+        FROM public.v_jc_op_status v
+        WHERE v.company_id = ${companyId}::uuid AND v.computed_status <> 'complete'
+        ORDER BY v.job_card_id, v.op_seq
+      ) cur
+      WHERE cur.op_type = 'outsource'
+    ))`;
+}
+
 // includeCancelled optional for in-process callers (the routes always parse it).
 type JcListFilterInput = Omit<ListJobCardsQuery, 'limit' | 'offset' | 'includeCancelled'> & {
   includeCancelled?: boolean;
@@ -118,6 +149,9 @@ export function jcListWhere(companyId: string, input: JcListFilterInput): SQL {
     ? sql`AND jc.deleted_at IS NULL AND COALESCE(s.computed_status, 'no_ops') = ${input.status}`
     : sql``;
   const overdueFrag = input.overdue ? sql`AND jc.deleted_at IS NULL AND ${jcOverdueSql()}` : sql``;
+  const ospFrag = input.osp
+    ? sql`AND jc.deleted_at IS NULL AND ${jcOspSql(companyId, input.osp)}`
+    : sql``;
   const fromFrag = input.fromDate ? sql`AND jc.jc_date >= ${input.fromDate}::date` : sql``;
   const toFrag = input.toDate ? sql`AND jc.jc_date <= ${input.toDate}::date` : sql``;
   // Machine filter: JC has at least one op assigned to this machine.
@@ -156,6 +190,7 @@ export function jcListWhere(companyId: string, input: JcListFilterInput): SQL {
         ${searchFrag}
         ${statusFrag}
         ${overdueFrag}
+        ${ospFrag}
         ${fromFrag}
         ${toFrag}
         ${machineFrag}
@@ -199,5 +234,26 @@ export async function jcStatusCounts(
       },
       overdue: n('overdue'),
     };
+  });
+}
+
+/** GET /job-cards/osp-counts — the OSP dropdown counts (ADR-351): one query
+ *  over EVERY live card the list's other filters match. */
+export async function jcOspCounts(
+  input: JcOspCountsQuery,
+  companyId: string,
+  user: AuthContext,
+): Promise<JcOspCountsResponse> {
+  return withUserContext(user, async (tx) => {
+    const rows = (await tx.execute(sql`
+      SELECT
+        COUNT(*) FILTER (WHERE ${jcOspSql(companyId, 'immediate')})::int AS "immediate",
+        COUNT(*) FILTER (WHERE ${jcOspSql(companyId, 'available')})::int AS "available"
+      FROM public.job_cards jc
+      ${JC_LIST_JOINS}
+      WHERE ${jcListWhere(companyId, { ...input, includeCancelled: false })}
+    `)) as unknown as Array<Record<string, number>>;
+    const r = rows[0] ?? {};
+    return { immediate: Number(r.immediate ?? 0), available: Number(r.available ?? 0) };
   });
 }

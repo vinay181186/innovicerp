@@ -1,5 +1,7 @@
 import type {
   DocumentEditStagedResult,
+  JcOspCountsQuery,
+  JcOspCountsResponse,
   JcStatusCountsQuery,
   JcStatusCountsResponse,
   JobCardEditModel,
@@ -31,6 +33,7 @@ export type JobCardsListArgs = Omit<ListJobCardsQuery, 'includeCancelled'> & {
 export type JcStatusCountsArgs = Omit<JcStatusCountsQuery, 'includeCancelled'> & {
   includeCancelled?: boolean | undefined;
 };
+export type JcOspCountsArgs = Omit<JcOspCountsQuery, 'includeCancelled'>;
 
 export const jobCardsKeys = {
   all: ['job-cards'] as const,
@@ -40,9 +43,14 @@ export const jobCardsKeys = {
   detail: (id: string) => [...jobCardsKeys.details(), id] as const,
 };
 
-function filterParams(q: JcStatusCountsArgs): URLSearchParams {
+function filterParams(
+  q: JcStatusCountsArgs & Pick<JobCardsListArgs, 'status' | 'overdue'>,
+): URLSearchParams {
   const params = new URLSearchParams();
   if (q.search) params.set('search', q.search);
+  if (q.status) params.set('status', q.status);
+  if (q.overdue) params.set('overdue', 'true');
+  if (q.osp) params.set('osp', q.osp);
   if (q.machineId) params.set('machineId', q.machineId);
   if (q.operatorId) params.set('operatorId', q.operatorId);
   if (q.fromDate) params.set('fromDate', q.fromDate);
@@ -53,8 +61,6 @@ function filterParams(q: JcStatusCountsArgs): URLSearchParams {
 
 function toQueryString(q: JobCardsListArgs): string {
   const params = filterParams(q);
-  if (q.status) params.set('status', q.status);
-  if (q.overdue) params.set('overdue', 'true');
   // ADR-235 — the list screen shows Cancelled cards too (washed, read-only).
   if (q.includeCancelled) params.set('includeCancelled', 'true');
   params.set('limit', String(q.limit));
@@ -90,6 +96,30 @@ export function useJcStatusCounts(query: JcStatusCountsArgs) {
       apiFetch<JcStatusCountsResponse>(
         `/job-cards/status-counts?${filterParams(query).toString()}`,
       ),
+    placeholderData: (prev) => prev,
+    // ADR-230 safety refresh — only the JC list reads these counts.
+    refetchInterval: LIVE_FALLBACK_POLL_MS,
+  });
+}
+
+/** OSP dropdown counts (ADR-351): every live card the list's other filters
+ *  match. Takes the list's own query; the OSP pick and the page are left out,
+ *  so changing either does not re-count. */
+export function useJcOspCounts(list: JobCardsListArgs) {
+  const query: JcOspCountsArgs = {
+    search: list.search,
+    status: list.status,
+    overdue: list.overdue,
+    machineId: list.machineId,
+    operatorId: list.operatorId,
+    fromDate: list.fromDate,
+    toDate: list.toDate,
+    sf: list.sf,
+  };
+  return useQuery<JcOspCountsResponse>({
+    queryKey: [...jobCardsKeys.lists(), 'osp-counts', query] as const,
+    queryFn: () =>
+      apiFetch<JcOspCountsResponse>(`/job-cards/osp-counts?${filterParams(query).toString()}`),
     placeholderData: (prev) => prev,
     // ADR-230 safety refresh — only the JC list reads these counts.
     refetchInterval: LIVE_FALLBACK_POLL_MS,

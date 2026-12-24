@@ -17681,3 +17681,21 @@ note for a new Party GRN, but no pop-up.
 
 - SO Job Cards (own material) are not covered, as on the Home list.
 - The Store message can come up to 5 minutes after the event.
+
+## ADR-351: Job Cards list — OSP filter: Off / Immediate OSP / Available OSP (owner 2026-12-24)
+
+**Decision.** One dropdown on the Job Cards list, `OSP: Off` by default, with counts.
+
+- **Immediate OSP** — the operation the card is on now is OSP: its first operation
+  (lowest `op_seq`) whose computed status is not `complete` has `op_type = 'outsource'`,
+  and the card is not Complete / Closed. It stays Immediate until that operation is
+  complete, so a card at the vendor or in QC for it still shows.
+- **Available OSP** — OSP is defined on any operation of the card, reached or not,
+  finished or not.
+
+A card with two OSP operations is one row, counted once. Cancelled cards never match.
+No PR / PO / DC steps and no new column (owner: "only two filter").
+
+**How.** `osp=immediate|available` on `GET /job-cards`; `GET /job-cards/osp-counts` counts
+over every card the other filters match. The rule is one SQL helper, `jcOspSql`, read from
+`v_jc_op_status`. No migration.

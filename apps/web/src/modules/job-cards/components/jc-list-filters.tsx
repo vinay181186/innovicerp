@@ -1,11 +1,18 @@
 // The Job Cards list filter bar (ADR-199 split-out of routes/list.tsx to keep
 // that file under the 400-line cap). JUST the filter controls that sit in the
 // <ListHeader>'s `filters` slot: JC Status (with Overdue and the counts in the
-// labels), Machine, Operator and the two JC Date inputs. The search box, the
-// Clear button and the create buttons stay on the page — ListHeader owns them.
+// labels), Machine, Operator, the two JC Date inputs and OSP. The search box,
+// the Clear button and the create buttons stay on the page — ListHeader owns them.
 
-import { JC_COMPUTED_STATUSES, type JcComputedStatus } from '@innovic/shared';
+import {
+  JC_COMPUTED_STATUSES,
+  JC_OSP_FILTERS,
+  type JcComputedStatus,
+  type JcOspCountsResponse,
+  type JcOspFilter,
+} from '@innovic/shared';
 import { Input, SearchableSelect, Select } from '@/ui/forms';
+import { JC_OSP_LABEL } from '../lib/jc-osp-label';
 import { JC_STATUS_LABEL } from './jc-status-badge';
 
 /** A machine / operator option as the list already maps it. */
@@ -30,6 +37,7 @@ export interface JcListFilterNav {
   operatorId?: string | undefined;
   fromDate?: string | undefined;
   toDate?: string | undefined;
+  osp?: JcOspFilter | undefined;
 }
 
 interface JcListFiltersProps {
@@ -39,10 +47,13 @@ interface JcListFiltersProps {
   operatorId: string | undefined;
   fromDate: string | undefined;
   toDate: string | undefined;
+  osp: JcOspFilter | undefined;
   machines: CodeNameOption[];
   operators: CodeNameOption[];
   statusCounts: JcStatusCounts;
   countsReady: boolean;
+  /** Undefined until loaded — the labels show no number then. */
+  ospCounts: JcOspCountsResponse | undefined;
   setNav: (update: JcListFilterNav) => void;
 }
 
@@ -58,10 +69,12 @@ export function JcListFilters({
   operatorId,
   fromDate,
   toDate,
+  osp,
   machines,
   operators,
   statusCounts,
   countsReady,
+  ospCounts,
   setNav,
 }: JcListFiltersProps): React.JSX.Element {
   return (
@@ -128,6 +141,21 @@ export function JcListFilters({
         onChange={(e) => setNav({ toDate: e.target.value || undefined })}
         title="JC Date to"
         aria-label="JC Date to"
+      />
+      <Select
+        aria-label="OSP filter"
+        value={osp ?? ''}
+        options={[
+          { value: '', label: 'OSP: Off' },
+          ...JC_OSP_FILTERS.map((o) => ({
+            value: o,
+            label: ospCounts ? `${JC_OSP_LABEL[o]} (${ospCounts[o]})` : JC_OSP_LABEL[o],
+          })),
+        ]}
+        onChange={(e) => {
+          const v = e.target.value;
+          setNav({ osp: v === '' ? undefined : (v as JcOspFilter) });
+        }}
       />
     </>
   );

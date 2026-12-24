@@ -44,6 +44,7 @@
 
 import {
   JC_COMPUTED_STATUSES,
+  JC_OSP_FILTERS,
   type JcStatusCountsResponse,
   type JobCardListItem,
 } from '@innovic/shared';
@@ -69,10 +70,12 @@ import {
   type JcStatusCountsArgs,
   type JobCardsListArgs,
   useDeleteJobCard,
+  useJcOspCounts,
   useJcStatusCounts,
   useJobCardsList,
 } from '../api';
 import { jcExportSpec, withJcExportValues } from '../lib/export';
+import { JC_OSP_LABEL } from '../lib/jc-osp-label';
 import { JC_STATUS_LABEL } from '../components/jc-status-badge';
 import { JcRowMenu } from '../components/jc-row-menu';
 import {
@@ -98,6 +101,7 @@ const listSearchSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  osp: z.enum(JC_OSP_FILTERS).optional(),
   page: pageSearchParam,
 });
 
@@ -165,6 +169,7 @@ function JobCardsListPage(): React.JSX.Element {
       operatorId: search.operatorId,
       fromDate: search.fromDate,
       toDate: search.toDate,
+      osp: search.osp,
       // ADR-235 — Cancelled cards stay on the list, washed and marked Cancelled.
       includeCancelled: true,
       sf: sf.param,
@@ -180,6 +185,7 @@ function JobCardsListPage(): React.JSX.Element {
       search.operatorId,
       search.fromDate,
       search.toDate,
+      search.osp,
       offset,
     ],
   );
@@ -221,7 +227,8 @@ function JobCardsListPage(): React.JSX.Element {
     !!search.machineId ||
     !!search.operatorId ||
     !!search.fromDate ||
-    !!search.toDate;
+    !!search.toDate ||
+    !!search.osp;
   const emptyText = filtered ? 'No Job Cards match.' : 'No Job Cards yet.';
 
   // Server paging (ADR-201): 25 cards a page, page in the URL.
@@ -247,6 +254,7 @@ function JobCardsListPage(): React.JSX.Element {
       operatorId: search.operatorId,
       fromDate: search.fromDate,
       toDate: search.toDate,
+      osp: search.osp,
       sf: sfNoStatus,
     }),
     [
@@ -255,14 +263,19 @@ function JobCardsListPage(): React.JSX.Element {
       search.operatorId,
       search.fromDate,
       search.toDate,
+      search.osp,
       sfNoStatus,
     ],
   );
   const { data: statusCounts } = useJcStatusCounts(countQuery);
+  const { data: ospCounts } = useJcOspCounts(query);
 
   const setNav = (
     update: Partial<
-      Pick<typeof search, 'status' | 'overdue' | 'machineId' | 'operatorId' | 'fromDate' | 'toDate'>
+      Pick<
+        typeof search,
+        'status' | 'overdue' | 'machineId' | 'operatorId' | 'fromDate' | 'toDate' | 'osp'
+      >
     >,
   ): void => {
     void navigate({
@@ -279,7 +292,8 @@ function JobCardsListPage(): React.JSX.Element {
     search.machineId != null ||
     search.operatorId != null ||
     search.fromDate != null ||
-    search.toDate != null;
+    search.toDate != null ||
+    search.osp != null;
   const clearFilters = (): void => {
     sf.clearFilters();
     setSearchInput('');
@@ -293,6 +307,7 @@ function JobCardsListPage(): React.JSX.Element {
         operatorId: undefined,
         fromDate: undefined,
         toDate: undefined,
+        osp: undefined,
         page: 1,
       }),
       replace: true,
@@ -334,7 +349,12 @@ function JobCardsListPage(): React.JSX.Element {
         count={total}
         noun="job card"
         filterNote={
-          search.overdue ? 'Overdue' : search.status ? JC_STATUS_LABEL[search.status] : undefined
+          [
+            search.overdue ? 'Overdue' : search.status && JC_STATUS_LABEL[search.status],
+            search.osp && JC_OSP_LABEL[search.osp],
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined
         }
         search={searchInput}
         onSearch={setSearchInput}
@@ -352,10 +372,12 @@ function JobCardsListPage(): React.JSX.Element {
             operatorId={search.operatorId}
             fromDate={search.fromDate}
             toDate={search.toDate}
+            osp={search.osp}
             machines={machines}
             operators={operators}
             statusCounts={statusCounts ?? NO_COUNTS}
             countsReady={statusCounts != null}
+            ospCounts={ospCounts}
             setNav={setNav}
           />
         }

@@ -11,6 +11,7 @@ import type { DataTableColumn, ListExportSpec } from '@/ui/data';
 import { type JobCardsListArgs, fetchJobCardsPage } from '../api';
 import { JC_LIST_HIDDEN_COLUMNS, isJcCancelled } from '../components/jc-list-columns';
 import { JC_STATUS_LABEL } from '../components/jc-status-badge';
+import { JC_OSP_LABEL } from './jc-osp-label';
 
 export function withJcExportValues(
   columns: DataTableColumn<JobCardListItem>[],
@@ -44,7 +45,7 @@ export function withJcExportValues(
 export interface JcExportArgs {
   columns: DataTableColumn<JobCardListItem>[];
   tableKey: string;
-  /** The list's own query (search, JC Status, Overdue, Machine, Operator, dates, sf). */
+  /** The list's own query (search, JC Status, Overdue, OSP, Machine, Operator, dates, sf). */
   query: JobCardsListArgs;
 }
 
@@ -54,6 +55,7 @@ export function jcExportSpec(a: JcExportArgs): ListExportSpec<JobCardListItem> {
     q.search ? `search "${q.search}"` : null,
     q.status ? `JC Status ${JC_STATUS_LABEL[q.status]}` : null,
     q.overdue ? 'Overdue' : null,
+    q.osp ? JC_OSP_LABEL[q.osp] : null,
     q.machineId ? 'Machine filter' : null,
     q.operatorId ? 'Operator filter' : null,
     q.fromDate ? `from ${fmtDate(q.fromDate)}` : null,

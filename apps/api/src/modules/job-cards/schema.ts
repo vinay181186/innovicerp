@@ -13,12 +13,16 @@ export {
   jobCardSourceJwLinkSchema,
   jobCardUpdateInputSchema,
   jobCardWriteInputSchema,
+  jcOspCountsQuerySchema,
   jcStatusCountsQuerySchema,
   listJobCardsQuerySchema,
 } from '@innovic/shared';
 export type {
   JcDocInput,
   JcOpInput,
+  JcOspCountsQuery,
+  JcOspCountsResponse,
+  JcOspFilter,
   JcStatusCountsQuery,
   JcStatusCountsResponse,
   JcOpPoLinkView,

@@ -1,3 +1,4 @@
+import { JC_OSP_FILTERS } from '@innovic/shared';
 import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -72,5 +73,31 @@ describe('job-cards routes', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'validation_error' });
+  });
+
+  it('GET /job-cards/osp-counts returns 401 without auth', async () => {
+    app = await buildApp(null);
+    const res = await app.inject({ method: 'GET', url: '/job-cards/osp-counts' });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('GET /job-cards rejects bad query (osp enum)', async () => {
+    app = await buildApp(admin);
+    const res = await app.inject({ method: 'GET', url: '/job-cards?osp=bad' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'validation_error' });
+  });
+
+  it('GET /job-cards?osp= totals equal /job-cards/osp-counts (ADR-351)', async () => {
+    app = await buildApp(admin);
+    const res = await app.inject({ method: 'GET', url: '/job-cards/osp-counts' });
+    expect(res.statusCode).toBe(200);
+    const counts = res.json();
+    for (const osp of JC_OSP_FILTERS) {
+      const list = await app.inject({ method: 'GET', url: `/job-cards?osp=${osp}&limit=1` });
+      expect(list.statusCode).toBe(200);
+      expect(list.json().total).toBe(counts[osp]);
+    }
+    expect(counts.immediate).toBeLessThanOrEqual(counts.available);
   });
 });
