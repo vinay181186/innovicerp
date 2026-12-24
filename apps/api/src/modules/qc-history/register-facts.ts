@@ -44,6 +44,27 @@ export const INC_SO_QTY_SQL = sql`COALESCE(sol.order_qty, rev_jwl.order_qty, po_
  *  drop a soft-deleted line, so that is done here. */
 export const PGRN_SO_QTY_SQL = sql`(CASE WHEN jwl.deleted_at IS NULL THEN jwl.order_qty END)`;
 
+// ── Deviated now — a piece is counted once, by what it is today ─────────────
+
+/** Job-card call: pieces QC deviated at the op less those an NC has since made good
+ *  (its LOG-NC-… 'qc' rows, already in Accepted) — the netting v_jc_op_status does
+ *  for qc_pending (0196), so Accepted + Deviated + QC Pending never passes what
+ *  reached the op. Scrapped pieces stay. Reads pendingFrom's / QC Center's `vos`. */
+export const OP_DEVIATED_NOW_SQL = sql`GREATEST(0, vos.qc_rejected_qty - COALESCE((
+  SELECT SUM(rl.qty) FROM public.op_log rl
+  WHERE rl.jc_op_id = vos.jc_op_id AND rl.log_type = 'qc' AND rl.log_no LIKE 'LOG-NC-%'), 0))::int`;
+
+/** GRN call: pieces of the line's deviated qty its NCs have since made good (rework
+ *  passed, Use As Is). The GRN line itself is never rewritten; the NC ledger holds it,
+ *  as the PO line's Accepted reads it (ADR-221). A return-to-vendor NC is left out:
+ *  its replacement pieces arrive on a GRN line of their own. */
+const INC_MADE_GOOD_SQL = sql`LEAST(l.qc_rejected_qty, COALESCE((
+  SELECT SUM(gn.cleared_qty) FROM public.nc_register gn
+  WHERE gn.grn_line_id = l.id AND gn.deleted_at IS NULL AND gn.status <> 'cancelled'
+    AND gn.disposition IS DISTINCT FROM 'return_to_vendor'), 0))`;
+export const INC_ACCEPTED_NOW_SQL = sql`(l.qc_accepted_qty + ${INC_MADE_GOOD_SQL})`;
+export const INC_DEVIATED_NOW_SQL = sql`(l.qc_rejected_qty - ${INC_MADE_GOOD_SQL})`;
+
 // ── Source step (NAMING.md "Planned Machine" / "Actual Machine") ───────────
 
 /**
