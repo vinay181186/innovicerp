@@ -1,5 +1,5 @@
-// ADR-309 — the pop-up sender. Reads pending task_notices and, since ADR-344,
-// pro_close_notices, and sends each to the recipient's switched-on browsers via
+// ADR-309 — the pop-up sender. Reads pending task_notices, pro_close_notices
+// (ADR-344) and work_notices (ADR-350), and sends each to the recipient's switched-on browsers via
 // Web Push (VAPID). A NoticeSource says how one table's row becomes a pop-up.
 //
 // - Woken by kickPushSender() (after the task write commits, debounced 150 ms)
@@ -36,6 +36,7 @@ import { db } from '../../db/client';
 import { env } from '../../lib/env';
 import { type Logger, logger as rootLogger } from '../../lib/logger';
 import { finishedQtyByJcSql, proAvailableToCloseSql } from '../production-orders/close-progress';
+import { workPayloads } from '../work-notices/payloads';
 import { claimPendingSql, type NoticeTable, noticeTable } from './claim';
 import { setPushKicker } from './kick';
 import {
@@ -274,7 +275,10 @@ const PRO_CLOSE_SOURCE: NoticeSource = {
   },
 };
 
-const NOTICE_SOURCES: readonly NoticeSource[] = [TASK_SOURCE, PRO_CLOSE_SOURCE];
+/** ADR-350: only while there is still something to issue / inspect. */
+const WORK_SOURCE: NoticeSource = { table: 'work_notices', payloads: workPayloads };
+
+const NOTICE_SOURCES: readonly NoticeSource[] = [TASK_SOURCE, PRO_CLOSE_SOURCE, WORK_SOURCE];
 
 /** One flush of one table: claim, send outside any transaction, settle. Returns how many
  *  rows it claimed (a row left pending is leased, so the loop calling this
@@ -327,7 +331,7 @@ async function flushBatch(source: NoticeSource, log: Logger): Promise<number> {
   await inPool(claimed, SEND_CONCURRENCY, async (c) => {
     const id = String(c['id']);
     const payload = payloads.get(id);
-    // The task is gone, or nothing is left to close → nothing to tell.
+    // The task is gone, or nothing is left to do → nothing to tell.
     if (!payload) {
       out.off.push(id);
       return;

@@ -51,6 +51,7 @@ import {
   startProCloseNoticeJob,
   stopProCloseNoticeJob,
 } from './modules/production-orders/close-notices';
+import { startJcIssueNoticeJob, stopJcIssueNoticeJob } from './modules/work-notices/jc-issue';
 import { startPushSender, stopPushSender } from './modules/push/sender';
 import { deliveryChallansRoutes } from './modules/delivery-challans/routes';
 import { itemsRoutes } from './modules/items/routes';
@@ -377,6 +378,16 @@ if (env.NODE_ENV !== 'test') {
   }
 }
 
+// ADR-350 — Job Cards with material to issue, every 5 min. Never under test;
+// WORK_NOTICES_ENABLED=false switches it off.
+if (env.NODE_ENV !== 'test') {
+  try {
+    startJcIssueNoticeJob(logger);
+  } catch (err) {
+    logger.error({ err }, 'item-to-issue notice timer failed to start; api stays up');
+  }
+}
+
 process.on('SIGTERM', () => {
   void (async () => {
     logger.info('SIGTERM received — shutting down alerts worker + http server');
@@ -385,6 +396,7 @@ process.on('SIGTERM', () => {
       stopPushSender();
       stopSoStatusSnapshotJob();
       stopProCloseNoticeJob();
+      stopJcIssueNoticeJob();
       await app.close();
     } finally {
       process.exit(0);

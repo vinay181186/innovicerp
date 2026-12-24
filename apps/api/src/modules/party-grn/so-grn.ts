@@ -40,6 +40,7 @@ import { ensurePartyMaterial } from '../../lib/jw-rm';
 import { assertPartyGrnDcNoFree } from '../../lib/party-grn-dc-unique';
 import { readSoCustomerParts, readSoCustomerPartsMany } from '../../lib/party-so-parts';
 import { emitActivityLog } from '../activity-log/service';
+import { recordPartyGrnQcNotices } from '../work-notices/party-grn-qc';
 import { nextPartyGrnCode, requireCompany, requirePartyGrnRead, rowToPartyGrn } from './service';
 
 export async function createPartyGrnForSo(
@@ -168,6 +169,12 @@ export async function createPartyGrnForSo(
       companyId,
       user,
     );
+    await recordPartyGrnQcNotices(tx, {
+      companyId,
+      partyGrnId: header.id,
+      receivedQty: total,
+      actorId: userId,
+    });
     return { ...rowToPartyGrn(header), soCode: so.code };
   });
 }

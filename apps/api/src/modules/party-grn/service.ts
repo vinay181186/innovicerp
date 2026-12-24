@@ -47,6 +47,7 @@ import {
   ValidationError,
 } from '../../lib/errors';
 import { lockDocSeries } from '../../lib/doc-series-lock';
+import { recordPartyGrnQcNotices } from '../work-notices/party-grn-qc';
 import { assertPartyGrnDcNoFree } from '../../lib/party-grn-dc-unique';
 import { assertJwLineOpenForWork, type LockedJwLine, lockJwLine } from '../../lib/jw-line-state';
 import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
@@ -745,6 +746,13 @@ export async function createPartyGrn(
       companyId,
       user,
     );
+
+    await recordPartyGrnQcNotices(tx, {
+      companyId,
+      partyGrnId: header.id,
+      receivedQty: totalReceived,
+      actorId: userId,
+    });
 
     return rowToPartyGrn(header);
   });
