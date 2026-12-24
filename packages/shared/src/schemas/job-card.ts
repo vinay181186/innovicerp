@@ -259,6 +259,12 @@ export type JobCardSaveResult = JobCardListItem & {
 
 // ─── Query filters ────────────────────────────────────────────────────────
 
+/** The Job Cards list's OSP filter (ADR-351). `immediate`: the operation the
+ *  card is on now — its first operation not complete — is OSP. `available`: OSP
+ *  is defined on any operation of the card. Off = the param is absent. */
+export const JC_OSP_FILTERS = ['immediate', 'available'] as const;
+export type JcOspFilter = (typeof JC_OSP_FILTERS)[number];
+
 export const listJobCardsQuerySchema = z.object({
   /** Free-text match against jc.code, items.code, items.name,
    *  source SO/JW code, and source customerName. */
@@ -268,6 +274,8 @@ export const listJobCardsQuerySchema = z.object({
    *  due date (the one the list shows) is before today (IST) and the card is
    *  not complete / closed. */
   overdue: queryBoolean().optional(),
+  /** OSP filter (ADR-351); live cards only, like Overdue. */
+  osp: z.enum(JC_OSP_FILTERS).optional(),
   /** Match any jc_op on this JC that uses this machine. */
   machineId: z.string().uuid().optional(),
   /** Match any op_log on this JC's ops that was logged by this operator. */
@@ -316,6 +324,17 @@ export interface JcStatusCountsResponse {
   byStatus: Record<z.infer<typeof jcComputedStatusSchema>, number>;
   overdue: number;
 }
+
+/** GET /job-cards/osp-counts (ADR-351): the OSP dropdown counts over EVERY live
+ *  card matching all the list's other filters. */
+export const jcOspCountsQuerySchema = listJobCardsQuerySchema.omit({
+  osp: true,
+  limit: true,
+  offset: true,
+});
+export type JcOspCountsQuery = z.infer<typeof jcOspCountsQuerySchema>;
+
+export type JcOspCountsResponse = Record<JcOspFilter, number>;
 
 // ─── Write shapes (parity: addJC L6020 / editJC L6076 / jcModalBody L5943) ──
 //
