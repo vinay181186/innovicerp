@@ -23,8 +23,6 @@ import {
   normalizeRevision,
   POL_MAX,
   polError,
-  revisionBackwardsMessage,
-  revisionGoesBackwards,
   SO_GST_PERCENTS,
   type SoStatus,
   type UpdateJobWorkOrderInput,
@@ -50,12 +48,13 @@ import { CustomerLookupFields } from '@/modules/clients/components/customer-look
 import { QuickAddClient } from '@/modules/clients/components/quick-add-client';
 import { useItemsList } from '@/modules/items/api';
 import {
-  drawingRevChanged,
   isRevChangeReasonError,
   REV_CHANGED_INPUT_STYLE,
   revChangeReasonError,
   RevChangeReasonRow,
   RevReasonGoToButton,
+  revReasonNeeded,
+  useRevReasonAsked,
 } from '@/modules/item-revisions/components/rev-change-reason';
 import { Panel } from '@/ui/data';
 import { Banner } from '@/ui/feedback';
@@ -89,8 +88,8 @@ interface LineFormValue {
   revision: string;
   /** Path of the uploaded drawing in the private docs bucket, or null/absent. */
   drawingFilePath?: string | null | undefined;
-  /** ADR-289 — "Reason for Rev change", asked only when a saved line's Drawing
-   *  Rev differs from the Rev it was loaded with. */
+  /** ADR-289 / ADR-352 — "Reason for Rev change", asked only when a saved line
+   *  with a Plan / PR gets another Drawing Rev. */
   revChangeReason?: string | undefined;
   uom: Uom;
   orderQty: number;
@@ -560,6 +559,8 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
   // so the user is told which row is wrong instead of meeting the API's raw
   // schema rejection. Mirrors the SO form.
   const [lineError, setLineError] = useState<string | null>(null);
+  // ADR-352 — a Plan made after this form opened: the server asked for the reason.
+  const revReasonAsked = useRevReasonAsked(props.submitError);
   // ADR-290 — "Confirmed" ticks for lines on an older Rev than the latest verified.
 
   // The Excel Template is built by the API (GET /import-templates/jw-lines.xlsx)
@@ -784,25 +785,15 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
       );
       return;
     }
-    // ADR-177: a saved line's Rev never goes backwards (B → A, 2 → 1). Checked
-    // here against the revision the JWSO was loaded with, with the same sentence
-    // the API answers, so the person is told before the round trip. A change of
-    // kind (1 → A) cannot be ordered and is allowed.
+    // ADR-352: a saved line's Rev may go up or down; the reason is compulsory
+    // once the line has a Plan / PR.
     for (const l of values.lines) {
       const saved = l.id ? savedLineById.get(l.id) : undefined;
-      if (!saved) continue;
-      const typed = String(l.revision ?? '');
-      if (revisionGoesBackwards(saved.revision, typed)) {
-        setLineError(revisionBackwardsMessage(saved.lineNo, saved.revision, typed));
+      if (!saved || !revReasonNeeded(saved, l.revision, revReasonAsked)) continue;
+      const msg = revChangeReasonError(saved.lineNo, l.revChangeReason);
+      if (msg) {
+        setLineError(msg);
         return;
-      }
-      // ADR-289: a changed Rev carries its reason.
-      if (drawingRevChanged(saved.revision, typed)) {
-        const msg = revChangeReasonError(saved.lineNo, l.revChangeReason);
-        if (msg) {
-          setLineError(msg);
-          return;
-        }
       }
     }
     // ADR-236: POL (the customer's PO line number) is compulsory on every line,
@@ -858,9 +849,8 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
         drawingNo: l.drawingNo?.trim() || null,
         // Always sent, and trimmed. The check above guarantees it is non-blank.
         revision: normalizeRevision(String(l.revision ?? '')),
-        // ADR-289: only when this saved line's Rev really changed.
-        ...(drawingRevChanged(saved?.revision, String(l.revision ?? '')) &&
-        l.revChangeReason?.trim()
+        // ADR-352: only while the reason strip is shown.
+        ...(revReasonNeeded(saved, l.revision, revReasonAsked) && l.revChangeReason?.trim()
           ? { revChangeReason: l.revChangeReason.trim() }
           : {}),
         // ADR-323: no drawingFilePath — the PDF lives in the Drawing Register
@@ -1460,12 +1450,10 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                 const filledMore = [wl?.material, wl?.sourceBomMasterId, wl?.remarks].filter(
                   (v) => typeof v === 'string' && v.trim() !== '',
                 ).length;
-                // ADR-289: a saved line whose Drawing Rev was changed opens the
-                // orange "Reason for Rev change" strip row under it.
+                // ADR-352: a saved line with a Plan / PR whose Drawing Rev was changed
+                // opens the orange "Reason for Rev change" strip row under it.
                 const savedLine = wl?.id ? savedLineById.get(wl.id) : undefined;
-                const revChanged = Boolean(
-                  savedLine?.revision && drawingRevChanged(savedLine.revision, wl?.revision),
-                );
+                const reasonNeeded = revReasonNeeded(savedLine, wl?.revision, revReasonAsked);
                 return (
                   <Fragment key={field.id}>
                     <tr>
@@ -1558,7 +1546,7 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                           maxLength={32}
                           style={{
                             textTransform: 'uppercase',
-                            ...(revChanged ? REV_CHANGED_INPUT_STYLE : {}),
+                            ...(reasonNeeded ? REV_CHANGED_INPUT_STYLE : {}),
                           }}
                           pattern={REV_INPUT_PATTERN}
                           title={REV_INPUT_TITLE}
@@ -1666,7 +1654,7 @@ export function JobWorkOrderForm(props: JobWorkOrderFormProps): React.JSX.Elemen
                         )}
                       </td>
                     </tr>
-                    {revChanged && savedLine ? (
+                    {reasonNeeded && savedLine ? (
                       <RevChangeReasonRow
                         colSpan={colCount}
                         lineNo={savedLine.lineNo}

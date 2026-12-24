@@ -162,6 +162,24 @@ export function drawingRegisterColumns(firstRowNo: number): DataTableColumn<Draw
       filterType: 'num',
       render: (r) => r.openJobCards,
     },
+    {
+      // ADR-352 — the one live Route Card of this Item + Rev.
+      id: 'route_card_no',
+      header: 'RC No.',
+      kind: 'code',
+      nowrap: true,
+      sortFilterField: 'routeCardCode',
+      filterValue: (r) => r.routeCardCode ?? '',
+      title: (r) => r.routeCardCode ?? '',
+      render: (r) =>
+        r.routeCardId && r.routeCardCode ? (
+          <Link to="/route-cards/$id" params={{ id: r.routeCardId }} className="td-code">
+            {r.routeCardCode}
+          </Link>
+        ) : (
+          dash
+        ),
+    },
     createdByColumn<DrawingRegisterRow>({
       createdByName: (r) => r.createdByName,
       overrides: { sortFilterField: 'createdBy' },

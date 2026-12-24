@@ -20,8 +20,6 @@ import {
   soNoFromInternal,
   type SoNoCheckQuery,
   type SoNoCheckResponse,
-  revisionBackwardsMessage,
-  revisionGoesBackwards,
   soFulfilmentFactsFromLines,
 } from '@innovic/shared';
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
@@ -74,7 +72,12 @@ import { assertActiveParty } from '../../lib/active-party';
 import { decideOrderTax, orderTotals } from '../../lib/order-totals';
 import { taxOnSave, taxSplitLocked } from '../../lib/party-usage';
 import { emitActivityLog } from '../activity-log/service';
-import { type LineRevResult, resolveLineRevision } from '../item-revisions/line-rev';
+import {
+  type LineRevResult,
+  readLineRevRules,
+  resolveLineRevision,
+  toRevChangeState,
+} from '../item-revisions/line-rev';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import {
@@ -866,16 +869,17 @@ export async function getSalesOrder(id: string, user: AuthContext): Promise<Sale
         ),
       )
       .groupBy(jobCards.sourceSoLineId);
-    const [headers, lineRows, billedRows, jcRows, milestones, clientPoFilePath] = await Promise.all(
-      [
+    const [headers, lineRows, billedRows, jcRows, milestones, clientPoFilePath, revRules] =
+      await Promise.all([
         headersQ,
         lineRowsQ,
         billedRowsQ,
         jcRowsQ,
         readMilestones(tx, id),
         readClientPoFilePath(tx, id),
-      ],
-    );
+        // ADR-352 — may each line's Drawing Rev change now?
+        readLineRevRules(tx, companyId, 'so', { orderId: id }),
+      ]);
     const header = headers[0];
     if (!header) throw new NotFoundError('SO not found. It may have been moved to Trash.');
     const billedByLine = new Map(
@@ -919,6 +923,7 @@ export async function getSalesOrder(id: string, user: AuthContext): Promise<Sale
       masterItemName: r.masterItemName ?? null,
       billedQty: billedByLine.get(r.row.id) ?? 0,
       jcQty: jcByLine.get(r.row.id) ?? 0,
+      revChange: toRevChangeState(revRules.get(r.row.id)),
     }));
     return {
       ...(showMoney ? headerOut : hideSoHeaderMoney(headerOut)),
@@ -2701,18 +2706,12 @@ async function mergeLines(
     // The customer's Rev is written like any other field the user typed. It is
     // deliberately NOT inside the drawing block below: the Rev is a fact about
     // the paper the customer sent, so it moves when they say it moved, not
-    // when somebody uploads a file. ADR-177: it is stored upper-cased and may
-    // never go backwards on a line (B → A, 2 → 1); a change of kind (1 → A)
-    // cannot be ordered and is allowed.
+    // when somebody uploads a file. It is stored upper-cased. ADR-352: it may go
+    // up or down until a PRO / Job Card / PO / dispatch exists — checked by
+    // resolveLineRevision below, under this line's lock.
     const nextRevision =
       u.data.revision !== undefined ? normalizeRevision(u.data.revision) : undefined;
-    if (nextRevision !== undefined) {
-      if (revisionGoesBackwards(stored.revision, nextRevision)) {
-        const lineNo = u.data.lineNo ?? stored.lineNo;
-        throw new ValidationError(revisionBackwardsMessage(lineNo, stored.revision, nextRevision));
-      }
-      lineUpdate['revision'] = nextRevision;
-    }
+    if (nextRevision !== undefined) lineUpdate['revision'] = nextRevision;
     // Item + Drawing Rev register (0232) + D1: link the line to ABC/<rev>;
     // a Rev change moves the line's OPEN Job Cards / plans / PROs and is
     // refused when all its Job Cards are closed (item-revisions/line-rev.ts).

@@ -17699,3 +17699,29 @@ No PR / PO / DC steps and no new column (owner: "only two filter").
 **How.** `osp=immediate|available` on `GET /job-cards`; `GET /job-cards/osp-counts` counts
 over every card the other filters match. The rule is one SQL helper, `jcOspSql`, read from
 `v_jc_op_status`. No migration.
+
+## ADR-352: A line's Drawing Rev may go up or down until a PRO, Job Card or PO is made (owner 2026-12-24)
+
+**Replaces** the "a Rev never goes backwards" rule of ADR-178.
+
+**Why.** A Rev typed 3 by mistake could not be put back to 2, even on an SO line nothing was made from.
+
+**Decision.** One rule for SO and JWSO, up and down alike (`item-revisions/line-rev.ts`):
+
+| The line has                                                 | Rev change                               | Reason |
+| ------------------------------------------------------------ | ---------------------------------------- | ------ |
+| No Plan or PR                                                | Allowed                                  | No     |
+| A Plan or PR only                                            | Allowed; the Plan moves in the same save | Yes    |
+| A PRO or Job Card                                            | Refused: Engineering Change (ADR-291)    | -      |
+| A PO for the line's own item                                 | Refused, naming the PO                   | -      |
+| Pieces dispatched, invoiced / returned, or booked from stock | Refused                                  | -      |
+
+- A raw-material PO does not block. Cancelled and deleted documents do not count.
+- The PO stop is new and also applies going up. It covers Buy items, which have no Drawing Register row.
+- The line, its Plans and its PRs are locked before the rule is read, so a PRO or PO made in the same
+  second either stops the change or waits for it.
+- The Plan keeps its operations and raw material. After Save the order page says so, and names the wrong
+  Rev's Route Card. Nothing is trashed or made Obsolete automatically: another order may use that Rev.
+- The Drawing Register list shows the RC No.
+
+No migration.

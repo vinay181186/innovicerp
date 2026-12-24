@@ -1,9 +1,9 @@
-// "Reason for Rev change" (ADR-289) — the box the SO and JWSO line forms show
-// when a SAVED line's Drawing Rev is changed from the Rev it was loaded with.
-// Sent as `revChangeReason` on that line. The server insists on it (min
-// 5 characters) once the line already has a Plan / PRO / Job Card; the form
-// asks for it on every Rev change so the person is never surprised by the
-// round trip. The "cannot go backwards" guard (ADR-177) is separate and stays.
+// "Reason for Rev change" (ADR-289, ADR-352) — the box the SO and JWSO line
+// forms show when a SAVED line's Drawing Rev is changed, up or down, and the
+// line already has a Plan / PR. Sent as `revChangeReason` on that line; the
+// server insists on it (min 5 characters). A line nothing was made from just
+// takes the new Rev, and a blocked line (PRO / Job Card / PO …) is refused by
+// the server, which names the document. `revReasonNeeded` is that one decision.
 //
 // Shown as an orange full-width strip row (`RevChangeReasonRow`) right under
 // the changed line — owner 26-Nov-2026: the box inside the narrow Rev cell was
@@ -11,8 +11,8 @@
 // turns orange (`REV_CHANGED_INPUT_STYLE`), and the save error carries a
 // "Go to reason box ↓" button (`RevReasonGoToButton`).
 
-import { normalizeRevision, REV_CHANGE_REASON_MIN } from '@innovic/shared';
-import { forwardRef, useEffect, useRef } from 'react';
+import { type LineRevChangeState, normalizeRevision, REV_CHANGE_REASON_MIN } from '@innovic/shared';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import type { UseFormRegisterReturn } from 'react-hook-form';
 
 /** True when a saved line's Drawing Rev was changed. A new line (no saved Rev)
@@ -42,6 +42,32 @@ export function revChangeReasonError(
  *  sentence) — the error banner then offers "Go to reason box ↓". */
 export function isRevChangeReasonError(msg: string | null | undefined): boolean {
   return Boolean(msg?.includes(REV_REASON_ERROR_TEXT));
+}
+
+/** ADR-352 — must this saved line give a "Reason for Rev change"? The one answer
+ *  behind the strip, the Save check and the sent `revChangeReason`.
+ *  `serverAsked` (useRevReasonAsked) wins over the rule the form was opened
+ *  with: a Plan may have been made since. */
+export function revReasonNeeded(
+  saved:
+    | { revision: string | null | undefined; revChange?: LineRevChangeState | undefined }
+    | null
+    | undefined,
+  typedRev: string | null | undefined,
+  serverAsked: boolean,
+): boolean {
+  if (!saved || !drawingRevChanged(saved.revision, typedRev)) return false;
+  return serverAsked || saved.revChange?.rule === 'reason';
+}
+
+/** True from the first time the server answers "give a reason…" until the form
+ *  closes. Kept, because the route clears `submitError` on the next Save: the
+ *  typed reason must still be sent if that Save fails for something else. */
+export function useRevReasonAsked(submitError: string | null | undefined): boolean {
+  const asksNow = isRevChangeReasonError(submitError);
+  const [asked, setAsked] = useState(asksNow);
+  if (asksNow && !asked) setAsked(true);
+  return asked || asksNow;
 }
 
 /** The changed Rev box, while its reason strip is open. */
@@ -74,9 +100,7 @@ export const RevChangeReasonInput = forwardRef<HTMLInputElement, InputProps>(
   },
 );
 
-type RowProps = {
-  /** Every column of the line table, so the strip runs edge to edge. */
-  colSpan: number;
+type StripProps = {
   lineNo: number;
   savedRev: string;
   newRev: string;
@@ -86,18 +110,47 @@ type RowProps = {
   registration: UseFormRegisterReturn;
 };
 
-/** The orange strip row under a line whose saved Rev was changed. Render it
- *  only when `drawingRevChanged(savedRev, typedRev)` is true. */
+const STRIP_STYLE: React.CSSProperties = {
+  background: 'var(--amber3)',
+  borderBottom: '2px solid var(--amber)',
+  whiteSpace: 'normal',
+  padding: 'var(--sp-2) var(--sp-3)',
+};
+
+/** The orange strip as a table row, right under the changed line. Render it
+ *  only when `revReasonNeeded(…)` is true. `colSpan` = every column of the
+ *  line table, so the strip runs edge to edge. */
 export function RevChangeReasonRow({
   colSpan,
+  ...strip
+}: StripProps & { colSpan: number }): React.JSX.Element {
+  return (
+    <tr>
+      <td colSpan={colSpan} style={STRIP_STYLE}>
+        <StripBody {...strip} />
+      </td>
+    </tr>
+  );
+}
+
+/** The same strip outside a table — the Equipment line's fields. */
+export function RevChangeReasonStrip(props: StripProps): React.JSX.Element {
+  return (
+    <div style={STRIP_STYLE}>
+      <StripBody {...props} />
+    </div>
+  );
+}
+
+function StripBody({
   lineNo,
   savedRev,
   newRev,
   reason,
   registration,
-}: RowProps): React.JSX.Element {
+}: StripProps): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const rowRef = useRef<HTMLTableRowElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
   // Focus once, when the strip first opens after the Rev was changed. A strip
   // that opens already holding a reason (form draft restored) is left alone.
   // The strip mounts on the first changed keystroke, so while the person is
@@ -127,51 +180,40 @@ export function RevChangeReasonRow({
   const ok = n >= REV_CHANGE_REASON_MIN;
   const inputId = `rev-reason-line-${lineNo}`;
   return (
-    <tr ref={rowRef}>
-      <td
-        colSpan={colSpan}
-        style={{
-          background: 'var(--amber3)',
-          borderBottom: '2px solid var(--amber)',
-          whiteSpace: 'normal',
-          padding: 'var(--sp-2) var(--sp-3)',
+    <div
+      ref={rowRef}
+      style={{
+        display: 'flex',
+        gap: 'var(--sp-2)',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+      }}
+    >
+      <label htmlFor={inputId} className="fw-700">
+        Line {lineNo} · Reason for Rev change from{' '}
+        <span className="mono">{normalizeRevision(savedRev)}</span> to{' '}
+        <span className="mono">{normalizeRevision(newRev)}</span> <span className="req">★</span>
+      </label>
+      <RevChangeReasonInput
+        id={inputId}
+        lineNo={lineNo}
+        savedRev={savedRev}
+        data-rev-reason-line={lineNo}
+        placeholder="e.g. Wrong rev typed by mistake"
+        style={{ flex: '1 1 240px', minWidth: 0, border: '2px solid var(--amber)' }}
+        {...registerRest}
+        ref={(el) => {
+          registerRef(el);
+          inputRef.current = el;
         }}
+      />
+      <span
+        className={ok ? 'green fw-700' : 'text2'}
+        style={{ fontSize: 'var(--fs-xs)', whiteSpace: 'nowrap' }}
       >
-        <div
-          style={{
-            display: 'flex',
-            gap: 'var(--sp-2)',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <label htmlFor={inputId} className="fw-700">
-            Line {lineNo} · Reason for Rev change from{' '}
-            <span className="mono">{normalizeRevision(savedRev)}</span> to{' '}
-            <span className="mono">{normalizeRevision(newRev)}</span> <span className="req">★</span>
-          </label>
-          <RevChangeReasonInput
-            id={inputId}
-            lineNo={lineNo}
-            savedRev={savedRev}
-            data-rev-reason-line={lineNo}
-            placeholder="e.g. Wrong rev typed by mistake"
-            style={{ flex: '1 1 240px', minWidth: 0, border: '2px solid var(--amber)' }}
-            {...registerRest}
-            ref={(el) => {
-              registerRef(el);
-              inputRef.current = el;
-            }}
-          />
-          <span
-            className={ok ? 'green fw-700' : 'text2'}
-            style={{ fontSize: 'var(--fs-xs)', whiteSpace: 'nowrap' }}
-          >
-            {ok ? '✓ OK' : `${n} / ${REV_CHANGE_REASON_MIN} letters`}
-          </span>
-        </div>
-      </td>
-    </tr>
+        {ok ? '✓ OK' : `${n} / ${REV_CHANGE_REASON_MIN} letters`}
+      </span>
+    </div>
   );
 }
 

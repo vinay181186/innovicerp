@@ -33,6 +33,7 @@ import { useHistoryTab } from '@/components/shared/document-history';
 import { FilePreviewModal } from '@/components/shared/file-preview-modal';
 import { ItemBadge } from '@/components/shared/item-badge';
 import { ItemRevLink } from '@/modules/item-revisions/components/item-rev-link';
+import { RevChangedNote } from '@/modules/item-revisions/components/rev-changed-note';
 import {
   RevChangesSection,
   useRevChangeCount,
@@ -63,7 +64,12 @@ import { ShortCloseJwLineModal } from '../components/short-close-jw-line-modal';
 /** `uploadFailed` — set by New / Edit JWSO when the JWSO saved but a picked
  *  Client PO / Email Reference file did not upload; names the file(s) for the
  *  red banner. */
-const detailSearchSchema = z.object({ uploadFailed: z.string().optional() });
+const detailSearchSchema = z.object({
+  uploadFailed: z.string().optional(),
+  /** ADR-352 — set by Edit JWSO: the lines whose Drawing Rev was just changed,
+   *  with the Rev they had (revFromParam). Drives the RevChangedNote. */
+  revFrom: z.string().optional().catch(undefined),
+});
 
 export const jobWorkOrderDetailRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -74,7 +80,7 @@ export const jobWorkOrderDetailRoute = createRoute({
 
 function JobWorkOrderDetailPage(): React.JSX.Element {
   const { id } = jobWorkOrderDetailRoute.useParams();
-  const { uploadFailed } = jobWorkOrderDetailRoute.useSearch();
+  const { uploadFailed, revFrom } = jobWorkOrderDetailRoute.useSearch();
   const navigate = useNavigate();
   const { data: detail, isLoading, isError, error, isPlaceholderData } = useJobWorkOrder(id);
   const { data: me } = useSession();
@@ -304,7 +310,7 @@ function JobWorkOrderDetailPage(): React.JSX.Element {
             void navigate({
               to: '/job-work-orders/$id',
               params: { id: detail.id },
-              search: {},
+              search: revFrom ? { revFrom } : {},
               replace: true,
             })
           }
@@ -313,6 +319,19 @@ function JobWorkOrderDetailPage(): React.JSX.Element {
           the Upload button in the Documents panel below.
         </Banner>
       ) : null}
+
+      <RevChangedNote
+        revFrom={revFrom}
+        lines={detail.lines}
+        onDismiss={() =>
+          void navigate({
+            to: '/job-work-orders/$id',
+            params: { id: detail.id },
+            search: uploadFailed ? { uploadFailed } : {},
+            replace: true,
+          })
+        }
+      />
 
       {orderPrint.modal}
 
