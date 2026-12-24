@@ -13,6 +13,8 @@
 //                    the line's own, else the PO's.
 //   store_po_dc    — personal/rows-purchase.ts poToDcSql as is (approved PO of
 //                    a send-out type with qty still to send on a DC).
+//   store_jc_issue — ADR-349: jc-issue.ts jcToIssueSql (open JWSO Job Cards with
+//                    customer RM in store and still to issue).
 //   store_tools_out — tool-issues/common.ts ISSUE_SELECT + TOOL_STILL_OUT (the
 //                    register's and AL-021's "still out" rule), by Expected
 //                    Return Date. Qty = Still Out.
@@ -36,6 +38,7 @@ import { partyCommittedQtySql } from '../../party-grn/service';
 import { soCustomerPartRowsSql } from '../../../lib/party-so-parts';
 import { ISSUE_SELECT, TOOL_STILL_OUT } from '../../tool-issues/common';
 import { poToDcSql } from '../personal/rows-purchase';
+import { jcToIssueSql } from './jc-issue';
 import { nextStep } from './next-step';
 import type { CheckCtx, CheckDef } from './types';
 
@@ -188,6 +191,32 @@ export const STORE_CHECKS: readonly CheckDef[] = [
     query: (c) => poToDcSql(c.cid, c.today, {}),
     docHref: (r) => docNavPage('purchase-order', r.id),
     actionHref: nextStep('ospdc_create', 'entry', (r) => `/delivery-challans/new?poId=${r.id}`),
+    dated: false,
+  },
+  {
+    key: 'store_jc_issue',
+    dept: 'store',
+    label: 'JC released – item to issue pending',
+    head: ['JC No.', 'JWSO No.', 'JC Date'],
+    qtyHead: 'Available to Issue',
+    extraCols: [
+      { key: 'lineNo', label: 'Line', place: 'item' },
+      { key: 'jcQty', label: 'JC Qty', place: 'qty' },
+      { key: 'receivedQty', label: 'Received Qty', place: 'qty' },
+      { key: 'issuedQty', label: 'Issued Qty', place: 'qty' },
+    ],
+    href: '/issue-register',
+    query: jcToIssueSql,
+    docHref: (r) => docNavPage('job-card', r.id),
+    // createPartyMaterialIssue demands party_create·entry; the page itself
+    // opens on issue_create·entry (PAGE_ACCESS), so the link needs both.
+    actionHref: nextStep(
+      'party_create',
+      'entry',
+      (r) => `/issue-register/new?issueAgainst=job_card&jobCardId=${r.id}`,
+    ),
+    refCode: (r) => r.x1,
+    refHref: (r) => (r.x2 ? docNavPage('job-work-order', r.x2) : null),
     dated: false,
   },
   {

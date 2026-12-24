@@ -11,6 +11,7 @@ import {
   type AccessFormKey,
   type DashCheck,
   type DashCheckDept,
+  type DashCheckExtraCol,
   type DashCheckKey,
   type DashCheckRow,
   type DashTone,
@@ -38,6 +39,9 @@ export interface CheckDef {
    *  (ADR-342); left out = "Qty" / "Status". */
   qtyHead?: string;
   statusHead?: string;
+  /** ADR-349: columns only this check shows; each figure comes from the inner
+   *  query's optional `extra` json, by column key. */
+  extraCols?: DashCheckExtraCol[];
   /** "View all" page. Visibility is the department tier (checks/service.ts);
    *  the web shows this as plain text when the page does not open. */
   href: string;
@@ -142,8 +146,12 @@ export const COLS = colsOf('x');
  *  not carry x4 reads NULL — shared rows-*.ts fragments need no change. */
 export const x4Of = (a: string): SQL => sql.raw(`to_jsonb(${a})->>'x4' AS x4`);
 
+/** ADR-349: the optional `extra` json column (CheckDef.extraCols figures) of
+ *  row alias `a`, NULL when the inner query carries none — as x4Of. */
+export const extraOf = (a: string): SQL => sql.raw(`to_jsonb(${a})->'extra' AS extra`);
+
 /** `inner` narrowed by `where` (a condition over the inner columns, alias x),
- *  keeping every inner column (the list-query set, plus x4 when present) —
+ *  keeping every inner column (the list-query set, plus x4 / extra when present) —
  *  for "the same rule, plus …" checks. */
 export function narrow(inner: SQL, where: SQL): SQL {
   return sql`SELECT x.* FROM (${inner}) x WHERE ${where}`;
@@ -177,7 +185,7 @@ export function checkSummarySql(inner: SQL, today: string, limit = DASH_CHECK_RO
       'late', (SELECT COALESCE(SUM(x.is_late), 0) FROM x)::int,
       'dueToday', (SELECT COUNT(*) FROM x WHERE x.is_late = 0 AND x.due_date = ${today})::int,
       'rows', (SELECT COALESCE(json_agg(r ORDER BY ${ROW_ORDER('r')}), '[]'::json)
-               FROM (SELECT ${COLS}, ${x4Of('x')} FROM x ORDER BY ${ROW_ORDER('x')} LIMIT ${limit}) r)))`;
+               FROM (SELECT ${COLS}, ${x4Of('x')}, ${extraOf('x')} FROM x ORDER BY ${ROW_ORDER('x')} LIMIT ${limit}) r)))`;
 }
 
 /** One row of the summary's `rows` (or any list-query row) → RawRow. */
@@ -201,7 +209,21 @@ function toRawRow(r: Record<string, unknown>): RawRow {
     x2: str(r['x2']),
     x3: str(r['x3']),
     x4: str(r['x4']),
+    extra: (r['extra'] ?? null) as Record<string, unknown> | null,
   };
+}
+
+/** The figures of the check's own columns, by column key (absent = null). */
+function extraFigures(
+  cols: DashCheckExtraCol[],
+  extra: RawRow['extra'],
+): NonNullable<DashCheckRow['extra']> {
+  return Object.fromEntries(
+    cols.map(({ key }) => {
+      const v = extra?.[key];
+      return [key, v === null || v === undefined ? null : num(v)];
+    }),
+  );
 }
 
 /** checkSummarySql's json (object, or its text form) → CheckResult. Throws on
@@ -257,16 +279,19 @@ export function toCheckRow(
     checkDate: (d.dated ? r.dueDate : r.docDate)?.slice(0, 10) ?? null,
     statusLabel,
     tone,
+    ...(d.extraCols ? { extra: extraFigures(d.extraCols, r.extra) } : {}),
   };
 }
 
-/** The check's own Qty / Status column names, keys left out when it has none. */
+/** The check's own Qty / Status column names and extra columns, keys left out
+ *  when it has none. */
 export function extraHeads(
-  d: Pick<DashCheck, 'qtyHead' | 'statusHead'>,
-): Pick<DashCheck, 'qtyHead' | 'statusHead'> {
+  d: Pick<DashCheck, 'qtyHead' | 'statusHead' | 'extraCols'>,
+): Pick<DashCheck, 'qtyHead' | 'statusHead' | 'extraCols'> {
   return {
     ...(d.qtyHead !== undefined ? { qtyHead: d.qtyHead } : {}),
     ...(d.statusHead !== undefined ? { statusHead: d.statusHead } : {}),
+    ...(d.extraCols !== undefined ? { extraCols: d.extraCols } : {}),
   };
 }
 

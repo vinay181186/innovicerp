@@ -216,6 +216,16 @@ const PHASE2: Case[] = [
     to: `/instruments?open=${PR}`,
   },
   {
+    key: 'store_jc_issue',
+    form: 'party_create',
+    action: 'entry',
+    row: { id: PR },
+    to: `/issue-register/new?issueAgainst=job_card&jobCardId=${PR}`,
+    // The page opens on Item Issue entry (PAGE_ACCESS '/issue-register/new').
+    pageForm: 'issue_create',
+    pageEntry: true,
+  },
+  {
     key: 'store_tools_out',
     form: 'toolissue_create',
     action: 'advance',
@@ -325,6 +335,7 @@ describe('check page search (ADR-312)', () => {
   it('the page orders by the home order and pages with LIMIT / OFFSET', () => {
     const q = render(page.checkPageSql(sql`SELECT 1`, sql`TRUE`, 25, 50));
     expect(q.sql).toContain('ORDER BY f.sort_key DESC NULLS LAST');
+    expect(q.sql).toContain("to_jsonb(f)->'extra' AS extra");
     expect(q.params).toEqual(expect.arrayContaining([25, 50]));
   });
 });
