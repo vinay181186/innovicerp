@@ -63,9 +63,9 @@ export async function exportOpLog(
     Remarks: r.remarks ?? '',
     'Created By': r.createdByName ?? '',
     // ADR-197 — the reversal pair, so a spreadsheet total reads right.
-    'Reversal Of': r.reversalOfLogNo ?? '',
-    'Reversal Reason': r.reversalReason ?? '',
-    'Reversed By': r.reversedByLogNo ?? '',
+    Cancels: r.reversalOfLogNo ?? '',
+    'Cancel Reason': r.reversalReason ?? '',
+    'Cancelled By': r.reversedByLogNo ?? '',
   }));
 
   const XLSX = await import('xlsx');

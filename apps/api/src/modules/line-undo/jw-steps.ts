@@ -159,7 +159,7 @@ async function jobCardSteps(
           docLabel: 'Op Log entry',
           docCode: `${l.logNo} · ${opRef(l.opSeq, l.operation)}`,
           whatHappens: `Reverse the entry — ${Number(l.qty) + Number(l.rejectQty)} pcs`,
-          actionLabel: manual ? 'Open' : 'Reverse',
+          actionLabel: manual ? 'Open' : 'Cancel entry',
           href: jcHref,
           needsApproval: false,
           state: manual ? 'manual' : 'todo',

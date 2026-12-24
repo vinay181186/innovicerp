@@ -14,7 +14,8 @@
 //   - the entry is a Start marker, a reversal itself, already reversed, an NC
 //     put-back (LOG-NC-…) or an Incoming QC mirror (those belong to their NC /
 //     GRN and are corrected there);
-//   - an NC was raised on the entry (its rework / scrap trail hangs off it);
+//   - a live NC was raised on the entry (its rework / scrap trail hangs off
+//     it). A cancelled NC does not block: its put-back is not taken twice;
 //   - it would leave an op less QC Pending than it has on QC Hold (ADR-340);
 //   - the pieces were already used by the next operation, or already
 //     inspected on this op's own QC step;
@@ -38,6 +39,7 @@ import { assertProductionOrderNotShortClosed } from '../../lib/production-order-
 import { emitActivityLog } from '../activity-log/service';
 import { assertJobCardQcHoldsFit } from '../qc-holds/service';
 import { jcOpRef, logWhen } from './audit';
+import { NC_CANCEL_LOG_NO_PREFIX } from '../nc-register/nc-cancel';
 import { selectOpLogById } from './service';
 
 /** POST /op-entry/op-log/:id/reverse — the reason is mandatory (REVERSE). */
@@ -182,10 +184,10 @@ export async function reverseOpLog(
     await requireFormAccess(user, rightsForm, 'approve');
 
     if (row.reversalOfId) {
-      throw new ValidationError(`${row.logNo} is itself a reversal — it cannot be reversed.`);
+      throw new ValidationError(`${row.logNo} is itself a cancelling entry — it cannot be cancelled.`);
     }
     if (row.logType === 'start') {
-      throw new ValidationError('A Start entry records no qty — there is nothing to reverse.');
+      throw new ValidationError('A Start entry records no qty — there is nothing to cancel.');
     }
     if (row.logNo.startsWith('LOG-NC-')) {
       throw new ValidationError(
@@ -197,7 +199,7 @@ export async function reverseOpLog(
     // (cancelled too), so the pieces can never come back twice.
     if (row.logNo.startsWith('NCX-')) {
       throw new ValidationError(
-        `${row.logNo} put pieces back by cancelling NC ${row.logNo.slice(4)} — it cannot be reversed.`,
+        `${row.logNo} put pieces back by cancelling NC ${row.logNo.slice(4)} — it cannot be cancelled.`,
       );
     }
     if ((row.remarks ?? '').startsWith(INCOMING_QC_MIRROR_REMARK)) {
@@ -206,7 +208,7 @@ export async function reverseOpLog(
       );
     }
     if (row.qty === 0 && row.rejectQty === 0) {
-      throw new ValidationError(`${row.logNo} records no qty — there is nothing to reverse.`);
+      throw new ValidationError(`${row.logNo} records no qty — there is nothing to cancel.`);
     }
 
     const opRows = await tx
@@ -237,7 +239,7 @@ export async function reverseOpLog(
     await assertProductionOrderNotShortClosed(tx, op.jobCardId);
     if (op.jcClosedAt) {
       throw new ValidationError(
-        `Job Card ${op.jcCode} is closed — its entries cannot be reversed.`,
+        `Job Card ${op.jcCode} is closed — its entries cannot be cancelled.`,
       );
     }
     const orderRows = (await tx.execute(sql`
@@ -262,7 +264,7 @@ export async function reverseOpLog(
     if (st === 'complete' || st === 'closed') {
       throw new ValidationError(
         `Job Card ${op.jcCode} is complete — its order line may already be closed. ` +
-          'An entry on a completed Job Card cannot be reversed.',
+          'An entry on a completed Job Card cannot be cancelled.',
       );
     }
 
@@ -272,18 +274,35 @@ export async function reverseOpLog(
       .where(eq(opLog.reversalOfId, row.id))
       .limit(1);
     if (already[0]) {
-      throw new ValidationError(`${row.logNo} was already reversed by ${already[0].logNo}.`);
+      throw new ValidationError(`${row.logNo} was already cancelled by ${already[0].logNo}.`);
     }
 
+    // An NC raised on the entry blocks it while the NC is live (open, decided,
+    // or waiting on a cancel request). A CANCELLED NC already put its pieces
+    // back (its NCX-<code> row, nc-cancel.ts), so the entry may be undone —
+    // taking back only the deviated pieces NOT already put back, never twice.
     const ncRows = (await tx.execute(sql`
-      SELECT code FROM public.nc_register
-      WHERE qc_log_id = ${row.id}::uuid AND deleted_at IS NULL
-      ORDER BY code
-    `)) as unknown as Array<{ code: string }>;
-    if (ncRows.length > 0) {
+      SELECT n.code, n.status::text AS status,
+             COALESCE((SELECT -SUM(x.reject_qty) FROM public.op_log x
+                        WHERE x.jc_op_id = ${row.jcOpId}::uuid
+                          AND x.log_no = ${NC_CANCEL_LOG_NO_PREFIX} || n.code), 0)::int AS "putBack"
+      FROM public.nc_register n
+      WHERE n.qc_log_id = ${row.id}::uuid AND n.deleted_at IS NULL
+      ORDER BY n.code
+    `)) as unknown as Array<{ code: string; status: string; putBack: number }>;
+    const liveNcs = ncRows.filter((n) => n.status !== 'cancelled');
+    if (liveNcs.length > 0) {
       throw new ValidationError(
-        `${row.logNo} raised ${ncRows.map((n) => n.code).join(', ')} — its deviated pieces are being handled ` +
-          'on that NC, so the entry cannot be reversed.',
+        `${row.logNo} raised ${liveNcs.map((n) => n.code).join(', ')} — its deviated pieces are being handled ` +
+          'on that NC. Cancel the NC first, then this entry.',
+      );
+    }
+    const putBack = ncRows.reduce((sum, n) => sum + Number(n.putBack), 0);
+    const rejectBack = Math.max(0, row.rejectQty - putBack);
+    if (row.qty === 0 && rejectBack === 0) {
+      throw new ValidationError(
+        `${row.logNo}: cancelling ${ncRows.map((n) => n.code).join(', ')} already put its pieces back — ` +
+          'there is nothing left to cancel.',
       );
     }
 
@@ -295,7 +314,7 @@ export async function reverseOpLog(
       if (lastRows[0]?.last === op.opSeq) {
         throw new ValidationError(
           `${row.logNo} is the last inspection on ${op.jcCode} — its accepted pieces have already ` +
-            'gone on (to stock, or back to the original Job Card). It cannot be reversed here.',
+            'gone on (to stock, or back to the original Job Card). It cannot be cancelled here.',
         );
       }
     }
@@ -311,7 +330,7 @@ export async function reverseOpLog(
         logDate: now.date,
         shift: row.shift,
         qty: -row.qty,
-        rejectQty: -row.rejectQty,
+        rejectQty: -rejectBack,
         // The cancelled entry's operator and machine, so per-operator and
         // per-machine figures net on the same bucket.
         operatorId: row.operatorId,
@@ -335,8 +354,8 @@ export async function reverseOpLog(
       const inspected = self.qcAccepted + self.qcRejected;
       if (inspected > self.completedQty) {
         throw new ValidationError(
-          `QC on ${opRef} has already inspected ${inspected} piece(s); reversing ${row.logNo} ` +
-            `would leave only ${self.completedQty} done. Reverse the QC entry first.`,
+          `QC on ${opRef} has already inspected ${inspected} piece(s); cancelling ${row.logNo} ` +
+            `would leave only ${self.completedQty} done. Cancel the QC entry first.`,
         );
       }
     }
@@ -344,8 +363,8 @@ export async function reverseOpLog(
       const used = usedByOp(next);
       if (used > next.inputAvail) {
         throw new ValidationError(
-          `The next operation (Op ${opSrNo(next.opSeq)}) has already used ${used} piece(s); reversing ` +
-            `${row.logNo} would leave it only ${next.inputAvail}. Reverse the later entries first.`,
+          `The next operation (Op ${opSrNo(next.opSeq)}) has already used ${used} piece(s); cancelling ` +
+            `${row.logNo} would leave it only ${next.inputAvail}. Cancel the later entries first.`,
         );
       }
     }
@@ -367,7 +386,7 @@ export async function reverseOpLog(
         detail:
           `Reverses ${row.logNo} (${row.logType === 'qc' ? 'QC' : 'production'} entry of ` +
           `${logWhen(row.logDate, row.startTime)}): ${row.qty} ${row.logType === 'qc' ? 'accepted' : 'good'}, ` +
-          `${row.rejectQty} deviated taken back — entry ${rev.logNo}`,
+          `${rejectBack} deviated taken back — entry ${rev.logNo}`,
       },
       companyId,
       user,

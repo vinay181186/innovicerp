@@ -111,10 +111,10 @@ const COLUMNS: DataTableColumn<EntryRow>[] = [
     id: 'log_type',
     header: 'Log Type',
     kind: 'badge',
-    filterValue: (r) => (r.reversalOfId ? 'Reversal' : TYPE_LABEL[r.logType]),
+    filterValue: (r) => (r.reversalOfId ? 'Cancellation' : TYPE_LABEL[r.logType]),
     render: (r) =>
       r.reversalOfId ? (
-        <span className="badge b-red">Reversal</span>
+        <span className="badge b-red">Cancellation</span>
       ) : (
         <span className={`badge ${TYPE_BADGE[r.logType]}`}>{TYPE_LABEL[r.logType]}</span>
       ),
@@ -298,7 +298,7 @@ export function JcOpEntriesModal({
           {capped
             ? `Showing the newest ${ENTRY_LIMIT} entries; the machine totals above count all. `
             : ''}
-          A machine&apos;s total is the sum of its Completed entries; a Reversal subtracts.
+          A machine&apos;s total is the sum of its Completed entries; a Cancellation subtracts.
           Corrections are made on the Operation Log.
         </span>
       </div>
