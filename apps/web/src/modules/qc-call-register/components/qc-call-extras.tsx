@@ -98,7 +98,9 @@ function pgrnAsCompleted(r: PartyGrnQcRow): IncomingQcCompletedRow {
  *  Actual Machine — not on Incoming QC — and Client PO No.) as the last columns;
  *  the Completed sheet ends with Deviation Reason (Party GRN lines only). The
  *  Operation key overrides the sheet's own Operation cell, in place, with the
- *  words the screen shows (ADR-286). */
+ *  words the screen shows (ADR-286). The register's Pending sheet (not Incoming
+ *  QC's) also gets SO Qty / JC Qty, and its Accepted / Deviated cells are
+ *  overridden the same way with the figures the screen shows. */
 export async function exportRegister(
   query: Omit<QcRegisterQuery, 'limit' | 'offset'>,
   view: QcView,
@@ -117,6 +119,13 @@ export async function exportRegister(
     const inc: IncomingQcPendingRow[] = [];
     for (const it of all as PendingVM[]) {
       facts(it);
+      const cells = (it.kind === 'op' ? extras.ops : extras.inc).at(-1);
+      if (cells && !incoming) {
+        cells['SO Qty'] = it.soQty ?? '';
+        cells['JC Qty'] = it.jcQty ?? '';
+        cells['Accepted'] = it.qcAcceptedQty;
+        cells['Deviated'] = it.qcRejectedQty;
+      }
       if (it.kind === 'op') ops.push(it.row);
       else if (it.kind === 'pgrn') inc.push(pgrnAsPending(it.row));
       else inc.push(it.row);

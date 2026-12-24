@@ -16,7 +16,7 @@ import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { QC_OPEN_SQL, QC_PENDING_QTY_SQL } from '../party-grn/qc-state';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { PGRN_CLIENT_PO_NO } from './register-facts';
+import { PGRN_CLIENT_PO_NO, PGRN_SO_QTY_SQL } from './register-facts';
 import { tsOrNull } from './sql';
 
 function pgrnJoins(): SQL {
@@ -85,7 +85,7 @@ const PGRN_COMMON = sql`
   ${PGRN_CREATED_BY_NAME} AS "createdByName"`;
 
 export const PGRN_PENDING_SELECT = sql`${PGRN_COMMON},
-  ${PGRN_PENDING_QTY} AS "pendingQty", NULL::date AS "qcDate",
+  ${PGRN_PENDING_QTY} AS "pendingQty", ${PGRN_SO_QTY_SQL} AS "soQty", NULL::date AS "qcDate",
   GREATEST(0, (CURRENT_DATE - pg.grn_date))::int AS "waitDays"`;
 
 export const PGRN_COMPLETED_SELECT = sql`${PGRN_COMMON},

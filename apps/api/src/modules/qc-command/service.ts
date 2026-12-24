@@ -43,6 +43,7 @@ import { soOrJwCodeSql } from '../../lib/order-code';
 import { raiseOrMoveQcCallTask } from '../tasks/qc-call-task';
 import { istToday } from '../tasks/history';
 import { polSql } from '../../lib/pol';
+import { OP_DEVIATED_NOW_SQL, SO_QTY_SQL } from '../qc-history/register-facts';
 import { QC_COMMAND_ALL, pageOf, sortQueue } from './paging';
 
 function requireCompany(user: AuthContext): string {
@@ -84,6 +85,10 @@ interface PendingDbRow {
   customer: string | null;
   dueDate: unknown;
   qcPending: number;
+  soQty: unknown;
+  jcQty: unknown;
+  qcAcceptedQty: unknown;
+  qcRejectedQty: unknown;
   lastComplete: unknown;
   jcCreatedAt: unknown;
   opCreatedAt: unknown;
@@ -170,7 +175,8 @@ export async function getQcCommand(
           i.name AS "itemName",
           ${soOrJwCodeSql('so', 'rev_jwl')} AS "soCode", so.internal_so_no AS "soInternalNo",
           so.customer_name AS "customer", jc.due_date AS "dueDate",
-          vos.qc_pending AS "qcPending",
+          vos.qc_pending AS "qcPending", ${SO_QTY_SQL} AS "soQty", jc.order_qty AS "jcQty",
+          vos.qc_accepted_qty AS "qcAcceptedQty", ${OP_DEVIATED_NOW_SQL} AS "qcRejectedQty",
           (SELECT MAX(ol.log_date) FROM public.op_log ol
             WHERE ol.jc_op_id = vos.jc_op_id AND ol.log_type = 'complete') AS "lastComplete",
           jc.created_at AS "jcCreatedAt", jo.created_at AS "opCreatedAt",
@@ -307,6 +313,10 @@ export async function getQcCommand(
         createdByName: r.opCreatedByName ?? null,
         customer: r.customer ?? null,
         pendingQty: Number(r.qcPending ?? 0),
+        soQty: r.soQty != null ? Number(r.soQty) : null,
+        jcQty: r.jcQty != null ? Number(r.jcQty) : null,
+        qcAcceptedQty: Number(r.qcAcceptedQty ?? 0),
+        qcRejectedQty: Number(r.qcRejectedQty ?? 0),
         ageDays: daysBetween(since, today),
         attemptNo: (attemptByOp.get(r.jcOpId) ?? 0) + 1,
         isOverdue: dueDate !== null && dueDate < today,

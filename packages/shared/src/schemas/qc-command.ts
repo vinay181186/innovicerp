@@ -4,6 +4,7 @@
 // write to qc_assignments (migration 0040). See docs/PARITY/qc-command-center.md.
 
 import { z } from 'zod';
+import type { QcPendingQtys } from './qc-history';
 
 // ── Top stats strip ──
 export interface QcCommandStats {
@@ -15,7 +16,7 @@ export interface QcCommandStats {
 }
 
 // ── Queue tab: an enriched pending QC op ──
-export interface QcCommandQueueRow {
+export interface QcCommandQueueRow extends QcPendingQtys {
   jcOpId: string;
   jcCode: string;
   /** ADR-261 lead JC Date — job_cards.jc_date as 'YYYY-MM-DD'. */

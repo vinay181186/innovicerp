@@ -64,10 +64,20 @@ export type { QcScreenParams, QcScreenPatch } from './qc-register-links';
 /** Columns Incoming QC leaves out — no job-card op (so no step, no machine)
  *  stands behind a GRN / Party GRN call; QC Command assigns process calls only. */
 const INCOMING_DROPPED = new Set(['assigned_to', 'planned_machine', 'actual_machine']);
+/** Its Pending table also leaves out the four quantities before QC Pending. A set
+ *  of its own: the Completed table's Accepted / Deviated share two of these ids
+ *  and stay on Incoming QC. */
+const INCOMING_PENDING_DROPPED = new Set([
+  ...INCOMING_DROPPED,
+  'so_qty',
+  'jc_qty',
+  'accepted',
+  'rejected',
+]);
 const keepCol =
-  (incoming: boolean) =>
+  (incoming: boolean, dropped: ReadonlySet<string>) =>
   (c: { id?: string | undefined }): boolean =>
-    !incoming || !INCOMING_DROPPED.has(c.id ?? '');
+    !incoming || !dropped.has(c.id ?? '');
 
 export function QcRegisterScreen(props: {
   mode: QcScreenMode;
@@ -118,8 +128,14 @@ export function QcRegisterScreen(props: {
   const { pendKey, compKey, pendSf, compSf, sf } = useQcTableSf(incoming, view, gotoPage);
 
   const n = pageOffset(page) + 1; // Sr No of this page's first row (columns rebuilt per page)
-  const pendCols = useMemo(() => pendingColumns(n).filter(keepCol(incoming)), [n, incoming]);
-  const compCols = useMemo(() => completedColumns(n).filter(keepCol(incoming)), [n, incoming]);
+  const pendCols = useMemo(
+    () => pendingColumns(n).filter(keepCol(incoming, INCOMING_PENDING_DROPPED)),
+    [n, incoming],
+  );
+  const compCols = useMemo(
+    () => completedColumns(n).filter(keepCol(incoming, INCOMING_DROPPED)),
+    [n, incoming],
+  );
 
   // One page of the register + the server's counts and totals. Incoming QC
   // always narrows to its own GRN Types (and the Incoming stage).
