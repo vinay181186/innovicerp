@@ -10,9 +10,10 @@
 
 import { type SQL, sql } from 'drizzle-orm';
 
-/** The tables whose rows become pop-ups. Both carry the same push columns:
- *  task events (ADR-309) and Production Orders ready to close (ADR-344). */
-export type NoticeTable = 'task_notices' | 'pro_close_notices';
+/** The tables whose rows become pop-ups. All carry the same push columns:
+ *  task events (ADR-309), Production Orders ready to close (ADR-344) and work
+ *  for Store / QC (ADR-350). */
+export type NoticeTable = 'task_notices' | 'pro_close_notices' | 'work_notices';
 export const noticeTable = (t: NoticeTable): SQL => sql.raw(`public.${t}`);
 
 export function claimPendingSql(

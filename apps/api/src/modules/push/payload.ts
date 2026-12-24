@@ -6,6 +6,7 @@
 import {
   type DesktopPopups,
   docNavPage,
+  jcIssueNoticeText,
   type ProCloseFigures,
   type ProCloseNoticeKind,
   proCloseNoticeText,
@@ -116,6 +117,74 @@ export function buildProClosePushPayload(r: ProClosePushRow): TaskPushPayload {
     title: clip(`Ready to close · ${r.code}`, 120),
     body: clip(`${words.charAt(0).toUpperCase()}${words.slice(1)}${item ? `\n${item}` : ''}`, 300),
     href: docNavPage('production-order', r.orderId),
+    actorInitials: null,
+  });
+}
+
+export interface JcIssuePushRow {
+  noticeId: string;
+  jobCardId: string;
+  code: string;
+  jwsoCode: string | null;
+  itemCode: string | null;
+  /** Available to Issue now. */
+  qty: number;
+}
+
+/** Where a Store notice lands: New Item Issue on that card (the link of the
+ *  Home list store_jc_issue). Pop-up AND bell. */
+export const jcIssueHref = (jobCardId: string): string =>
+  `/issue-register/new?issueAgainst=job_card&jobCardId=${encodeURIComponent(jobCardId)}`;
+
+const lines = (...parts: Array<string | null | undefined>): string =>
+  parts
+    .map((x) => x?.trim())
+    .filter(Boolean)
+    .join('\n');
+
+/** ADR-350: Store — a released Job Card with material to issue. */
+export function buildJcIssuePushPayload(r: JcIssuePushRow): TaskPushPayload {
+  return taskPushPayloadSchema.parse({
+    noticeId: r.noticeId,
+    kind: 'jc_issue_ready',
+    title: clip(`Item to issue · ${r.code}`, 120),
+    body: clip(
+      lines(
+        `Job Card ${jcIssueNoticeText({ qty: r.qty, open: true })}`,
+        [r.jwsoCode, r.itemCode].filter(Boolean).join(' · '),
+      ),
+      300,
+    ),
+    href: jcIssueHref(r.jobCardId),
+    actorInitials: null,
+  });
+}
+
+export interface PartyGrnPushRow {
+  noticeId: string;
+  partyGrnId: string;
+  code: string;
+  customer: string | null;
+  /** The JWSO / SO it was received against. */
+  orderCode: string | null;
+  /** QC Pending Qty now. */
+  qty: number;
+}
+
+/** ADR-350: QC — a Party GRN waiting for Incoming QC. */
+export function buildPartyGrnPushPayload(r: PartyGrnPushRow): TaskPushPayload {
+  return taskPushPayloadSchema.parse({
+    noticeId: r.noticeId,
+    kind: 'party_grn_qc',
+    title: clip(`Incoming QC pending · ${r.code}`, 120),
+    body: clip(
+      lines(
+        `${r.qty} received, waiting for Incoming QC`,
+        [r.customer, r.orderCode].filter(Boolean).join(' · '),
+      ),
+      300,
+    ),
+    href: `/incoming-qc?pgrn=${encodeURIComponent(r.partyGrnId)}`,
     actorInitials: null,
   });
 }

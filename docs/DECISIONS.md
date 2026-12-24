@@ -17645,3 +17645,57 @@ Store to issue it. On live, 15 Job Cards (84 pieces) were waiting, three of them
 
 - Received Qty counts pieces still waiting for QC, so it can be more than Available + Issued.
 - The issue screen offers a newer card the whole line balance; this list gives it only what older cards leave.
+
+## ADR-350: Store and QC are told when it is their turn (owner 2026-12-24)
+
+**Date:** 2026-12-24
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+Production is told when a Production Order can be closed (ADR-344). Store was told nothing when a Job
+Card was released: 15 cards (84 pieces) were waiting on live, seen only on Home (ADR-349). QC had a bell
+note for a new Party GRN, but no pop-up.
+
+### Decision
+
+- **Job Card released → Store:** bell and pop-up to whoever may issue customer material (`party_create`
+  and `issue_create` Entry, Super Admin and Full Access included). The figure is ADR-349's Available to
+  Issue, read every 5 minutes (`work-notices/jc-issue.ts`). A card released before its material is in
+  store is announced when the material passes Incoming QC.
+- Told again only when new material arrives: available + issued rises above its lowest value since the
+  last message (`base_qty`). Issuing, or returning unused pieces to store, is never news.
+- **Party GRN received → QC:** a pop-up to whoever holds Incoming QC Entry, except the GRN's maker. The
+  bell note stays the activity rule.
+- One `work_notices` row (0283) per person per event. The pop-up is dropped when the work is already done.
+- Cards already waiting at the first check get a bell note without a pop-up (one `jc_issue_start` marker).
+- `WORK_NOTICES_ENABLED=false` switches both off.
+
+### Alternatives Considered
+
+- An activity-log rule on Job Card CREATE: rejected. Only 2 of 112 cards in 30 days were logged that way;
+  the rest are made with their Production Order.
+- A daily reminder: rejected by the owner.
+
+### Consequences
+
+- SO Job Cards (own material) are not covered, as on the Home list.
+- The Store message can come up to 5 minutes after the event.
+
+## ADR-351: Job Cards list — OSP filter: Off / Immediate OSP / Available OSP (owner 2026-12-24)
+
+**Decision.** One dropdown on the Job Cards list, `OSP: Off` by default, with counts.
+
+- **Immediate OSP** — the operation the card is on now is OSP: its first operation
+  (lowest `op_seq`) whose computed status is not `complete` has `op_type = 'outsource'`,
+  and the card is not Complete / Closed. It stays Immediate until that operation is
+  complete, so a card at the vendor or in QC for it still shows.
+- **Available OSP** — OSP is defined on any operation of the card, reached or not,
+  finished or not.
+
+A card with two OSP operations is one row, counted once. Cancelled cards never match.
+No PR / PO / DC steps and no new column (owner: "only two filter").
+
+**How.** `osp=immediate|available` on `GET /job-cards`; `GET /job-cards/osp-counts` counts
+over every card the other filters match. The rule is one SQL helper, `jcOspSql`, read from
+`v_jc_op_status`. No migration.

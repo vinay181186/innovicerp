@@ -40,6 +40,7 @@ import {
 import { addDays, codePart, str } from './util';
 import { type ExtraNote, readSources } from './note-sources';
 import { proCloseSources } from './pro-close-notes';
+import { jcIssueSources } from './jc-issue-notes';
 import { taskSources } from './task-notes';
 import { workSources } from './work-notes';
 
@@ -429,6 +430,10 @@ export async function readNoteCandidates(
       ...(hasTick(a, 'taskboard_view', 'view') ? taskSources(c.cid, me, since) : []),
       // ADR-344: orders ready to close, while the caller may close them.
       ...(hasTick(a, 'prodorder_create', 'advance') ? proCloseSources(c.cid, me, since) : []),
+      // ADR-350: Job Cards with material to issue, while the caller may issue it.
+      ...(hasTick(a, 'party_create', 'entry') && hasTick(a, 'issue_create', 'entry')
+        ? jcIssueSources(c, me, since)
+        : []),
     ])
   ).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts));
   // 2. Seen time + activity events in ONE statement, with the Day Log

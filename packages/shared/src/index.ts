@@ -198,6 +198,7 @@ export * from './schemas/task';
 export * from './schemas/daily-task-report';
 export * from './schemas/task-notices';
 export * from './schemas/pro-close-notices';
+export * from './schemas/work-notices';
 export * from './schemas/day-log';
 export * from './schemas/day-log-text';
 export * from './schemas/ai-chat';

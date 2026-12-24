@@ -1,7 +1,8 @@
 # TASKS.md — Project Task Tracker
 
 > Update at start AND end of every work session.
-> Last updated: 2026-12-21 (**ADR-345 — Activity Log: a Super Admin chooses whose entries each person sees; amounts hidden without See ₹.** Migration 0279.)
+> Last updated: 2026-12-24 (**ADR-350 — Store is told (bell + pop-up) when a released Job Card has material to issue; QC gets a pop-up on a new Party GRN.** Migration 0283.)
+> Prior: 2026-12-21 (**ADR-345 — Activity Log: a Super Admin chooses whose entries each person sees; amounts hidden without See ₹.** Migration 0279.)
 > Prior: 2026-12-21 (**ADR-344 — Production is told (bell + pop-up) when a Production Order is ready to close.** Migration 0278.)
 > Prior: 2026-12-21 (**ADR-340 — QC Hold: a third QC decision on Incoming QC, Party GRN QC and the QC Call Register; released by anyone with QC Entry.** Migration 0276.)
 > Prior: 2026-11-17 (**History tab: User shows the short name ("Jinal R.", shared shortName rule), full name on hover.** No migration.)

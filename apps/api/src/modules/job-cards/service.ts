@@ -111,6 +111,8 @@ import type {
 import type {
   JcOpInput,
   JcOpPoLinkView,
+  JcOspCountsQuery,
+  JcOspCountsResponse,
   JcStatusCountsQuery,
   JcStatusCountsResponse,
   JobCardCompletionEvent,
@@ -134,7 +136,7 @@ import { displayRouteCardIdSql } from '../../lib/route-card-for-rev';
 import { assertSoAcceptsWork } from '../../lib/so-accepts-work';
 import { JC_SF_COLUMNS } from './sf-columns';
 import { assertJcDateNotBeforeSo } from './jc-date-order';
-import { JC_LIST_JOINS, jcListWhere, jcStatusCounts } from './list-filters';
+import { JC_LIST_JOINS, jcListWhere, jcOspCounts, jcStatusCounts } from './list-filters';
 
 const requireCompany = (user: AuthContext): string => {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -405,6 +407,14 @@ export async function jobCardStatusCounts(
   user: AuthContext,
 ): Promise<JcStatusCountsResponse> {
   return jcStatusCounts(input, requireCompany(user), user);
+}
+
+/** OSP dropdown counts (ADR-351) over every live card the other filters match. */
+export async function jobCardOspCounts(
+  input: JcOspCountsQuery,
+  user: AuthContext,
+): Promise<JcOspCountsResponse> {
+  return jcOspCounts(input, requireCompany(user), user);
 }
 
 export async function getJobCard(id: string, user: AuthContext): Promise<JobCardListItem> {
