@@ -1,15 +1,8 @@
-// JWSO Line / Qty Status — Excel: the table(s) on screen, as they look
+// JWSO / SO Line / Qty Status — Excel: the table(s) on screen, as they look
 // (ADR-339): the day tables or the % Summary, and one day's lines. The columns
 // and the band are the screen's own; ui/data/excel-look.ts draws them.
 
-import {
-  JWSO_LINE_WISE_HEADS,
-  JWSO_QTY_WISE_HEADS,
-  type JwsoLineRow,
-  type JwsoLineStatusDay,
-  type JwsoPctRow,
-  type TableLayout,
-} from '@innovic/shared';
+import type { JwsoLineRow, JwsoPctRow, TableLayout } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
 import { postExportLog } from '@/lib/excel-export';
 import type { ReportFilter } from '@/lib/print/report-sheet';
@@ -18,10 +11,10 @@ import type { DataTableColumn } from '@/ui/data';
 import type { DataTableHeadGroup } from '@/ui/data/data-table-types';
 import { type LookSheet, type LookTable, exportLook, lookSheet } from '@/ui/data/excel-look';
 import { exportLayoutInputs } from '@/ui/data/list-export';
-import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { dayFigureColumns, pctColumns } from '../components/columns';
 import { type LineRange, TABLE_OPTIONS, headBand, headBlocks } from './days';
-import { dayFileName, daysFileName, REPORT_TITLE, dayTitle, rangeText } from './export';
+import { dayFileName, daysFileName, dayTitle, rangeText } from './export';
+import { JWSO_LINE_REPORT, type LineDay, type LineReport } from './line-report';
 
 /** The band colours of jwso-line-status.css. */
 const BAND_COLOR: Record<string, string> = {
@@ -70,8 +63,10 @@ function shownTable<T>(
 /* ---------- The days page ---------- */
 
 export interface DaysLook {
+  /** Left out = JWSO. */
+  report?: LineReport;
   range: LineRange;
-  days: JwsoLineStatusDay[];
+  days: LineDay[];
   /** The latest day's % Summary. */
   pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null;
   layoutOf: (tableKey: string) => Layout;
@@ -81,7 +76,8 @@ export interface DaysLook {
 
 /** The sheets of the days page: the table(s) picked, or the two % panels. */
 export function daysLooks(d: DaysLook): LookSheet[] {
-  const { range, pct } = d;
+  const { range, pct, report = JWSO_LINE_REPORT } = d;
+  const { heads, tableKeys } = report;
   const when = [
     { label: 'From', value: fmtDate(range.from) },
     { label: 'To', value: fmtDate(range.to) },
@@ -91,7 +87,7 @@ export function daysLooks(d: DaysLook): LookSheet[] {
       lookSheet<JwsoPctRow, never>({
         ...shownTable(pctColumns(unit, of), [], d.layoutOf(key)),
         sheet: `% Summary ${unit}`,
-        title: REPORT_TITLE,
+        title: report.title,
         facts: [
           { label: '', value: `% Summary · ${unit}` },
           { label: 'As on', value: fmtDate(pct.date) },
@@ -100,21 +96,21 @@ export function daysLooks(d: DaysLook): LookSheet[] {
         strong: (r) => r.isTotal,
       });
     return [
-      panel('Lines', 'Total Lines', TABLE_KEYS.jwsoLinePctLines, pct.lines),
-      panel('Qty', 'Order Qty', TABLE_KEYS.jwsoLinePctQty, pct.qty),
+      panel('Lines', 'Total Lines', tableKeys.pctLines, pct.lines),
+      panel('Qty', 'Order Qty', tableKeys.pctQty, pct.qty),
     ];
   }
   const table = (
     name: string,
     unit: string,
-    columns: DataTableColumn<JwsoLineStatusDay>[],
+    columns: DataTableColumn<LineDay>[],
     band: DataTableHeadGroup[],
     key: string,
   ) =>
-    lookSheet<JwsoLineStatusDay, never>({
+    lookSheet<LineDay, never>({
       ...shownTable(columns, band, d.layoutOf(key)),
       sheet: name,
-      title: REPORT_TITLE,
+      title: report.title,
       facts: [
         { label: name, value: unit },
         ...when,
@@ -130,10 +126,10 @@ export function daysLooks(d: DaysLook): LookSheet[] {
       ? [
           table(
             'Line-wise',
-            'count of JWSO lines',
-            dayFigureColumns(JWSO_LINE_WISE_HEADS, (x) => x.lineWise),
-            headBand(2, headBlocks(JWSO_LINE_WISE_HEADS)),
-            TABLE_KEYS.jwsoLineWiseDays,
+            `count of ${report.order} lines`,
+            dayFigureColumns(heads.line, (x) => x.lineWise),
+            headBand(2, headBlocks(heads.line)),
+            tableKeys.lineDays,
           ),
         ]
       : []),
@@ -142,9 +138,9 @@ export function daysLooks(d: DaysLook): LookSheet[] {
           table(
             'Qty-wise',
             'pieces',
-            dayFigureColumns(JWSO_QTY_WISE_HEADS, (x) => x.qtyWise),
-            headBand(2, headBlocks(JWSO_QTY_WISE_HEADS)),
-            TABLE_KEYS.jwsoQtyWiseDays,
+            dayFigureColumns(heads.qty, (x) => x.qtyWise),
+            headBand(2, headBlocks(heads.qty)),
+            tableKeys.qtyDays,
           ),
         ]
       : []),
@@ -153,11 +149,11 @@ export function daysLooks(d: DaysLook): LookSheet[] {
 
 /** Saves the days page as Excel. A cancelled Save box writes no log. */
 export async function exportDaysExcel(d: DaysLook): Promise<void> {
-  const { range } = d;
-  if ((await exportLook(daysFileName(range), daysLooks(d))) === null) return;
+  const { range, report = JWSO_LINE_REPORT } = d;
+  if ((await exportLook(daysFileName(range, report), daysLooks(d))) === null) return;
   const table = TABLE_OPTIONS.find((o) => o.value === range.table)?.label ?? '';
   void postExportLog({
-    listTitle: REPORT_TITLE,
+    listTitle: report.title,
     rowCount: d.days.length,
     filterSummary: `${rangeText(range)} · ${range.summary ? '% Summary' : table}`,
   });
@@ -166,6 +162,8 @@ export async function exportDaysExcel(d: DaysLook): Promise<void> {
 /* ---------- One day's lines ---------- */
 
 export interface DayLook {
+  /** Left out = JWSO. */
+  report?: LineReport;
   date: string;
   /** The table's columns, band and first hidden columns, as given to it. */
   columns: DataTableColumn<JwsoLineRow>[];
@@ -183,11 +181,12 @@ export interface DayLook {
 }
 
 export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
+  const { report = JWSO_LINE_REPORT } = d;
   const table = shownTable(d.columns, d.band, d.layout, d.defaultHidden);
   return {
     ...table,
-    sheet: 'JWSO lines',
-    title: dayTitle(d.date),
+    sheet: `${report.order} lines`,
+    title: dayTitle(d.date, report),
     facts: [
       ...d.filters,
       ...(d.readAt ? [{ label: 'As on', value: fmtDateTime(d.readAt) }] : []),
@@ -201,10 +200,11 @@ export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
 
 /** Saves the Excel file. A cancelled Save box writes no log. */
 export async function exportDayExcel(d: DayLook, words: string): Promise<void> {
-  const saved = await exportLook(dayFileName(d.date), [lookSheet(dayLook(d))]);
+  const { report = JWSO_LINE_REPORT } = d;
+  const saved = await exportLook(dayFileName(d.date, report), [lookSheet(dayLook(d))]);
   if (saved === null) return;
   void postExportLog({
-    listTitle: REPORT_TITLE,
+    listTitle: report.title,
     rowCount: d.rows.length,
     filterSummary: `${fmtDate(d.date)} · ${words}`.slice(0, 500),
   });

@@ -99,6 +99,12 @@ export const TABLE_KEYS = {
   jwsoLinePctLines: 'jwso-line-pct-lines',
   jwsoLinePctQty: 'jwso-line-pct-qty',
   jwsoLineDay: 'jwso-line-day',
+  /** SO Line / Qty Status (ADR-358): the same five tables for SO lines. */
+  soLineWiseDays: 'so-line-wise-days',
+  soQtyWiseDays: 'so-qty-wise-days',
+  soLinePctLines: 'so-line-pct-lines',
+  soLinePctQty: 'so-line-pct-qty',
+  soLineDay: 'so-line-day',
   /** Customer JWSO Status (ADR-337): one row per customer / JWSO / item. */
   customerJwsoCustomers: 'customer-jwso-customers',
   customerJwsoOrders: 'customer-jwso-orders',

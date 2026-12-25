@@ -1,25 +1,14 @@
-// Reports › JWSO Line / Qty Status (ADR-333) — the days page. From / To / Table /
-// % Summary live in the address, so Back from a day returns to the same view.
+// Reports › JWSO Line / Qty Status (ADR-333) — the days page. The screen is
+// shared with SO Line / Qty Status (ADR-358).
 
 import { createRoute } from '@tanstack/react-router';
-import { z } from 'zod';
 import { todayIst } from '@/lib/date';
 import { authenticatedRoute } from '@/routes/_authenticated';
-import { JwsoLineDaysView } from '../components/days-view';
-import { type LineRange, TABLE_CHOICES, resolveRange } from '../lib/days';
-
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .optional()
-  .catch(undefined);
-
-export const lineDaysSearchSchema = z.object({
-  from: isoDate,
-  to: isoDate,
-  table: z.enum(TABLE_CHOICES).optional().catch(undefined),
-  summary: z.boolean().optional().catch(undefined),
-});
+import { useJwsoLineDays } from '../api';
+import { LineDaysView } from '../components/days-view';
+import { rangeProblem, resolveRange } from '../lib/days';
+import { JWSO_LINE_REPORT } from '../lib/line-report';
+import { lineDaysSearchSchema, rangeSearch } from '../lib/search';
 
 export const jwsoLineDaysRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -29,19 +18,22 @@ export const jwsoLineDaysRoute = createRoute({
 });
 
 function JwsoLineDaysPage(): React.JSX.Element {
-  const search = jwsoLineDaysRoute.useSearch();
   const navigate = jwsoLineDaysRoute.useNavigate();
-  const range = resolveRange(search, todayIst());
-  const onRange = (next: LineRange): void => {
-    void navigate({
-      search: {
-        from: next.from,
-        to: next.to,
-        table: next.table === 'line' ? undefined : next.table,
-        summary: next.summary ? true : undefined,
-      },
-      replace: true,
-    });
-  };
-  return <JwsoLineDaysView range={range} onRange={onRange} />;
+  const range = resolveRange(jwsoLineDaysRoute.useSearch(), todayIst());
+  const q = useJwsoLineDays(range.from, range.to, rangeProblem(range) === null);
+  return (
+    <LineDaysView
+      report={JWSO_LINE_REPORT}
+      q={q}
+      range={range}
+      onRange={(next) => void navigate({ search: rangeSearch(next), replace: true })}
+      onOpenDay={(date) =>
+        void navigate({
+          to: '/jwso-line-status/$date',
+          params: { date },
+          search: { from: range.from, to: range.to, table: range.table, summary: range.summary },
+        })
+      }
+    />
+  );
 }

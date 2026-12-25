@@ -17858,3 +17858,74 @@ have to be made.
 - No migration: the saved copies already hold Item Code, Rev and the Route Card state, so past days work.
 - An item planned once with a blank Rev and once with Rev 0 counts as two until its Rev is set.
 - Unique figures count items, not lines, so % Summary leaves them out.
+
+## ADR-357: Faster, safer release: each check once, one locked version (owner 2026-12-25)
+
+**Date:** 2026-12-25
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+A release took about 10.5 minutes (measured 2026-12-17). The page-open check downloaded the whole ERP
+again for every page, lint and the standard check ran in the dry run and again in the real run, and
+`test` was re-read at several steps, so work pushed midway could go live untested. The production
+database was changed before the screens were built.
+
+### Decision
+
+- **Page-open:** each worker keeps one browser store and opens every page in a new tab. A page is judged
+  after the API has answered and been quiet for a second; one the API never answers fails.
+- **Lint and the standard check** run on the server beside the TEST build. A failure leaves TEST on the
+  old version. Passes are recorded per version in `/opt/innovic/test/CHECKED_SHAS`.
+- **Page-open passes count for 60 minutes** on the same version, as they also depend on TEST and its data.
+- **One command:** `release-prod.sh` runs the checks and goes live. `--dry-run` is optional.
+- **Locked version:** `test` and `main` are read once. TEST is held still while its pages are opened.
+  One release at a time. The merge must equal the tested code, or the release stops.
+- **Pending migrations** come from the production `schema_migrations`, not from a git comparison alone.
+- **`deploy.sh` builds everything first,** then applies migrations, then swaps.
+
+### Alternatives Considered
+
+- `networkidle` with the shared store: rejected. With the files already downloaded it fires before the
+  page asks for its data, so a crash is missed.
+- A "skip tests" option: rejected. Checks are made faster, not skipped.
+
+### Consequences
+
+- The scripts still live outside the repo (`release/`, and `/opt/innovic/tools` on the server). Copies from
+  before this change end in `.bak-20261225`.
+- Going back after a release does not undo database changes.
+
+## ADR-358: Reports › SO Line / Qty Status (owner 2026-12-25)
+
+**Date:** 2026-12-25
+**Status:** Accepted
+
+### Context
+
+The owner wants the JWSO Line / Qty Status report (ADR-333, ADR-356) for Sales Orders, as a separate report.
+
+### Decision
+
+1. One new Reports page, `SO Line / Qty Status`, with the same days page and one-day page. The JWSO report does
+   not change. Own menu entry and own row in Access Control.
+2. One rule set. An SO line is read as a JWSO line that needs no customer RM (`soAsLineRow`), so Stage,
+   quantities, New / Duplicate, % Summary and every figure come from the JWSO rules. Both reports share one screen.
+3. No Customer RM block: an SO has no Party GRN.
+4. Level: one SO line. Left out: draft, cancelled and deleted SOs, cancelled and deleted lines. Closed SOs stay.
+   Dispatch Qty = the line's dispatched qty.
+5. An equipment line counts sets (ADR-221): Plan Qty as on the SO Sales Report; JC Qty and Completed Qty by the
+   least covered made part of the BOM, planned or not. A made part with no Job Card gives 0 sets, so one finished
+   part never makes the line Fully Completed. Once the machine has a Job Card of its own, only that one counts.
+   A short-closed line owes what was completed or dispatched.
+6. Saved copy per day in `so_line_status_snapshots` (0284), written by the ADR-325 timer in its own savepoint. Past
+   days start on release day: no rebuild of older days (owner, option A).
+
+### Consequences
+
+- New / Duplicate counts SO lines only. An Item + Rev pending on an SO and on a JWSO is New on both reports, so
+  the two must not be added together.
+- An equipment line counts as one Route Card line even when several of its parts have no Route Card, and a part is not
+  matched with the same item on an ordinary SO line.
+- A bought SO line is not handled: with a plan it reads RC Pending and never reaches a Job Card stage; with only its
+  own purchase request it reads Not Planned. No live SO line is a bought item today (checked 2026-12-25).

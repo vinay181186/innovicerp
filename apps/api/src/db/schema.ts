@@ -10116,6 +10116,74 @@ export const jwsoLineStatusSnapshots = pgTable(
   ],
 ).enableRLS();
 
+// so_line_status_snapshots (0284, ADR-358): the SO twin of the table above, one
+// row per live SO line per IST day (shared soLineRowSchema). ONE writer: the
+// same timer run (so-line-status/snapshot.ts), today only. so_id / so_line_id
+// have no FK on purpose (a copy of the day); created_by / updated_by nullable.
+export const soLineStatusSnapshots = pgTable(
+  'so_line_status_snapshots',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    snapDate: date('snap_date').notNull(),
+    soId: uuid('so_id').notNull(),
+    soCode: text('so_code').notNull(),
+    soCreatedAt: timestamp('so_created_at', { withTimezone: true, mode: 'string' }).notNull(),
+    soCreatedByName: text('so_created_by_name'),
+    customerName: text('customer_name'),
+    soLineId: uuid('so_line_id').notNull(),
+    lineNo: integer('line_no'),
+    clientPoLineNo: text('client_po_line_no'),
+    itemCode: text('item_code'),
+    drawingRev: text('drawing_rev'),
+    partName: text('part_name'),
+    orderQty: stockQty('order_qty').notNull().default(0),
+    planNos: text('plan_nos'),
+    planCount: integer('plan_count').notNull().default(0),
+    planQty: stockQty('plan_qty').notNull().default(0),
+    rcState: text('rc_state').$type<JwsoRcState>().notNull(),
+    proNos: text('pro_nos'),
+    jcNos: text('jc_nos'),
+    jcCount: integer('jc_count').notNull().default(0),
+    jcQty: stockQty('jc_qty').notNull().default(0),
+    jcStarted: boolean('jc_started').notNull().default(false),
+    completedQty: stockQty('completed_qty').notNull().default(0),
+    dispatchedQty: stockQty('dispatched_qty').notNull().default(0),
+    takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by').references((): AnyPgColumn => users.id),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
+  },
+  (t) => [
+    uniqueIndex('so_line_status_snapshots_day_line_uq')
+      .on(t.companyId, t.snapDate, t.soLineId)
+      .where(sql`${t.deletedAt} is null`),
+    index('so_line_status_snapshots_company_day_idx')
+      .on(t.companyId, t.snapDate)
+      .where(sql`${t.deletedAt} is null`),
+    check(
+      'so_line_status_snapshots_rc_state_chk',
+      sql`${t.rcState} IN ('ready', 'not_approved', 'pending', 'none')`,
+    ),
+    pgPolicy('so_line_status_snapshots_company_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id()`,
+    }),
+    pgPolicy('so_line_status_snapshots_admin_write', {
+      for: 'all',
+      to: 'authenticated',
+      using: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
+      withCheck: sql`current_user_role() = 'admin' AND company_id = current_company_id()`,
+    }),
+  ],
+).enableRLS();
+
 // ADR-340 (0276) — QC Hold: pieces of one Party GRN line, GRN line or QC
 // operation held at inspection. Held at / by = created_at / created_by; open =
 // released_at IS NULL. Written and read only by modules/qc-holds/service.ts.
