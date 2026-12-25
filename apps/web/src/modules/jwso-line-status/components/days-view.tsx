@@ -1,17 +1,11 @@
-// Reports › JWSO Line / Qty Status (ADR-333, owner mockup 05-12-2026) — the days
-// page. Line-wise (count of JWSO lines) and Qty-wise (pieces) day tables, newest
-// first, only days with figures; a separate % Summary button shows the latest
-// day's two % panels instead of the tables. Every figure is the server's
-// (shared summariseJwsoLines); % rows come from the shared pctSummary.
+// Reports › JWSO Line / Qty Status (ADR-333, owner mockup 05-12-2026) and SO
+// Line / Qty Status (ADR-357) — the days page; `report` holds what differs.
+// Line-wise (count of lines) and Qty-wise (pieces) day tables, newest first,
+// only days with figures; a separate % Summary button shows the latest day's
+// two % panels instead of the tables. Every figure is the server's (shared
+// summariseJwsoLines); % rows come from the shared pctSummary.
 
-import {
-  JWSO_LINE_WISE_HEADS,
-  JWSO_QTY_WISE_HEADS,
-  type JwsoLineStatusDay,
-  type JwsoPctRow,
-  pctSummary,
-} from '@innovic/shared';
-import { useNavigate } from '@tanstack/react-router';
+import { type JwsoPctRow, pctSummary } from '@innovic/shared';
 import { useMemo, useState } from 'react';
 import { fmtDate, todayIst } from '@/lib/date';
 import { useTableLayoutReader } from '@/lib/use-table-layout';
@@ -22,18 +16,14 @@ import '@/modules/so-jwso-status/so-jwso-status.css';
 import { Icon } from '@/ui/core';
 import { DataTable, EmptyState, Panel } from '@/ui/data';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
-import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { useJwsoLineDays } from '../api';
 import { type LineRange, TABLE_OPTIONS, headBand, headBlocks, rangeProblem } from '../lib/days';
 import { exportDaysExcel } from '../lib/excel';
-import { REPORT_TITLE, printDays } from '../lib/export';
+import { printDays } from '../lib/export';
+import type { LineDay, LineQuery, LineReport } from '../lib/line-report';
 import '../jwso-line-status.css';
 import { dayFigureColumns, pctColumns } from './columns';
-
-const LINE_BAND = headBand(2, headBlocks(JWSO_LINE_WISE_HEADS));
-const QTY_BAND = headBand(2, headBlocks(JWSO_QTY_WISE_HEADS));
 
 function title(name: string, count: string): React.JSX.Element {
   return (
@@ -44,35 +34,43 @@ function title(name: string, count: string): React.JSX.Element {
   );
 }
 
-const strongFirst = (_d: JwsoLineStatusDay, i: number): string =>
+const strongFirst = (_d: LineDay, i: number): string =>
   i === 0 ? 'sjs-day-end jls-strong' : 'sjs-day-end';
 const strongTotal = (r: JwsoPctRow): string | undefined => (r.isTotal ? 'jls-strong' : undefined);
 
-export function JwsoLineDaysView({
+export function LineDaysView({
+  report,
+  q,
   range,
   onRange,
+  onOpenDay,
 }: {
+  report: LineReport;
+  /** The days of `range`; not asked for while `rangeProblem(range)` is set. */
+  q: LineQuery<{ today: string; days: LineDay[] }>;
   range: LineRange;
   onRange: (next: LineRange) => void;
+  onOpenDay: (date: string) => void;
 }): React.JSX.Element {
-  const navigate = useNavigate();
+  const { heads, tableKeys } = report;
   const toast = useToast();
   const { data: company } = useMyCompany();
   const problem = rangeProblem(range);
-  const q = useJwsoLineDays(range.from, range.to, problem === null);
   const [exporting, setExporting] = useState(false);
   const readLayout = useTableLayoutReader();
   const today = q.data?.today ?? todayIst();
   const days = useMemo(() => q.data?.days ?? [], [q.data]);
-  const lineCols = useMemo(() => dayFigureColumns(JWSO_LINE_WISE_HEADS, (d) => d.lineWise), []);
-  const qtyCols = useMemo(() => dayFigureColumns(JWSO_QTY_WISE_HEADS, (d) => d.qtyWise), []);
+  const lineCols = useMemo(() => dayFigureColumns(heads.line, (d) => d.lineWise), [heads]);
+  const qtyCols = useMemo(() => dayFigureColumns(heads.qty, (d) => d.qtyWise), [heads]);
+  const lineBand = useMemo(() => headBand(2, headBlocks(heads.line)), [heads]);
+  const qtyBand = useMemo(() => headBand(2, headBlocks(heads.qty)), [heads]);
   const pctLineCols = useMemo(() => pctColumns('Lines', 'Total Lines'), []);
   const pctQtyCols = useMemo(() => pctColumns('Qty', 'Order Qty'), []);
   // % Summary = the latest day in the range (days come newest first).
   const latest = days[0];
   const pct = useMemo(
-    () => (latest ? { date: latest.date, ...pctSummary(latest) } : null),
-    [latest],
+    () => (latest ? { date: latest.date, ...pctSummary(latest, heads) } : null),
+    [latest, heads],
   );
 
   const quickOn =
@@ -81,18 +79,13 @@ export function JwsoLineDaysView({
       return qr.from === range.from && qr.to === range.to;
     })?.key ?? null;
 
-  const openDay = (d: JwsoLineStatusDay): void => {
-    void navigate({
-      to: '/jwso-line-status/$date',
-      params: { date: d.date },
-      search: { from: range.from, to: range.to, table: range.table, summary: range.summary },
-    });
-  };
+  const openDay = (d: LineDay): void => onOpenDay(d.date);
 
   const onExcel = async (): Promise<void> => {
     setExporting(true);
     try {
       await exportDaysExcel({
+        report,
         range,
         days,
         pct,
@@ -106,7 +99,7 @@ export function JwsoLineDaysView({
     }
   };
   const onPrint = (): void => {
-    if (!printDays(days, range, pct, company)) toast.error('Allow popups to print.');
+    if (!printDays(days, range, pct, company, report)) toast.error('Allow popups to print.');
   };
 
   const nothing = days.length === 0;
@@ -211,7 +204,7 @@ export function JwsoLineDaysView({
       <div className="jls-pct-wrap">
         <Panel bodyPadding="none" className="sjs-panel">
           <DataTable<JwsoPctRow>
-            tableKey={TABLE_KEYS.jwsoLinePctLines}
+            tableKey={tableKeys.pctLines}
             toolbarTitle={title('% Summary · Lines', `as on ${fmtDate(pct.date)}`)}
             columns={pctLineCols}
             rows={pct.lines}
@@ -222,7 +215,7 @@ export function JwsoLineDaysView({
         </Panel>
         <Panel bodyPadding="none" className="sjs-panel">
           <DataTable<JwsoPctRow>
-            tableKey={TABLE_KEYS.jwsoLinePctQty}
+            tableKey={tableKeys.pctQty}
             toolbarTitle={title('% Summary · Qty', `as on ${fmtDate(pct.date)}`)}
             columns={pctQtyCols}
             rows={pct.qty}
@@ -238,13 +231,13 @@ export function JwsoLineDaysView({
       <div className="jls-tables">
         {range.table !== 'qty' ? (
           <Panel bodyPadding="none" className="sjs-panel">
-            <DataTable<JwsoLineStatusDay>
-              tableKey={TABLE_KEYS.jwsoLineWiseDays}
-              toolbarTitle={title('Line-wise', `count of JWSO lines · ${nDays}`)}
+            <DataTable<LineDay>
+              tableKey={tableKeys.lineDays}
+              toolbarTitle={title('Line-wise', `count of ${report.order} lines · ${nDays}`)}
               columns={lineCols}
               rows={days}
               rowKey={(d) => d.date}
-              headGroups={LINE_BAND}
+              headGroups={lineBand}
               rowClassName={strongFirst}
               onRowClick={openDay}
               sortFilter={false}
@@ -254,13 +247,13 @@ export function JwsoLineDaysView({
         ) : null}
         {range.table !== 'line' ? (
           <Panel bodyPadding="none" className="sjs-panel">
-            <DataTable<JwsoLineStatusDay>
-              tableKey={TABLE_KEYS.jwsoQtyWiseDays}
+            <DataTable<LineDay>
+              tableKey={tableKeys.qtyDays}
               toolbarTitle={title('Qty-wise', `pieces · ${nDays}`)}
               columns={qtyCols}
               rows={days}
               rowKey={(d) => d.date}
-              headGroups={QTY_BAND}
+              headGroups={qtyBand}
               rowClassName={strongFirst}
               onRowClick={openDay}
               sortFilter={false}
@@ -272,7 +265,7 @@ export function JwsoLineDaysView({
     );
 
   return (
-    <ReportShell title={REPORT_TITLE} icon="📅" actions={actions} filters={filters}>
+    <ReportShell title={report.title} icon="📅" actions={actions} filters={filters}>
       {body}
     </ReportShell>
   );

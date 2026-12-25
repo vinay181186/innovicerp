@@ -1,14 +1,11 @@
-// JWSO Line / Qty Status (ADR-333) — print (the report sheet, ADR-338)
-// of what the page shows: the day table(s), or the two % Summary panels, or one
+// JWSO Line / Qty Status (ADR-333) and SO Line / Qty Status (ADR-357) — print
+// (the report sheet, ADR-338) of what the page shows: the day table(s), or the two % Summary panels, or one
 // day's lines. Every figure is the server's. No weekday text (owner 05-12).
 
 import {
   type Company,
   columnAlign,
-  JWSO_LINE_WISE_HEADS,
-  JWSO_QTY_WISE_HEADS,
   type JwsoLineHead,
-  type JwsoLineStatusDay,
   type JwsoPctRow,
   type TableLayout,
 } from '@innovic/shared';
@@ -31,11 +28,10 @@ import {
 } from '@/ui/data';
 import { cellText } from '@/ui/data/sort-filter/cell-text';
 import type { LineRange } from './days';
+import { JWSO_LINE_REPORT, type LineDay, type LineReport } from './line-report';
 
-export const REPORT_TITLE = 'JWSO Line / Qty Status';
-
-export function dayTitle(date: string): string {
-  return `JWSO lines on ${fmtDate(date)}`;
+export function dayTitle(date: string, report: LineReport = JWSO_LINE_REPORT): string {
+  return `${report.order} lines on ${fmtDate(date)}`;
 }
 
 export function rangeText(r: { from: string; to: string }): string {
@@ -43,21 +39,22 @@ export function rangeText(r: { from: string; to: string }): string {
 }
 
 /** File names of the days page and of one day: PDF and Excel (ADR-355). */
-export const daysFileName = (r: LineRange): string =>
-  reportFileName(REPORT_TITLE, [
+export const daysFileName = (r: LineRange, report: LineReport = JWSO_LINE_REPORT): string =>
+  reportFileName(report.title, [
     shortRange(r.from, r.to),
     r.summary
       ? '% Summary'
       : r.table !== 'line' && (r.table === 'qty' ? 'Qty-wise' : 'Line and Qty-wise'),
   ]);
-export const dayFileName = (date: string): string => reportFileName(REPORT_TITLE, [], date);
+export const dayFileName = (date: string, report: LineReport = JWSO_LINE_REPORT): string =>
+  reportFileName(report.title, [], date);
 
 /** Sr No · Date · one figure per heading, under the same bands as on screen. */
-function daySection<K extends string>(
+function daySection(
   title: string,
-  heads: readonly JwsoLineHead<K>[],
-  days: readonly JwsoLineStatusDay[],
-  get: (d: JwsoLineStatusDay) => Record<K, number>,
+  heads: readonly JwsoLineHead<string>[],
+  days: readonly LineDay[],
+  get: (d: LineDay) => Record<string, number>,
 ): ReportSection {
   return {
     title,
@@ -120,9 +117,10 @@ function pctSection(
 
 /** The days page as shown: the day table(s), or the two % Summary panels. */
 export function daysSheet(
-  days: readonly JwsoLineStatusDay[],
+  days: readonly LineDay[],
   range: LineRange,
   pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null,
+  report: LineReport = JWSO_LINE_REPORT,
 ): ReportSheet {
   const asOn = range.summary ? pct : null;
   const sections = asOn
@@ -134,20 +132,20 @@ export function daysSheet(
         ...(range.table !== 'qty'
           ? [
               daySection(
-                'Line-wise · count of JWSO lines',
-                JWSO_LINE_WISE_HEADS,
+                `Line-wise · count of ${report.order} lines`,
+                report.heads.line,
                 days,
                 (d) => d.lineWise,
               ),
             ]
           : []),
         ...(range.table !== 'line'
-          ? [daySection('Qty-wise · pieces', JWSO_QTY_WISE_HEADS, days, (d) => d.qtyWise)]
+          ? [daySection('Qty-wise · pieces', report.heads.qty, days, (d) => d.qtyWise)]
           : []),
       ];
   return {
-    title: REPORT_TITLE,
-    fileName: daysFileName(range),
+    title: report.title,
+    fileName: daysFileName(range, report),
     filters: [
       { label: 'From', value: fmtDate(range.from) },
       { label: 'To', value: fmtDate(range.to) },
@@ -161,12 +159,13 @@ export function daysSheet(
 
 /** Opens the days page in the Preview box. False when the print could not open. */
 export function printDays(
-  days: readonly JwsoLineStatusDay[],
+  days: readonly LineDay[],
   range: LineRange,
   pct: { date: string; lines: JwsoPctRow[]; qty: JwsoPctRow[] } | null,
   company: Company | null | undefined,
+  report: LineReport = JWSO_LINE_REPORT,
 ): boolean {
-  return openReportSheet(daysSheet(days, range, pct), company);
+  return openReportSheet(daysSheet(days, range, pct, report), company);
 }
 
 /* ---------- one day's lines: exactly what the table shows (ADR-336) ---------- */
@@ -195,7 +194,7 @@ export interface DayLinesPrint<T> {
   bandOf: Readonly<Record<string, string>>;
   /** Figures still short, red on screen: bold on paper. */
   isShort: (r: T, columnId: string) => boolean;
-  /** The JWSO of a row: its key and its number. */
+  /** The JWSO / SO of a row: its key and its number. */
   jwso: (r: T) => { id: string; code: string };
 }
 
@@ -213,8 +212,11 @@ export function shownColumns<T>(
   return selectExportColumns(columns, visibleColumnIds(saved, ids, defaults));
 }
 
-/** One day's lines: the rows and columns on screen, under their customer and JWSO. */
-export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
+/** One day's lines: the rows and columns on screen, under their customer and order. */
+export function dayLinesReport<T>(
+  d: DayLinesShown<T>,
+  report: LineReport = JWSO_LINE_REPORT,
+): ReportSheet {
   const textOf = (c: ExportColumn<T>, r: T, ri: number): string => {
     const own = d.textOf[c.id]?.(r);
     if (own !== undefined) return own;
@@ -233,8 +235,8 @@ export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
       typeof col.total === 'function' ? String(col.total([...rows]) ?? '') : '',
     );
   return {
-    title: REPORT_TITLE,
-    fileName: dayFileName(d.date),
+    title: report.title,
+    fileName: dayFileName(d.date, report),
     filters: [{ label: 'Date', value: fmtDate(d.date) }, ...d.print.filters],
     count: d.print.count,
     sections: [
@@ -277,6 +279,10 @@ export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
 }
 
 /** Opens the day's lines in the Preview box. False when it could not open. */
-export function printDay<T>(d: DayLinesShown<T>, company: Company | null | undefined): boolean {
-  return openReportSheet(dayLinesReport(d), company);
+export function printDay<T>(
+  d: DayLinesShown<T>,
+  company: Company | null | undefined,
+  report: LineReport = JWSO_LINE_REPORT,
+): boolean {
+  return openReportSheet(dayLinesReport(d, report), company);
 }

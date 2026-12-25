@@ -23,7 +23,7 @@ export function rcCountText(r: JwsoLineRow, rc: RcPendingMap): 'New' | 'Duplicat
   return line.firstLine ? 'Duplicate' : 'New';
 }
 
-/** "IN-JW-00038 L4": the JWSO and our line no. of the first line. */
+/** "IN-JW-00038 L4", "SO-517 L4": the order and our line no. of the first line. */
 export function duplicateOfText(r: JwsoLineRow, rc: RcPendingMap): string | null {
   const first = rc.get(r.jwLineId)?.firstLine;
   if (!first) return null;

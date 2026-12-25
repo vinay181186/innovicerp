@@ -1,13 +1,14 @@
-// JWSO Line / Qty Status (ADR-333) — the table columns. The figure columns
-// come from the shared head lists (one list drives screen, % Summary and Excel).
+// JWSO Line / Qty Status (ADR-333) and SO Line / Qty Status (ADR-357) — the
+// table columns. The figure columns come from the shared head lists (one list
+// drives screen, % Summary and Excel).
 
 import {
   JWSO_LINE_STAGE_LABELS,
+  type JwsoLineBlock,
   type JwsoLineHead,
   type JwsoLineRow,
   type JwsoLineStage,
   type JwsoPctRow,
-  type JwsoLineStatusDay,
   lineQty,
   lineStage,
   planQtyOf,
@@ -25,16 +26,17 @@ import {
 import { twoLineHead } from '@/ui/data/two-line-head';
 import { type RcPendingMap, duplicateOfText, rcCountText } from '../lib/rc-choice';
 import { RC_STATE_LABEL, RM_STATUS_LABEL, blockClass } from '../lib/days';
+import { JWSO_LINE_REPORT, type LineDay, type LineReport } from '../lib/line-report';
 
 const SHORT = 'jls-short';
 
 /** Day tables: Sr No | Date (opens the day) | the heads, in shared order. */
-export function dayFigureColumns<K extends string>(
-  heads: readonly JwsoLineHead<K>[],
-  get: (d: JwsoLineStatusDay) => Record<K, number>,
-): DataTableColumn<JwsoLineStatusDay>[] {
+export function dayFigureColumns(
+  heads: readonly JwsoLineHead<string>[],
+  get: (d: LineDay) => Record<string, number>,
+): DataTableColumn<LineDay>[] {
   return [
-    srNoColumn<JwsoLineStatusDay>(1),
+    srNoColumn<LineDay>(1),
     {
       id: 'date',
       header: 'Date',
@@ -57,10 +59,10 @@ export function dayFigureColumns<K extends string>(
         nowrap: true,
         headClassName: cls || undefined,
         className: cls || undefined,
-        render: (d: JwsoLineStatusDay) =>
+        render: (d: LineDay) =>
           h.key === 'pctCompleted' ? `${get(d)[h.key]}%` : fmtQty(get(d)[h.key], '0'),
-        filterValue: (d: JwsoLineStatusDay) => get(d)[h.key],
-        exportValue: (d: JwsoLineStatusDay) => get(d)[h.key],
+        filterValue: (d: LineDay) => get(d)[h.key],
+        exportValue: (d: LineDay) => get(d)[h.key] ?? null,
       };
     }),
   ];
@@ -166,30 +168,9 @@ function textCol(
   };
 }
 
-/** The day page: one row per JWSO line, with a Total row. `rc` = the day's
- *  rcPendingLines (RC Count, Duplicate Of). */
-export function lineColumns(rc: RcPendingMap = new Map()): DataTableColumn<JwsoLineRow>[] {
+/** The Customer RM block: only a report with customer RM draws it. */
+function customerRmColumns(): DataTableColumn<JwsoLineRow>[] {
   return [
-    // ADR-261 locked lead block: Sr No · JWSO No. · Created On · POL · Item Code (CODE/REV) · Item Name.
-    ...leadColumns<JwsoLineRow>({
-      firstRowNo: 1,
-      so: 'jwso',
-      soNo: (r) => r.jwCode,
-      createdOn: (r) => r.jwCreatedAt,
-      pol: (r) => r.clientPoLineNo,
-      itemCode: (r) => r.itemCode,
-      itemRev: (r) => r.drawingRev,
-      itemName: (r) => r.partName,
-      overrides: { so_no: { opensRow: true } },
-    }),
-    textCol('customer', 'Customer', (r) => r.customerName),
-    qtyCol('order_qty', 'Order Qty', (r) => r.orderQty),
-    textCol('plan_nos', 'Plan No.', (r) => r.planNos, {
-      className: `jls-grp ${blockClass('Plan')}`,
-      headClassName: `jls-grp ${blockClass('Plan')}`,
-    }),
-    qtyCol('plan_qty', 'Plan Qty', planQtyOf),
-    qtyCol('not_planned_qty', 'Not Planned Qty', (r) => lineQty(r).notPlannedQty, { short: true }),
     qtyCol('rm_received_qty', 'RM Received Qty', rmReceivedOf, {
       grp: blockClass('Customer RM'),
     }),
@@ -207,6 +188,37 @@ export function lineColumns(rc: RcPendingMap = new Map()): DataTableColumn<JwsoL
         ),
       filterValue: (r) => RM_STATUS_LABEL[r.rmStatus],
     },
+  ];
+}
+
+/** The day page: one row per JWSO / SO line, with a Total row. `rc` = the day's
+ *  rcPendingLines (RC Count, Duplicate Of). */
+export function lineColumns(
+  rc: RcPendingMap = new Map(),
+  report: LineReport = JWSO_LINE_REPORT,
+): DataTableColumn<JwsoLineRow>[] {
+  return [
+    // ADR-261 locked lead block: Sr No · JWSO / SO No. · Created On · POL · Item Code (CODE/REV) · Item Name.
+    ...leadColumns<JwsoLineRow>({
+      firstRowNo: 1,
+      so: report.lead,
+      soNo: (r) => r.jwCode,
+      createdOn: (r) => r.jwCreatedAt,
+      pol: (r) => r.clientPoLineNo,
+      itemCode: (r) => r.itemCode,
+      itemRev: (r) => r.drawingRev,
+      itemName: (r) => r.partName,
+      overrides: { so_no: { opensRow: true } },
+    }),
+    textCol('customer', 'Customer', (r) => r.customerName),
+    qtyCol('order_qty', 'Order Qty', (r) => r.orderQty),
+    textCol('plan_nos', 'Plan No.', (r) => r.planNos, {
+      className: `jls-grp ${blockClass('Plan')}`,
+      headClassName: `jls-grp ${blockClass('Plan')}`,
+    }),
+    qtyCol('plan_qty', 'Plan Qty', planQtyOf),
+    qtyCol('not_planned_qty', 'Not Planned Qty', (r) => lineQty(r).notPlannedQty, { short: true }),
+    ...(report.customerRm ? customerRmColumns() : []),
     {
       id: 'rc_state',
       header: twoLineHead('RC State'),
@@ -265,7 +277,7 @@ export function lineColumns(rc: RcPendingMap = new Map()): DataTableColumn<JwsoL
     qtyCol('dispatch_qty', 'Dispatch Qty', (r) => r.returnedQty, {
       grp: blockClass('Dispatch'),
     }),
-    // ADR-261: Created By (the JWSO's creator) always last; unlabelled band cell.
+    // ADR-261: Created By (the order's creator) always last; unlabelled band cell.
     createdByColumn<JwsoLineRow>({
       createdByName: (r) => r.jwCreatedByName,
       overrides: { className: 'jls-grp', headClassName: 'jls-grp' },
@@ -273,7 +285,7 @@ export function lineColumns(rc: RcPendingMap = new Map()): DataTableColumn<JwsoL
   ];
 }
 
-/** Blocks of every day-page column, Sr No included (for the band): ORDER =
+/** Blocks of every JWSO day-page column, Sr No included (for the band): ORDER =
  *  the lead block (6) + Customer + Order Qty. Created By (last) is not in a
  *  block: `LINE_TRAIL_COLUMNS` unlabelled band cell. */
 export const LINE_TRAIL_COLUMNS = 1;
@@ -285,3 +297,8 @@ export const LINE_COLUMN_BLOCKS = [
   ...Array<'Production'>(7).fill('Production'),
   'Dispatch' as const,
 ];
+
+/** The blocks of a report's own columns, in the order of `lineColumns`. */
+export function lineColumnBlocks(report: LineReport): JwsoLineBlock[] {
+  return LINE_COLUMN_BLOCKS.filter((b) => report.customerRm || b !== 'Customer RM');
+}
