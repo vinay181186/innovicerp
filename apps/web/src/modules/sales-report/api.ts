@@ -18,6 +18,7 @@ function safeReport(res: Partial<SalesReportResponse> | null): SalesReportRespon
     priceVisible: res?.priceVisible === true,
     rows: (res?.rows ?? []).map((r) => ({
       ...r,
+      partsOnly: r.partsOnly ?? false,
       unitPrice: r.unitPrice ?? null,
       pros: r.pros ?? [],
     })),
@@ -27,6 +28,9 @@ function safeReport(res: Partial<SalesReportResponse> | null): SalesReportRespon
 export function useSalesReport(kind: SalesReportKind) {
   return useQuery<SalesReportResponse>({
     queryKey: salesReportKeys.list(kind),
+    // Read again on every open: plans, JWSOs and JW Returns are saved from many
+    // screens and are not live tables, so a kept answer could show the old date.
+    staleTime: 0,
     queryFn: async () =>
       safeReport(await apiFetch<SalesReportResponse>(`/sales-report?kind=${kind}`)),
   });

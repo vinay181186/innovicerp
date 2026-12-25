@@ -57,6 +57,7 @@ const line = (n: number, over: Partial<LineSqlRow> = {}): LineSqlRow => ({
   orderQty: '10',
   planQty: '9.500',
   proClosedQty: '4',
+  partsOnly: false,
   unitPrice: '125.50',
   ...over,
 });

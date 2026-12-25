@@ -4,7 +4,7 @@
 //
 // Lines counted: lines of the company's orders, closed lines included (a closed
 //   JWSO line is finished, not delivered). Left out: line or order deleted or
-//   cancelled, line short closed, line fully delivered (SO dispatched_qty,
+//   cancelled, order still in draft, line short closed, line fully delivered (SO dispatched_qty,
 //   JWSO returned_qty, against order_qty).
 // Live plan: not deleted, plan_status not cancelled, cancelled_at empty.
 // Live PRO: not deleted, not cancelled, on a live plan of the line.
@@ -12,11 +12,13 @@
 // plannedEndDate  latest planned_end_date of the live plans, part plans included
 // planQty         the line's own planned qty (soLineOwnPlannedRaw / jwLinePlannedRaw)
 // proClosedQty    credited qty of the live PROs on the line's own plans
-// An equipment line's part plans count sets, never pieces: the least covered
+// Part plans count on THE equipment line only (ADR-221), in sets: the least covered
 //   PLANNED part decides, capped at the order qty. Planning's own sets figure
 //   (soLineEquipmentSetsRaw) is 0 until every part has a plan, customer raw
 //   material included, so here it would hide pieces still to be made. Bought
 //   parts get no PRO, so they do not count in proClosedQty.
+// partsOnly       an equipment line not covered by PROs of its own: closed parts
+//                 never make it Fully Closed
 //
 // Both queries are keyed on the company and the live-lines subquery, so the
 // parameter count never grows with data (§6.6).
@@ -32,6 +34,7 @@ import type { DbTransaction } from '../../db/with-user-context';
 import {
   isBomPartPlanRaw,
   jwLinePlannedRaw,
+  soLineIsEquipmentLineRaw,
   soLineOwnPlannedRaw,
 } from '../../lib/so-line-coverage';
 
@@ -51,6 +54,7 @@ export interface LineSqlRow {
   orderQty: string;
   planQty: string;
   proClosedQty: string;
+  partsOnly: boolean;
   unitPrice: string;
 }
 
@@ -71,6 +75,7 @@ interface KindSql {
   planLineId: SQL;
   planQty: SQL;
   closedQty: SQL;
+  partsOnly: SQL;
 }
 
 const livePlan = sql`p.deleted_at IS NULL AND p.plan_status <> 'cancelled' AND p.cancelled_at IS NULL`;
@@ -97,6 +102,13 @@ const partSets = (planQty: SQL, plans: SQL): SQL => sql`LEAST(l.order_qty, COALE
 const planCredited = sql`COALESCE((SELECT SUM(po.credited_qty) FROM public.production_orders po
               WHERE po.plan_id = p.id AND ${livePro}), 0)`;
 
+const isEquipmentLine = sql.raw(soLineIsEquipmentLineRaw('l'));
+const soOwnPlanned = sql.raw(soLineOwnPlannedRaw('l'));
+const soOwnCredited = creditedOn(sql`p.so_line_id = l.id AND NOT ${isPartPlan}`);
+/** The line's own qty; THE equipment line also counts its part plans' sets. */
+const withSets = (own: SQL, sets: SQL): SQL =>
+  sql`CASE WHEN ${isEquipmentLine} THEN GREATEST(${own}, ${sets}) ELSE ${own} END`;
+
 const KIND_SQL: Record<SalesReportKind, KindSql> = {
   SO: {
     lines: sql`public.sales_order_lines`,
@@ -104,9 +116,12 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     orderId: sql`l.sales_order_id`,
     deliveredQty: sql`l.dispatched_qty`,
     planLineId: sql`p.so_line_id`,
-    planQty: sql`GREATEST(${sql.raw(soLineOwnPlannedRaw('l'))}, ${partSets(sql`p.plan_qty`, sql`TRUE`)})`,
-    closedQty: sql`GREATEST(${creditedOn(sql`p.so_line_id = l.id AND NOT ${isPartPlan}`)},
-      ${partSets(planCredited, sql`p.plan_type <> 'direct_purchase'`)})`,
+    planQty: withSets(soOwnPlanned, partSets(sql`p.plan_qty`, sql`TRUE`)),
+    closedQty: withSets(
+      soOwnCredited,
+      partSets(planCredited, sql`p.plan_type <> 'direct_purchase'`),
+    ),
+    partsOnly: sql`(${isEquipmentLine} AND ${soOwnCredited} < l.order_qty)`,
   },
   JWSO: {
     lines: sql`public.job_work_order_lines`,
@@ -116,6 +131,7 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     planLineId: sql`p.jw_line_id`,
     planQty: sql.raw(jwLinePlannedRaw('l')),
     closedQty: creditedOn(sql`p.jw_line_id = l.id`),
+    partsOnly: sql`FALSE`,
   },
 };
 
@@ -130,7 +146,7 @@ export async function loadSalesReport(
         FROM ${k.lines} l
         JOIN ${k.orders} h ON h.id = ${k.orderId}`;
   const isLiveLine = sql`h.company_id = ${c} AND h.deleted_at IS NULL
-         AND h.status <> 'cancelled' AND h.cancelled_at IS NULL
+         AND h.status::text NOT IN ('draft', 'cancelled') AND h.cancelled_at IS NULL
          AND l.deleted_at IS NULL AND l.status <> 'cancelled'
          AND l.short_closed_at IS NULL AND ${k.deliveredQty} < l.order_qty`;
 
@@ -145,6 +161,7 @@ export async function loadSalesReport(
                WHERE ${k.planLineId} = l.id AND ${livePlan})::text AS "plannedEndDate",
              l.due_date::text AS "customerDeliveryDate", l.order_qty::text AS "orderQty",
              (${k.planQty})::text AS "planQty", (${k.closedQty})::text AS "proClosedQty",
+             ${k.partsOnly} AS "partsOnly",
              l.rate::text AS "unitPrice"
         ${fromLiveLines}
         LEFT JOIN public.clients cl ON cl.id = h.client_id

@@ -30,6 +30,7 @@ const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
   orderQty: 108,
   planQty: 108,
   proClosedQty: 45,
+  partsOnly: false,
   unitPrice: 17100,
   pros: [
     { id: uid(9), code: 'IN-PRO-1', status: 'partially_closed', orderQty: 108, closedQty: 45 },
@@ -94,6 +95,10 @@ describe('one line', () => {
     expect(salesProState(row({ planQty: 54, pros: [pro('closed', 54)], proClosedQty: 54 }))).toBe(
       'partially_closed',
     );
+    // Equipment: every part's PRO is closed, the equipment itself is not.
+    expect(
+      salesProState(row({ partsOnly: true, pros: [pro('closed', 108)], proClosedQty: 108 })),
+    ).toBe('partially_closed');
     // Equipment: one part closed, no complete set yet.
     expect(salesProState(row({ pros: [pro('closed', 108), pro('open')], proClosedQty: 0 }))).toBe(
       'partially_closed',

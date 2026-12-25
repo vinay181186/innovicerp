@@ -56,6 +56,9 @@ export const salesReportRowSchema = z.object({
   planQty: z.number().nonnegative(),
   /** Closed into stock by the line's PROs; an equipment line in complete sets. */
   proClosedQty: z.number().nonnegative(),
+  /** Equipment line whose closed qty comes from its parts' PROs, not its own:
+   *  parts in stock are not the finished equipment. */
+  partsOnly: z.boolean(),
   /** Null = the reader may not see prices. */
   unitPrice: z.number().nullable(),
   pros: z.array(salesReportProSchema),
@@ -117,10 +120,11 @@ export const SALES_PRO_STATE_LABEL: Record<SalesProState, string> = {
 };
 
 /** The line's PROs as one status. Fully Closed only when the whole order qty
- *  and everything planned is in stock. */
+ *  and everything planned is in stock, as the finished item. */
 export function salesProState(r: SalesReportRow): SalesProState {
   if (r.pros.length === 0) return 'none';
-  if (r.proClosedQty > 0 && r.proClosedQty >= Math.max(r.orderQty, r.planQty)) return 'closed';
+  if (!r.partsOnly && r.proClosedQty > 0 && r.proClosedQty >= Math.max(r.orderQty, r.planQty))
+    return 'closed';
   if (r.pros.some((p) => p.closedQty > 0)) return 'partially_closed';
   if (r.pros.every((p) => p.status === 'short_closed')) return 'short_closed';
   return 'open';

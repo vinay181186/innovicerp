@@ -17777,7 +17777,7 @@ by planned end date.
 
 1. Two Reports pages, `SO Sales Report` and `JWSO Sales Report`, on one screen component and one read
    (`GET /sales-report?kind=`). Each has its own menu entry and its own row in Access Control.
-2. Level: one order line. Left out: cancelled, deleted, short closed and fully delivered lines. A JWSO line
+2. Level: one order line. Left out: draft orders, cancelled, deleted, short closed and fully delivered lines. A JWSO line
    whose status is Closed stays: closed means production finished, not delivered.
 3. Current Week / Month = everything planned to finish up to this Saturday / month end, older lines
    included. Next Week / Month = its own dates, which the user can change. A week runs Sunday to Saturday.
@@ -17788,7 +17788,8 @@ by planned end date.
    An equipment line counts sets: the least covered PLANNED part decides (SO-441: 114). This is not
    Planning's sets figure, which stays 0 until every BOM part has a plan, customer raw material included;
    that would show Pending 0 on pieces still to be made. Bought parts get no Production Order, so they do
-   not count in PRO Closed Qty.
+   not count in PRO Closed Qty, and closed parts never make an equipment line Fully Closed. An assembly
+   line counts its own plans only (ADR-221).
 5. The page opens on `Not Fully Closed`, earliest Planned End Date first. A Planned End Date after the
    Customer Delivery Date is red (bold in print).
 6. With / Without Price hides the two price columns on screen, print and Excel. The price follows the
@@ -17799,4 +17800,7 @@ by planned end date.
 - No migration. The report sheet gains a right-aligned money column (`right`).
 - Delivered qty is dispatched_qty (SO) / returned_qty (JWSO). Goods sent without a Dispatch or JW Return
   entry stay on the report.
-- Plans and JWSO tables are not live tables: a change there shows on Refresh, open or focus.
+- Plans and JWSO tables are not live tables: the page reads again on every open; a change made elsewhere
+  while it is open shows on Refresh or focus.
+- A bought item on an SO line gets no Production Order, so it stays Pending until dispatched. No live SO
+  line is a bought item today (checked 2026-12-25).
