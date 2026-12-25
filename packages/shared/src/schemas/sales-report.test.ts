@@ -126,6 +126,19 @@ describe('filterSalesReport', () => {
     expect(ids({ pro: 'all' })).toContain(uid(17));
     expect(ids({ pro: 'closed' })).toEqual([uid(17)]);
   });
+  it('Open + No PRO leaves out Partly, Short and Fully Closed', () => {
+    const mix = [
+      row({ lineId: uid(21), pros: [], proClosedQty: 0 }),
+      row({ lineId: uid(22), pros: [pro('open')], proClosedQty: 0 }),
+      row({ lineId: uid(23) }),
+      row({ lineId: uid(24), pros: [pro('short_closed')], proClosedQty: 0 }),
+      row({ lineId: uid(25), pros: [pro('closed', 108)], proClosedQty: 108 }),
+    ];
+    const of = (pro: SalesReportFilter['pro']) =>
+      filterSalesReport(mix, f({ pro }), TODAY).map((r) => r.lineId);
+    expect(of('open_none')).toEqual([uid(21), uid(22)]);
+    expect(of('pending')).toEqual([uid(21), uid(22), uid(23), uid(24)]);
+  });
   it('typed dates count for a Next period only', () => {
     expect(ids({ period: 'next_week' })).toEqual([uid(13)]);
     expect(ids({ period: 'next_week', from: '2026-12-28' })).toEqual([]);

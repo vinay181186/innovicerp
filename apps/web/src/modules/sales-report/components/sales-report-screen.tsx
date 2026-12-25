@@ -72,7 +72,7 @@ export const salesReportSearchSchema = z.object({
 export type SalesReportSearch = z.infer<typeof salesReportSearchSchema>;
 
 const DEFAULT_PERIOD: SalesPeriod = 'this_week';
-const DEFAULT_PRO: SalesProChoice = 'pending';
+const DEFAULT_PRO: SalesProChoice = 'open_none';
 const TABLE: Record<SalesReportKind, string> = {
   SO: TABLE_KEYS.soSalesReport,
   JWSO: TABLE_KEYS.jwsoSalesReport,

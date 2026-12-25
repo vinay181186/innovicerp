@@ -17791,7 +17791,7 @@ by planned end date.
    that would show Pending 0 on pieces still to be made. Bought parts get no Production Order, so they do
    not count in PRO Closed Qty, and closed parts never make an equipment line Fully Closed. An assembly
    line counts its own plans only (ADR-221).
-5. The page opens on `Not Fully Closed`, earliest Planned End Date first. A Planned End Date after the
+5. The page opens on `Open + No PRO`, earliest Planned End Date first. A Planned End Date after the
    Customer Delivery Date is red (bold in print).
 6. With / Without Price hides the two price columns on screen, print and Excel. The price follows the
    See ₹ right of the order page (so_create / jw_create); without it the server sends no price.

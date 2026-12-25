@@ -181,10 +181,12 @@ export function salesPeriodHasDates(period: SalesPeriod): boolean {
 
 // ---------- filter, order, totals ----------
 
-/** `pending` = everything not Fully Closed: how the page opens. */
-export const SALES_PRO_CHOICES = ['pending', 'all', ...SALES_PRO_STATES] as const;
+/** `open_none` = Open and No PRO: how the page opens (owner 2026-12-25).
+ *  `pending` = everything not Fully Closed. */
+export const SALES_PRO_CHOICES = ['open_none', 'pending', 'all', ...SALES_PRO_STATES] as const;
 export type SalesProChoice = (typeof SALES_PRO_CHOICES)[number];
 export const SALES_PRO_CHOICE_LABEL: Record<SalesProChoice, string> = {
+  open_none: 'Open + No PRO',
   pending: 'Not Fully Closed',
   all: 'All',
   ...SALES_PRO_STATE_LABEL,
@@ -225,6 +227,13 @@ const inPeriod = (r: SalesReportRow, range: ReturnType<typeof salesFilterRange>)
 const byText = (a: string | null, b: string | null): number =>
   (a ?? '').localeCompare(b ?? '', 'en', { numeric: true });
 
+function matchesPro(state: SalesProState, choice: SalesProChoice): boolean {
+  if (choice === 'all') return true;
+  if (choice === 'open_none') return state === 'open' || state === 'none';
+  if (choice === 'pending') return state !== 'closed';
+  return state === choice;
+}
+
 /** THE filter of both reports, earliest Planned End Date first. */
 export function filterSalesReport(
   rows: readonly SalesReportRow[],
@@ -239,7 +248,7 @@ export function filterSalesReport(
       return (
         inPeriod(r, range) &&
         (!f.customer || salesCustomerKey(r) === f.customer) &&
-        (f.pro === 'all' || (f.pro === 'pending' ? state !== 'closed' : state === f.pro)) &&
+        matchesPro(state, f.pro) &&
         (!term ||
           [
             r.customerName,
