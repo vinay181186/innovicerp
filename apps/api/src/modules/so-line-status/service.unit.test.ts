@@ -24,7 +24,7 @@ const { getDay, getDays } = await import('./service');
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const LINE = uid(1);
 
-const part = (itemId: string, perSet: number | null = 1): MadePart => ({
+const part = (itemId: string, perSet = 1): MadePart => ({
   lineId: LINE,
   itemId,
   perSet,
@@ -91,9 +91,8 @@ describe('madeSets', () => {
     expect(madeSets([part('A')], [jc('A', 20, 50)], 12)).toEqual({ jcQty: 12, completed: 12 });
     expect(madeSets([part('A')], [jc('A', 5, 50), jc('A', 5, 0)], 12).completed).toBe(5);
   });
-  it('no made parts, or none left on the BOM, is 0', () => {
+  it('no made parts is 0', () => {
     expect(madeSets([], [jc('A', 5)], 12).jcQty).toBe(0);
-    expect(madeSets([part('A', null)], [jc('A', 5)], 12).jcQty).toBe(0);
   });
 });
 
@@ -114,9 +113,10 @@ describe('foldSoLineRows', () => {
       rcState: 'ready',
     });
   });
-  it('equipment line: the larger of its own JCs and the sets', () => {
-    const [r] = foldSoLineRows([line()], [jc('A', 40, 30), jc('M', 50, 10, true)], [part('A')]);
-    expect(r).toMatchObject({ jcCount: 2, jcQty: 50, completedQty: 30, jcStarted: true });
+  it("equipment line: finished parts do not finish the machine's own JC", () => {
+    const jcs = [jc('A', 114, 114), jc('M', 114, 0, true)];
+    const [r] = foldSoLineRows([line()], jcs, [part('A')]);
+    expect(r).toMatchObject({ jcCount: 2, jcQty: 114, completedQty: 0, jcStarted: true });
   });
   it('ordinary line: a child-part JC counts but adds no qty', () => {
     const [r] = foldSoLineRows(
@@ -130,6 +130,11 @@ describe('foldSoLineRows', () => {
     const l = line({ isEquipment: false, planCount: 0, rcNeed: 0, lineHasCard: true });
     expect(foldSoLineRows([l], [jc('M', 5, 0, true)], [])[0]?.rcState).toBe('not_approved');
     expect(foldSoLineRows([l], [], [])[0]?.rcState).toBe('none');
+  });
+  it('short-closed line shipped from stock with no JC keeps its dispatched qty', () => {
+    const l = line({ isEquipment: false, shortClosed: true, orderQty: 10, dispatchedQty: 8 });
+    const [r] = foldSoLineRows([l], [], []);
+    expect(r).toMatchObject({ orderQty: 8, completedQty: 8, dispatchedQty: 8 });
   });
   it('short-closed line owes only what was completed', () => {
     const [r] = foldSoLineRows(

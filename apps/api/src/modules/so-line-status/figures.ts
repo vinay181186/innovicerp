@@ -4,9 +4,10 @@
 // shared summariseSoLines over these rows.
 //
 // Level: one row per SO LINE. Cap: completed at each JC's qty, then at the
-// line's order qty. A short-closed line reads orderQty = min(order qty,
-// completed). THE equipment line (ADR-221) counts SETS; on any other line a
-// child-part JC counts in jcCount / jcStarted / jcNos, never in qty.
+// line's order qty. A short-closed line owes only what was completed or
+// dispatched (it can ship from stock with no JC). THE equipment line (ADR-221)
+// counts SETS; on any other line a child-part JC counts in jcCount / jcStarted /
+// jcNos, never in qty.
 //
 // Field         | documents counted                          | left out
 // --------------|--------------------------------------------|--------------------------------
@@ -20,9 +21,9 @@
 //               | its own Item + Rev                         |
 // proNos        | production_orders on the counted plans     | deleted, cancelled
 // jc*           | job_cards on source_so_line_id             | deleted, cancelled, rework children
-// jcQty,        | own-item JCs; equipment line: the larger   | as jc*; bought parts
-// completedQty  | of that and the sets its made parts cover  |
-//               | (madeSets)                                 |
+// jcQty,        | own-item JCs; equipment line with none:    | as jc*; bought and customer
+// completedQty  | the sets the BOM's made parts cover        | supplied parts
+//               | (madeSets), planned or not                 |
 // dispatchedQty | sales_order_lines.dispatched_qty           | —
 //
 // Every statement is keyed on the company + the live-lines subquery (§6.6).
@@ -91,29 +92,27 @@ function liveJcIdsSql(c: SQL): SQL {
 const livePlanSql = (c: SQL): SQL => sql`p.company_id = ${c} AND p.deleted_at IS NULL
          AND p.plan_status <> 'cancelled' AND p.cancelled_at IS NULL`;
 
-/** One part an equipment line's live part plans make (never a bought one). */
+/** One part an equipment line has to make (never a bought or supplied one). */
 export interface MadePart {
   lineId: string;
-  itemId: string | null;
-  /** Qty of the part in one set; null when the plan's BOM no longer has it. */
-  perSet: number | null;
+  itemId: string;
+  /** Qty of the part in one set. */
+  perSet: number;
 }
 
 /** Sets an equipment line's made parts cover, by JC qty and by completed qty.
- *  The least covered part decides, so a made part with no JC gives 0. A part no
- *  longer on its BOM does not decide (as Plan Qty). `parts` and `jcs` are one
- *  line's. */
+ *  The least covered part decides, so a made part with no JC gives 0. `parts`
+ *  and `jcs` are one line's. */
 export function madeSets(
   parts: readonly MadePart[],
   jcs: readonly JcItemFact[],
   orderQty: number,
 ): { jcQty: number; completed: number } {
   const setsOf = (value: (j: JcItemFact) => number): number => {
-    const sets = parts.flatMap(({ itemId, perSet }) => {
-      if (!perSet) return [];
+    const sets = parts.map(({ itemId, perSet }) => {
       const qty = jcs.reduce((sum, j) => (j.itemId === itemId ? sum + value(j) : sum), 0);
       // Thousandths: qty per set has 3 decimals, and 0.3 / 0.1 must be 3.
-      return [Math.floor(Math.round(qty * 1000) / Math.round(perSet * 1000))];
+      return Math.floor(Math.round(qty * 1000) / Math.round(perSet * 1000));
     });
     return sets.length ? Math.min(orderQty, ...sets) : 0;
   };
@@ -123,22 +122,27 @@ export function madeSets(
   };
 }
 
+/** The made parts of every live equipment line, from the SO's Equipment BOM, so
+ *  a part nobody has planned yet still holds the sets down. Made = a live plan
+ *  makes it, or the BOM says manufacture and no live plan buys it. */
 async function loadMadeParts(tx: DbTransaction, companyId: string): Promise<MadePart[]> {
   const c = sql`${companyId}::uuid`;
+  const planned = (buys: boolean): SQL => sql`EXISTS (SELECT 1 FROM public.plans p
+        WHERE p.so_line_id = l.id AND ${livePlanSql(c)} AND p.bom_child_code = bi.code
+          AND ${sql.raw(isBomPartPlanRaw('p'))}
+          AND (p.plan_type = 'direct_purchase') = ${sql.raw(String(buys))})`;
   const rows = (await tx.execute(sql`
-    SELECT p.so_line_id AS "lineId", p.item_id AS "itemId",
-           (SELECT SUM(bl.qty_per_set) FROM public.bom_master_lines bl
-              JOIN public.items bi ON bi.id = bl.child_item_id
-             WHERE bl.bom_master_id = p.bom_master_id AND bl.deleted_at IS NULL
-               AND bi.code = p.bom_child_code)::text AS "perSet"
-      FROM public.plans p
-      JOIN public.sales_order_lines l ON l.id = p.so_line_id
-     WHERE p.so_line_id IN (${liveLineIdsSql(c)}) AND ${livePlanSql(c)}
-       AND ${sql.raw(isBomPartPlanRaw('p'))} AND p.plan_type <> 'direct_purchase'
-       AND ${sql.raw(soLineIsEquipmentLineRaw('l'))}
-     GROUP BY p.so_line_id, p.item_id, p.bom_master_id, p.bom_child_code
-  `)) as unknown as Array<Omit<MadePart, 'perSet'> & { perSet: string | null }>;
-  return rows.map((r) => ({ ...r, perSet: r.perSet == null ? null : Number(r.perSet) }));
+    SELECT l.id AS "lineId", bl.child_item_id AS "itemId", SUM(bl.qty_per_set)::text AS "perSet"
+      FROM public.sales_order_lines l
+      JOIN public.sales_orders h ON h.id = l.sales_order_id
+      JOIN public.bom_master_lines bl ON bl.bom_master_id = h.bom_master_id
+       AND bl.deleted_at IS NULL AND bl.qty_per_set > 0
+      JOIN public.items bi ON bi.id = bl.child_item_id
+     WHERE l.id IN (${liveLineIdsSql(c)}) AND ${sql.raw(soLineIsEquipmentLineRaw('l'))}
+       AND (${planned(false)} OR (bl.bom_type = 'manufacture' AND NOT ${planned(true)}))
+     GROUP BY l.id, bl.child_item_id
+  `)) as unknown as Array<Omit<MadePart, 'perSet'> & { perSet: string }>;
+  return rows.map((r) => ({ ...r, perSet: Number(r.perSet) }));
 }
 
 function byLine<T extends { lineId: string }>(rows: readonly T[]): Map<string, T[]> {
@@ -161,7 +165,7 @@ export async function loadSoLineRows(tx: DbTransaction, companyId: string): Prom
              COALESCE(cl.name, h.customer_name) AS customer_name,
              l.id AS line_id, l.line_no, l.client_po_line_no,
              COALESCE(i.code, l.item_code_text) AS item_code,
-             COALESCE(NULLIF(btrim(ir.rev), ''), l.revision) AS drawing_rev,
+             ir.rev AS drawing_rev,
              COALESCE(i.name, l.part_name) AS part_name,
              l.item_id, l.item_revision_id,
              l.order_qty, l.short_closed_at IS NOT NULL AS short_closed, l.dispatched_qty,
@@ -262,11 +266,15 @@ export function foldSoLineRows(
     const { shortClosed, isEquipment, rcNeed, rcHasCard, rcApproved, ...rest } = l;
     const { lineHasCard, lineApproved, ...same } = rest;
     const jc = progress.get(l.soLineId);
-    const sets = isEquipment
-      ? madeSets(partsByLine.get(l.soLineId) ?? [], jcsByLine.get(l.soLineId) ?? [], l.orderQty)
-      : { jcQty: 0, completed: 0 };
-    const completed = Math.max(jc?.completed ?? 0, sets.completed);
-    // Short-closed: the line now owes only what was completed.
+    const jcs = jcsByLine.get(l.soLineId) ?? [];
+    // The machine's own JC (assembly) decides once it exists: finished parts do
+    // not finish the machine.
+    const made =
+      isEquipment && !jcs.some((j) => j.ownItem)
+        ? madeSets(partsByLine.get(l.soLineId) ?? [], jcs, l.orderQty)
+        : { jcQty: jc?.qty ?? 0, completed: jc?.completed ?? 0 };
+    // Short-closed: the line owes only what was completed or dispatched.
+    const completed = shortClosed ? Math.max(made.completed, l.dispatchedQty) : made.completed;
     const orderQty = shortClosed ? q3(Math.min(l.orderQty, completed)) : l.orderQty;
     const jcCount = jc?.count ?? 0;
     return {
@@ -278,7 +286,7 @@ export function foldSoLineRows(
           ? rcStateOf(1, 1, lineHasCard, lineApproved)
           : rcStateOf(l.planCount, rcNeed, rcHasCard, rcApproved),
       jcCount,
-      jcQty: q3(Math.max(jc?.qty ?? 0, sets.jcQty)),
+      jcQty: q3(made.jcQty),
       jcStarted: jc?.started ?? false,
       completedQty: q3(Math.min(completed, orderQty)),
     };
