@@ -52,6 +52,8 @@ export function brokenChecks(rows: readonly JwsoLineRow[]): string[] {
       L.pgrnDone + L.pgrnPartDone + L.pgrnNotDone === L.lines,
     ],
     ['RC Ready + RC Pending = Planned', L.rcReady + L.rcPending === L.planned],
+    ['New Pending + Duplicate = RC Pending', L.newPending + L.duplicate === L.rcPending],
+    ['Unique Ready + New Pending = Unique Needed', L.uniqueReady + L.newPending === L.uniqueNeeded],
     ['JC Released + Not Released = Planned', L.jcReleased + L.jcNotReleased === L.planned],
     [
       'Not Started + Running + Fully Completed = JC Released',

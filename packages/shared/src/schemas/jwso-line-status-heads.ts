@@ -34,6 +34,10 @@ export const JWSO_LINE_WISE_HEADS: readonly JwsoLineHead<keyof JwsoLineWise>[] =
   { key: 'pgrnNotDone', label: 'Party GRN Not Done', block: 'Customer RM', short: true },
   { key: 'rcReady', label: 'RC Ready', block: 'Route Card', short: false },
   { key: 'rcPending', label: 'RC Pending', block: 'Route Card', short: true },
+  { key: 'newPending', label: 'New Pending', block: 'Route Card', short: true },
+  { key: 'duplicate', label: 'Duplicate', block: 'Route Card', short: false },
+  { key: 'uniqueNeeded', label: 'Unique Needed', block: 'Route Card', short: false },
+  { key: 'uniqueReady', label: 'Unique Ready', block: 'Route Card', short: false },
   { key: 'rcNotApproved', label: 'RC Not Approved', block: 'Route Card', short: true },
   { key: 'jcReleased', label: 'JC Released', block: 'Production', short: false },
   { key: 'jcNotReleased', label: 'JC Not Released', block: 'Production', short: true },
@@ -74,6 +78,9 @@ export interface JwsoPctRow {
   isTotal: boolean;
 }
 
+/** Counts of Item + Rev, not of lines: no % of Total Lines. */
+const NOT_LINE_COUNTS: ReadonlySet<string> = new Set(['jwso', 'uniqueNeeded', 'uniqueReady']);
+
 const pct1 = (v: number, t: number) => (t > 0 ? Math.round((v * 1000) / t) / 10 : 0);
 
 export function pctSummary(s: { lineWise: JwsoLineWise; qtyWise: JwsoQtyWise }): {
@@ -82,7 +89,7 @@ export function pctSummary(s: { lineWise: JwsoLineWise; qtyWise: JwsoQtyWise }):
 } {
   const tl = s.lineWise.lines;
   const tq = s.qtyWise.orderQty;
-  const lines = JWSO_LINE_WISE_HEADS.filter((h) => h.key !== 'jwso').map((h) => ({
+  const lines = JWSO_LINE_WISE_HEADS.filter((h) => !NOT_LINE_COUNTS.has(h.key)).map((h) => ({
     label: h.label,
     figure: s.lineWise[h.key],
     pct: pct1(s.lineWise[h.key], tl),

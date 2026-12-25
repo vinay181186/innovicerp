@@ -4,6 +4,7 @@ import {
   type JwsoLineRow,
   jwsoLineStatusDaysQuerySchema,
   lineStage,
+  rcPendingLines,
   summariseJwsoLines,
 } from './jwso-line-status';
 import { pctSummary } from './jwso-line-status-heads';
@@ -150,5 +151,52 @@ describe('days query', () => {
     expect(
       jwsoLineStatusDaysQuerySchema.safeParse({ from: '2026-11-21', to: '2026-12-05' }).success,
     ).toBe(true);
+  });
+});
+
+describe('New Pending / Duplicate (ADR-356)', () => {
+  const pend = { planCount: 1, planQty: 10, rcState: 'pending' as const };
+  const figures = (rows: JwsoLineRow[]) => {
+    const L = summariseJwsoLines(rows).lineWise;
+    expect(L.rcPending).toBe(L.newPending + L.duplicate);
+    expect(L.uniqueNeeded).toBe(L.uniqueReady + L.newPending);
+    return [L.newPending, L.duplicate, L.uniqueNeeded, L.uniqueReady];
+  };
+
+  it('counts another Rev, and a blank Rev, as its own item', () => {
+    const revs = ['1', '0', null].map((drawingRev) => row({ ...pend, drawingRev }));
+    expect(figures(revs)).toEqual([3, 0, 3, 0]);
+  });
+
+  it('counts the same Item + Rev once; the oldest line is the first', () => {
+    const newest = row({ ...pend, jwCreatedAt: '2026-12-03T10:00:00.000Z' });
+    const line2 = row({ ...pend, itemCode: ' x ', lineNo: 2, jwCode: 'IN-JW-0' });
+    const line1 = row({ ...pend, lineNo: 1, jwCode: 'IN-JW-0' });
+    expect(figures([newest, line2, line1])).toEqual([1, 2, 1, 0]);
+    const lines = rcPendingLines([newest, line2, line1]);
+    expect(lines.get(line1.jwLineId)?.firstLine).toBeNull();
+    expect(lines.get(line2.jwLineId)?.firstLine).toBe(line1);
+    expect(lines.get(newest.jwLineId)?.firstLine).toBe(line1);
+    // First line cancelled: the next one becomes New.
+    expect(rcPendingLines([newest, line2]).get(line2.jwLineId)?.firstLine).toBeNull();
+  });
+
+  it('leaves out unplanned lines and items whose Route Card exists', () => {
+    const ready = { ...pend, rcState: 'ready' as const };
+    const rows = [row({}), row(ready), row(ready), row({ ...pend, itemCode: 'Y', planCount: 2 })];
+    expect(figures(rows)).toEqual([1, 0, 2, 1]);
+  });
+
+  it('makes no New card when another line of the Item + Rev has it', () => {
+    const ready = row({ ...pend, rcState: 'ready', jwCreatedAt: '2026-12-03T10:00:00.000Z' });
+    const old = row(pend);
+    expect(figures([ready, old])).toEqual([0, 1, 1, 1]);
+    expect(rcPendingLines([ready, old]).get(old.jwLineId)?.firstLine).toBe(ready);
+  });
+
+  it('never joins two lines that have no item code', () => {
+    expect(figures([row({ ...pend, itemCode: null }), row({ ...pend, itemCode: null })])).toEqual([
+      2, 0, 2, 0,
+    ]);
   });
 });
