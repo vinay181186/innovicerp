@@ -103,6 +103,9 @@ export const TABLE_KEYS = {
   customerJwsoCustomers: 'customer-jwso-customers',
   customerJwsoOrders: 'customer-jwso-orders',
   customerJwsoItems: 'customer-jwso-items',
+  /** SO / JWSO Sales Report (ADR-354): one row per order line. */
+  soSalesReport: 'so-sales-report',
+  jwsoSalesReport: 'jwso-sales-report',
   stockValuation: 'stock-valuation',
   /** Level 2 of SO/JWSO Planning: the lines of ONE order. */
   planningLines: 'planning-lines',

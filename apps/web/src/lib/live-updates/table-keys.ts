@@ -40,6 +40,7 @@ import { qcHistoryKeys } from '@/modules/qc-history/api';
 import { orderOptionKeys } from '@/modules/order-options/api';
 import { routeCardsKeys } from '@/modules/route-cards/api';
 import { salesOrdersKeys } from '@/modules/sales-orders/api';
+import { salesReportKeys } from '@/modules/sales-report/api';
 import { QC_HOLD_VIEWS } from '@/modules/qc-holds/api';
 import { shopFloorKeys } from '@/modules/shop-floor/api';
 import { soOverviewKeys } from '@/modules/so-overview/api';
@@ -74,6 +75,7 @@ const OP_VIEWS: readonly QueryKey[] = [
 
 const SALES_ORDER_VIEWS: readonly QueryKey[] = [
   salesOrdersKeys.all,
+  salesReportKeys.all,
   orderOptionKeys.all,
   dashboardKeys.home(),
   soStatusKeys.all,
@@ -100,6 +102,7 @@ const PURCHASE_ORDER_VIEWS: readonly QueryKey[] = [
  *  sits under productionOrdersKeys.all). */
 const PRODUCTION_ORDER_VIEWS: readonly QueryKey[] = [
   productionOrdersKeys.all,
+  salesReportKeys.all,
   plansKeys.all,
   soPlanningKeys.all,
   soStatusKeys.all,
@@ -210,6 +213,7 @@ export const LIVE_TABLE_KEYS: Readonly<Record<LiveTable, readonly QueryKey[]>> =
   customer_dispatches: [
     dispatchKeys.all,
     salesOrdersKeys.all,
+    salesReportKeys.all,
     soStatusKeys.all,
     soOverviewKeys.all,
     dashboardKeys.home(),

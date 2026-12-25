@@ -71,11 +71,18 @@ describe('own document number in the block (ADR-261, owner 31-Oct / rev 2-Nov)',
   });
 });
 
+/** Owner-approved column sets that do not open with the lead block. */
+const OWN_ORDER = new Set([
+  // ADR-354: a report by customer (Sr No · Customer · SO / JWSO No. · POL …), no Created On.
+  'sales-report/components/columns.tsx',
+]);
+
 describe('lead columns guard (ADR-261)', () => {
   it('no list column file hand-writes SO No. / Internal SO No. / POL / JWSO No. / Drawing Rev', () => {
     const offenders = columnFiles(MODULES)
       .filter((f) => HAND_WRITTEN.test(readFileSync(f, 'utf8')))
-      .map((f) => relative(MODULES, f).replace(/\\/g, '/'));
+      .map((f) => relative(MODULES, f).replace(/\\/g, '/'))
+      .filter((f) => !OWN_ORDER.has(f));
     expect(offenders).toEqual([]);
   });
 });
