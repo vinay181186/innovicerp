@@ -299,7 +299,9 @@ export async function undoJobCardNcTx(
     if (next) {
       const used = usedByOp(next);
       if (used > next.inputAvail) {
-        throw new ValidationError(`${nc.code}: ${nextOpUsedText(nc, next, used, next.inputAvail)}.`);
+        throw new ValidationError(
+          `${nc.code}: ${nextOpUsedText(nc, next, used, next.inputAvail)}.`,
+        );
       }
     }
     await assertJobCardQcHoldsFit(tx, companyId, nc.jobCardId); // ADR-340
