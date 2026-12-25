@@ -7,11 +7,15 @@ import {
   type TableLayout,
 } from '@innovic/shared';
 import ExcelJS from 'exceljs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type LookTable, lookSheet } from '@/ui/data/excel-look';
 import { daysColumns, orderColumns } from '../components/columns';
 import { type DaysRange, buildDayRows } from './days';
 import { daysLook, orderLook } from './excel';
+
+// excel-look → … → api.ts → env.ts throws without VITE_* vars (CI has none) — same mocks as dept-order.test.ts.
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 const figures = (n: number) =>
   Object.fromEntries(ORDER_STATUS_FIGURE_KEYS.map((k) => [k, n])) as Pick<

@@ -6,12 +6,16 @@ import {
   summariseJwsoLines,
 } from '@innovic/shared';
 import ExcelJS from 'exceljs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { nodeLook } from '@/ui/data/excel-cell-look';
 import { lookSheet } from '@/ui/data/excel-look';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { headBand } from './days';
 import { type DayLook, type DaysLook, dayLook, daysLooks } from './excel';
+
+// excel-look → … → api.ts → env.ts throws without VITE_* vars (CI has none) — same mocks as dept-order.test.ts.
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 const row = (over: Partial<JwsoLineRow>): JwsoLineRow => ({
   jwId: 'a',

@@ -1,10 +1,14 @@
 // ADR-339: the Excel sheet that looks like the table on screen.
 import ExcelJS from 'exceljs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { DataTableColumn } from './data-table-types';
 import { cellLook, nodeLook } from './excel-cell-look';
 import { type LookTable, fitSpans, lookSheet } from './excel-look';
+
+// excel-look → … → api.ts → env.ts throws without VITE_* vars (CI has none) — same mocks as dept-order.test.ts.
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 interface Row {
   day: string;

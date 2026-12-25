@@ -184,7 +184,9 @@ export async function reverseOpLog(
     await requireFormAccess(user, rightsForm, 'approve');
 
     if (row.reversalOfId) {
-      throw new ValidationError(`${row.logNo} is itself a cancelling entry — it cannot be cancelled.`);
+      throw new ValidationError(
+        `${row.logNo} is itself a cancelling entry — it cannot be cancelled.`,
+      );
     }
     if (row.logType === 'start') {
       throw new ValidationError('A Start entry records no qty — there is nothing to cancel.');
