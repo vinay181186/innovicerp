@@ -108,6 +108,8 @@ export const PAGE_ACCESS: Readonly<Record<string, PageRule>> = {
   '/so-jwso-status/$date': v('sojwstatus_view'),
   '/jwso-line-status': v('jwsolinestatus_view'), // ADR-333
   '/jwso-line-status/$date': v('jwsolinestatus_view'),
+  '/so-line-status': v('solinestatus_view'), // ADR-357
+  '/so-line-status/$date': v('solinestatus_view'),
   '/customer-jwso-status': v('customerjwsostatus_view'), // ADR-337
   '/so-sales-report': v('sosalesreport_view'), // ADR-354
   '/jwso-sales-report': v('jwsosalesreport_view'),

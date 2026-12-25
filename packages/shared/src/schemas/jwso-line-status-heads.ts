@@ -79,31 +79,40 @@ export interface JwsoPctRow {
 }
 
 /** Counts of Item + Rev, not of lines: no % of Total Lines. */
-const NOT_LINE_COUNTS: ReadonlySet<string> = new Set(['jwso', 'uniqueNeeded', 'uniqueReady']);
+const NOT_LINE_COUNTS: ReadonlySet<string> = new Set(['jwso', 'so', 'uniqueNeeded', 'uniqueReady']);
 
 const pct1 = (v: number, t: number) => (t > 0 ? Math.round((v * 1000) / t) / 10 : 0);
 
-export function pctSummary(s: { lineWise: JwsoLineWise; qtyWise: JwsoQtyWise }): {
-  lines: JwsoPctRow[];
-  qty: JwsoPctRow[];
-} {
-  const tl = s.lineWise.lines;
-  const tq = s.qtyWise.orderQty;
-  const lines = JWSO_LINE_WISE_HEADS.filter((h) => !NOT_LINE_COUNTS.has(h.key)).map((h) => ({
-    label: h.label,
-    figure: s.lineWise[h.key],
-    pct: pct1(s.lineWise[h.key], tl),
-    short: h.short,
-    isTotal: h.key === 'lines',
-  }));
-  const qty = JWSO_QTY_WISE_HEADS.filter((h) => h.key !== 'jwso' && h.key !== 'pctCompleted').map(
-    (h) => ({
+/** `heads` = the report's own lists (SO: SO_LINE_WISE_HEADS / SO_QTY_WISE_HEADS, ADR-357). */
+export function pctSummary(
+  s: { lineWise: Record<string, number>; qtyWise: Record<string, number> },
+  heads: {
+    line: readonly JwsoLineHead<string>[];
+    qty: readonly JwsoLineHead<string>[];
+  } = { line: JWSO_LINE_WISE_HEADS, qty: JWSO_QTY_WISE_HEADS },
+): { lines: JwsoPctRow[]; qty: JwsoPctRow[] } {
+  const rowsOf = (
+    list: readonly JwsoLineHead<string>[],
+    values: Record<string, number>,
+    totalKey: string,
+  ): JwsoPctRow[] =>
+    list.map((h) => ({
       label: h.label,
-      figure: s.qtyWise[h.key],
-      pct: pct1(s.qtyWise[h.key], tq),
+      figure: values[h.key] ?? 0,
+      pct: pct1(values[h.key] ?? 0, values[totalKey] ?? 0),
       short: h.short,
-      isTotal: h.key === 'orderQty',
-    }),
-  );
-  return { lines, qty };
+      isTotal: h.key === totalKey,
+    }));
+  return {
+    lines: rowsOf(
+      heads.line.filter((h) => !NOT_LINE_COUNTS.has(h.key)),
+      s.lineWise,
+      'lines',
+    ),
+    qty: rowsOf(
+      heads.qty.filter((h) => !NOT_LINE_COUNTS.has(h.key) && h.key !== 'pctCompleted'),
+      s.qtyWise,
+      'orderQty',
+    ),
+  };
 }
