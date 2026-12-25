@@ -189,6 +189,7 @@ export * from './schemas/so-jwso-status';
 export * from './schemas/jwso-line-status';
 export * from './schemas/jwso-line-status-heads';
 export * from './schemas/customer-jwso-status';
+export * from './schemas/sales-report';
 export * from './schemas/stuck-dashboard';
 export * from './schemas/customer-dispatch';
 export * from './schemas/invoice';

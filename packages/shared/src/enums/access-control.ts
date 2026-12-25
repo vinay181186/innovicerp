@@ -153,6 +153,9 @@ export const ACCESS_FORMS = [
   { key: 'jwsolinestatus_view', dept: 'reports', label: 'JWSO Line / Qty Status' },
   // ADR-337 (owner 2026-12-15): JWSOs by customer / item, own Reports row.
   { key: 'customerjwsostatus_view', dept: 'reports', label: 'Customer JWSO Status' },
+  // ADR-354 (owner 2026-12-25): order lines by planned end date, one row per page.
+  { key: 'sosalesreport_view', dept: 'reports', label: 'SO Sales Report' },
+  { key: 'jwsosalesreport_view', dept: 'reports', label: 'JWSO Sales Report' },
 ] as const satisfies readonly { key: string; dept: AccessDeptKey; label: string }[];
 
 export type AccessForm = (typeof ACCESS_FORMS)[number];
