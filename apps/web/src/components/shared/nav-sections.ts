@@ -352,6 +352,8 @@ export const SECTIONS: readonly NavSection[] = [
           { to: '/so-jwso-status', label: 'SO / JWSO Status', icon: '📅' },
           { to: '/jwso-line-status', label: 'JWSO Line / Qty Status', icon: '📅' },
           { to: '/customer-jwso-status', label: 'Customer JWSO Status', icon: '🏢' },
+          { to: '/so-sales-report', label: 'SO Sales Report', icon: '📈' },
+          { to: '/jwso-sales-report', label: 'JWSO Sales Report', icon: '📈' },
         ],
       },
     ],

@@ -1,7 +1,8 @@
 # TASKS.md — Project Task Tracker
 
 > Update at start AND end of every work session.
-> Last updated: 2026-12-24 (**ADR-352 — an SO / JWSO line's Drawing Rev may go up or down until a PRO, Job Card or PO is made; a reason once a Plan / PR exists; Drawing Register shows the RC No.** No migration.)
+> Last updated: 2026-12-25 (**ADR-354 — SO Sales Report and JWSO Sales Report: order lines by Planned End Date, with print and Excel.** No migration.)
+> Prior: 2026-12-24 (**ADR-352 — an SO / JWSO line's Drawing Rev may go up or down until a PRO, Job Card or PO is made; a reason once a Plan / PR exists; Drawing Register shows the RC No.** No migration.)
 > Prior: 2026-12-24 (**ADR-350 — Store is told (bell + pop-up) when a released Job Card has material to issue; QC gets a pop-up on a new Party GRN.** Migration 0283.)
 > Prior: 2026-12-21 (**ADR-345 — Activity Log: a Super Admin chooses whose entries each person sees; amounts hidden without See ₹.** Migration 0279.)
 > Prior: 2026-12-21 (**ADR-344 — Production is told (bell + pop-up) when a Production Order is ready to close.** Migration 0278.)

@@ -84,6 +84,17 @@ describe('reportSheetHtml', () => {
     expect(document.querySelector('.main')?.textContent).toBe('A & B');
     expect(document.querySelectorAll('tr.band td')).toHaveLength(2);
   });
+  it('a money column is right aligned in its rows and its total, the others are not', () => {
+    const one: ReportSection = {
+      columns: [{ label: 'Item' }, { label: 'Qty', ctr: true }, { label: 'Price', right: true }],
+      parts: [{ blocks: [{ lines: [[[{ text: 'X' }, { text: '5' }, { text: '10.00' }]]] }] }],
+      total: { label: 'Total', cells: ['', '5', '10.00'] },
+    };
+    document.body.innerHTML = reportSheetHtml({ ...s, sections: [one] }, null);
+    const texts = (sel: string) => [...document.querySelectorAll(sel)].map((x) => x.textContent);
+    expect(texts('td.rgt')).toEqual(['10.00', '10.00']);
+    expect(texts('td.ctr')).toEqual(['5', '5']);
+  });
   it('a list of document numbers breaks between numbers, never inside one', () => {
     const one = section(1, 'IN-JC-26-00028, IN-JC-26-00029');
     document.body.innerHTML = reportSheetHtml({ ...s, sections: [one] }, null);

@@ -101,6 +101,7 @@ import { soStatusRoutes } from './modules/so-status/routes';
 import { soJwsoStatusRoutes } from './modules/so-jwso-status/routes';
 import { jwsoLineStatusRoutes } from './modules/jwso-line-status/routes';
 import { customerJwsoStatusRoutes } from './modules/customer-jwso-status/routes';
+import { salesReportRoutes } from './modules/sales-report/routes';
 import {
   startSoStatusSnapshotJob,
   stopSoStatusSnapshotJob,
@@ -222,6 +223,8 @@ await app.register(soJwsoStatusRoutes);
 await app.register(jwsoLineStatusRoutes);
 // ADR-337 — Customer JWSO Status.
 await app.register(customerJwsoStatusRoutes);
+// ADR-354 — SO / JWSO Sales Report.
+await app.register(salesReportRoutes);
 await app.register(soOverviewRoutes);
 await app.register(soPlanningRoutes);
 await app.register(soTimelineRoutes);

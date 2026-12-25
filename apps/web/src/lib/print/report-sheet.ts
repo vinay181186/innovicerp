@@ -20,6 +20,8 @@ export interface ReportColumn {
   group?: string | undefined;
   /** Centred (ADR-280); text starts from the left. */
   ctr?: boolean | undefined;
+  /** Money: right aligned (ADR-280). */
+  right?: boolean | undefined;
   /** A number, date or status: stays on one line. */
   whole?: boolean | undefined;
 }
@@ -131,6 +133,8 @@ const boxText = (text: string): string =>
   );
 
 const attr = (name: string, on: boolean): string => (on ? ` ${name}` : '');
+const alignClass = (c: ReportColumn | undefined): string =>
+  c?.right ? 'rgt' : c?.ctr ? 'ctr' : '';
 
 function sectionHtml(s: ReportSection, si: number, pageMm: number): string {
   const { spans, pt } = reportGrid(s, pageMm);
@@ -171,8 +175,9 @@ function sectionHtml(s: ReportSection, si: number, pageMm: number): string {
     for (let i = lead; i < n; ) {
       let to = i + 1;
       if (!t.cells[i]) while (to < n && !t.cells[to]) to++;
+      const align = alignClass(s.columns[i]);
       cells.push(
-        `<td${attr('class="ctr"', !!s.columns[i]?.ctr)} colspan="${span(i, to)}">${esc(t.cells[i] ?? '')}</td>`,
+        `<td${attr(`class="${align}"`, !!align)} colspan="${span(i, to)}">${esc(t.cells[i] ?? '')}</td>`,
       );
       i = to;
     }
@@ -182,7 +187,7 @@ function sectionHtml(s: ReportSection, si: number, pageMm: number): string {
   };
   const cellHtml = (c: ReportCell | null, i: number): string => {
     if (!c) return '';
-    const cls = `${s.columns[i]?.ctr ? 'ctr' : ''} ${s.columns[i]?.whole ? 'one' : ''}`.trim();
+    const cls = `${alignClass(s.columns[i])} ${s.columns[i]?.whole ? 'one' : ''}`.trim();
     const rows = c.rows ?? 1;
     return `<td${attr(`class="${cls}"`, !!cls)} colspan="${spans[i]}"${attr(`rowspan="${rows}"`, rows > 1)}>${
       c.bold ? `<b>${boxText(c.text)}</b>` : boxText(c.text)
@@ -277,6 +282,7 @@ const REPORT_STYLE = `
   .sheet[data-report] table.doc > tbody > tr > td{border:.5pt solid #555;padding:.72mm .8mm;
     vertical-align:middle;line-height:1.2;overflow-wrap:anywhere}
   .sheet[data-report] table.doc .ctr{text-align:center}
+  .sheet[data-report] table.doc .rgt{text-align:right}
   .sheet[data-report] table.doc .one{white-space:nowrap}
   .sheet[data-report] table.doc > tbody > tr.band > td{background:#dfe6f3;font-weight:700;text-align:center}
   .sheet[data-report] table.doc > tbody > tr.hd > td{background:#f1f1f1;font-weight:700;

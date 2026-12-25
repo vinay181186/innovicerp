@@ -54,6 +54,8 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   'qc-history': live('op_log / GRN'),
   'route-cards': live('route_cards / route_card_ops (0227)'),
   'sales-orders': live('sales_orders / lines'),
+  // ADR-354: plans and JWSO tables are not live; the page's Refresh button re-reads.
+  'sales-report': live('sales orders / production_orders / customer_dispatches'),
   'shop-floor': live('job_cards / jc_ops'),
   'so-documents': live('qc_documents (0227)'),
   'so-overview': live('sales orders + production'),
