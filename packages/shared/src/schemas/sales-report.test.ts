@@ -72,9 +72,9 @@ describe('salesPeriodRange', () => {
 describe('one line', () => {
   it('works out pending, overdue and planned late', () => {
     expect(salesPendingQty(row())).toBe(63);
-    expect(salesOverdueDays(row(), TODAY)).toBe(56);
-    expect(salesOverdueDays(row({ customerDeliveryDate: '2027-01-01' }), TODAY)).toBe(0);
-    expect(salesOverdueDays(row({ customerDeliveryDate: null }), TODAY)).toBeNull();
+    expect(salesOverdueDays(row(), TODAY)).toBe(15);
+    expect(salesOverdueDays(row({ plannedEndDate: '2026-12-26' }), TODAY)).toBe(0);
+    expect(salesOverdueDays(row({ plannedEndDate: null }), TODAY)).toBeNull();
     expect(salesPlannedLate(row())).toBe(true);
     expect(salesPlannedLate(row({ customerDeliveryDate: null }))).toBe(false);
     expect(salesPlannedLate(row({ customerDeliveryDate: '2026-12-10' }))).toBe(false);

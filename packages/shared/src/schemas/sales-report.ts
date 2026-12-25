@@ -90,10 +90,10 @@ export function salesTotalPrice(r: SalesReportRow): number | null {
 
 const dayNo = (day: string): number => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
 
-/** Days past the Customer Delivery Date; null when the line has none. */
+/** Days past the Planned End Date (owner 2026-12-25); null when the line has none. */
 export function salesOverdueDays(r: SalesReportRow, today: string): number | null {
-  if (!r.customerDeliveryDate) return null;
-  return Math.max(0, dayNo(today) - dayNo(r.customerDeliveryDate));
+  if (!r.plannedEndDate) return null;
+  return Math.max(0, dayNo(today) - dayNo(r.plannedEndDate));
 }
 
 /** Planned to finish after the date the customer asked for. */

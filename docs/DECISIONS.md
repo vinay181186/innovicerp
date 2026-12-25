@@ -17784,7 +17784,8 @@ by planned end date.
    `No Planned Date` = open lines nobody has dated.
 4. Planned End Date = the latest among the line's live plans. Plan Qty = the qty of the line's own live
    plans; PRO Closed Qty = credited qty of its live Production Orders. Pending Qty = Plan Qty − PRO Closed
-   Qty. Total Price = Order Qty × Unit Price. Overdue Days run from the Customer Delivery Date.
+   Qty. Total Price = Order Qty × Unit Price. Overdue Days run from the Planned End Date
+   (owner, same day; first built from the Customer Delivery Date).
    An equipment line counts sets: the least covered PLANNED part decides (SO-441: 114). This is not
    Planning's sets figure, which stays 0 until every BOM part has a plan, customer raw material included;
    that would show Pending 0 on pieces still to be made. Bought parts get no Production Order, so they do
