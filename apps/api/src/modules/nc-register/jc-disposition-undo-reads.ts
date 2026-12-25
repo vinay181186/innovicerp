@@ -38,7 +38,11 @@ export interface JcNc {
   sourceJwLineId: string | null;
 }
 
-export async function readJcNc(tx: DbTransaction, companyId: string, ncId: string): Promise<JcNc | null> {
+export async function readJcNc(
+  tx: DbTransaction,
+  companyId: string,
+  ncId: string,
+): Promise<JcNc | null> {
   const rows = (await tx.execute(sql`
     SELECT nc.id, nc.code, nc.status::text AS status, nc.disposition::text AS disposition,
            nc.jc_op_id AS "jcOpId",
@@ -95,7 +99,11 @@ export interface PutBackRow {
 }
 
 /** The unreversed LOG-NC-<code> rows the Use As Is wrote on the NC's op. */
-export async function useAsIsRows(tx: DbTransaction, companyId: string, nc: JcNc): Promise<PutBackRow[]> {
+export async function useAsIsRows(
+  tx: DbTransaction,
+  companyId: string,
+  nc: JcNc,
+): Promise<PutBackRow[]> {
   const rows = (await tx.execute(sql`
     SELECT l.id, l.log_no AS "logNo", l.log_type::text AS "logType", l.shift::text AS shift,
            l.qty, l.operator_id AS "operatorId", l.operator_name AS "operatorName",
@@ -173,7 +181,6 @@ export async function loadOpPair(
   const isSelf = self != null && self.opSeq === opSeq;
   return { self: isSelf ? self : null, next: toState(isSelf ? rows[1] : rows[0]) };
 }
-
 
 /** Today's date and HH:MM in IST. */
 export function istNow(): { date: string; time: string } {

@@ -23,6 +23,7 @@ describe('doc-number config', () => {
       'purchase_order',
       'grn',
       'delivery_challan',
+      'production_order',
     ]);
     expect(DOC_NUMBER_FORMATS.sales_order).toEqual({
       prefix: 'IN-SO-',
