@@ -1069,8 +1069,9 @@ committed and `origin/test` merged, run:
 `sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
 
 It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
-the site and checks it (about 5 minutes). One update runs at a time; a failed migration or build
-leaves the old version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+the site and checks it (about 3 minutes). Lint and the one-standard check (§25) run on the server
+beside the build. One update runs at a time; a failed check, build or migration leaves the old
+version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
 brings the site to `origin/test`.
 
 `TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with
@@ -1079,11 +1080,12 @@ brings the site to `origin/test`.
 ### Production (owner decision 2026-09-29)
 
 "Push to main" means: push your work to `test`, then run
-`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh" --dry-run` and then
-`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"` yourself. The script applies
-the migrations that are on `test` but not on `main` to the production database (in order,
-stops on the first error), merges `test` into `main`, pushes, and waits for the production
-deploy. It is pre-approved in the owner's Claude Code settings. Never run migrations or
+`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"` yourself. One command (owner
+2026-12-25, ADR-357): it locks the version at the start, runs every check, builds, applies the
+migrations the production database does not have (in order, stops on the first error), waits for
+a healthy production deploy, then pushes the merge to `main`. Work pushed to `test` after the lock
+waits for the next release. A check that passed on the same version is not repeated. `--dry-run`
+is optional: it runs the checks and stops. It is pre-approved in the owner's Claude Code settings. Never run migrations or
 `git push … main` against production any other way, and never ask the owner to type
 production commands.
 
@@ -1278,8 +1280,8 @@ Typecheck, lint and build all passed. ADR-270.
    opened on TEST.
 4. **A change across many screens:** open every changed screen on TEST, or run the page-open
    check (below), before calling it done.
-5. **The release script stops on either check, before any migration or merge:**
-   - lint: `pnpm exec eslint src --quiet` in `apps/web`
+5. **The release stops on either check, before any migration or merge:**
+   - lint: `pnpm exec eslint src --quiet` in `apps/web` (runs on the server while TEST is built)
    - page-open: `pnpm exec playwright test -c playwright.page-open.config.ts` in `apps/web`
      (always TEST, read-only, needs `E2E_EMAIL` / `E2E_PASSWORD`)
 

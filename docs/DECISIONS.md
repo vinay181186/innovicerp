@@ -17859,6 +17859,43 @@ have to be made.
 - An item planned once with a blank Rev and once with Rev 0 counts as two until its Rev is set.
 - Unique figures count items, not lines, so % Summary leaves them out.
 
+## ADR-357: Faster, safer release: each check once, one locked version (owner 2026-12-25)
+
+**Date:** 2026-12-25
+**Status:** Accepted (owner approved the plan).
+
+### Context
+
+A release took about 10.5 minutes (measured 2026-12-17). The page-open check downloaded the whole ERP
+again for every page, lint and the standard check ran in the dry run and again in the real run, and
+`test` was re-read at several steps, so work pushed midway could go live untested. The production
+database was changed before the screens were built.
+
+### Decision
+
+- **Page-open:** each worker keeps one browser store and opens every page in a new tab. A page is judged
+  after the API has answered and been quiet for a second; one the API never answers fails.
+- **Lint and the standard check** run on the server beside the TEST build. A failure leaves TEST on the
+  old version. Passes are recorded per version in `/opt/innovic/test/CHECKED_SHAS`.
+- **Page-open passes count for 60 minutes** on the same version, as they also depend on TEST and its data.
+- **One command:** `release-prod.sh` runs the checks and goes live. `--dry-run` is optional.
+- **Locked version:** `test` and `main` are read once. TEST is held still while its pages are opened.
+  One release at a time. The merge must equal the tested code, or the release stops.
+- **Pending migrations** come from the production `schema_migrations`, not from a git comparison alone.
+- **`deploy.sh` builds everything first,** then applies migrations, then swaps.
+
+### Alternatives Considered
+
+- `networkidle` with the shared store: rejected. With the files already downloaded it fires before the
+  page asks for its data, so a crash is missed.
+- A "skip tests" option: rejected. Checks are made faster, not skipped.
+
+### Consequences
+
+- The scripts still live outside the repo (`release/`, and `/opt/innovic/tools` on the server). Copies from
+  before this change end in `.bak-20261225`.
+- Going back after a release does not undo database changes.
+
 ## ADR-358: Reports › SO Line / Qty Status (owner 2026-12-25)
 
 **Date:** 2026-12-25

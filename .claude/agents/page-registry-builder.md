@@ -4,7 +4,7 @@ description: "Builds and maintains docs/page-registry.yaml — one entry per ERP
 tools: Read, Grep, Glob, Bash, Write, Edit, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
+<!-- RULES-STAMP: claude=6130053ad11cbf2cdab8614d9a63b2af3e5f5299 house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py page-registry-builder --install. Do not edit by hand: edit agents/page-registry-builder/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | REGISTRY | BY MODULE | NEEDS A HUMAN DECISION | COULD NOT DO -->
 
