@@ -131,6 +131,52 @@ export function lineQty(r: JwsoLineRow): JwsoLineQty {
   };
 }
 
+// ---------- Route Card still to make: New or Duplicate (ADR-356) ----------
+
+/** A planned line with no Route Card for its Item + Rev. */
+export function isRcPending(r: JwsoLineRow): boolean {
+  return isPlanned(r) && r.rcState !== 'ready' && r.rcState !== 'not_approved';
+}
+
+/** Item Code + Rev: ABC/1 and ABC/0 differ, and a blank Rev is never Rev 0.
+ *  A line with no item code stands alone. */
+export function itemRevKey(r: JwsoLineRow): string {
+  const code = r.itemCode?.trim().toUpperCase();
+  return code ? JSON.stringify([code, r.drawingRev?.trim().toUpperCase() ?? '']) : r.jwLineId;
+}
+
+export interface RcPendingLine {
+  /** null = New (one Route Card to make); else the line this one repeats. */
+  firstLine: JwsoLineRow | null;
+}
+
+/** Every RC Pending line by jwLineId, oldest JWSO first. The first line of an
+ *  Item + Rev is New, the later ones are its Duplicates. When another line of
+ *  that Item + Rev already has the card (an old plan that names no Route Card
+ *  still reads pending), no card is to be made: all its lines are Duplicates. */
+export function rcPendingLines(rows: readonly JwsoLineRow[]): Map<string, RcPendingLine> {
+  const pending = rows
+    .filter(isRcPending)
+    .sort(
+      (a, b) =>
+        Date.parse(a.jwCreatedAt) - Date.parse(b.jwCreatedAt) ||
+        a.jwCode.localeCompare(b.jwCode) ||
+        (a.lineNo ?? 0) - (b.lineNo ?? 0),
+    );
+  const first = new Map<string, JwsoLineRow>();
+  for (const r of rows) {
+    if (isPlanned(r) && !isRcPending(r) && !first.has(itemRevKey(r))) first.set(itemRevKey(r), r);
+  }
+  const out = new Map<string, RcPendingLine>();
+  for (const r of pending) {
+    const key = itemRevKey(r);
+    const firstLine = first.get(key) ?? null;
+    if (!firstLine) first.set(key, r);
+    out.set(r.jwLineId, { firstLine });
+  }
+  return out;
+}
+
 // ---------- the two tables ----------
 
 export const jwsoLineWiseSchema = z.object({
@@ -143,6 +189,11 @@ export const jwsoLineWiseSchema = z.object({
   pgrnNotDone: z.number().int().nonnegative(),
   rcReady: z.number().int().nonnegative(),
   rcPending: z.number().int().nonnegative(),
+  /** RC Pending = New Pending + Duplicate; Unique Needed = Unique Ready + New Pending (ADR-356). */
+  newPending: z.number().int().nonnegative(),
+  duplicate: z.number().int().nonnegative(),
+  uniqueNeeded: z.number().int().nonnegative(),
+  uniqueReady: z.number().int().nonnegative(),
   rcNotApproved: z.number().int().nonnegative(),
   jcReleased: z.number().int().nonnegative(),
   jcNotReleased: z.number().int().nonnegative(),
@@ -184,6 +235,7 @@ const q3 = (n: number) => Math.round(n * 1000) / 1000;
  *   counts as Done with nothing pending. RM Pending Qty = order − rmReceivedOf.
  * - RC: on planned lines only. Ready = ready + not_approved (a live card exists);
  *   Not Approved ⊂ Ready; Pending = planned − Ready. Qty side uses plan qty.
+ * - New Pending / Duplicate = rcPendingLines; Unique Needed = different Item + Rev planned.
  * - JC Released = jcCount > 0; Not Released = Planned − Released.
  *   JC Not Started / Running / Fully Completed = lineStage (they add up to JC Released).
  * - JC Not Released Qty = max(0, plan − JC qty) per planned line.
@@ -204,6 +256,10 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
     pgrnNotDone: 0,
     rcReady: 0,
     rcPending: 0,
+    newPending: 0,
+    duplicate: 0,
+    uniqueNeeded: 0,
+    uniqueReady: 0,
     rcNotApproved: 0,
     jcReleased: 0,
     jcNotReleased: 0,
@@ -279,6 +335,13 @@ export function summariseJwsoLines(rows: readonly JwsoLineRow[]): {
   }
   for (const k of Object.keys(Q) as (keyof JwsoQtyWise)[]) if (k !== 'jwso') Q[k] = q3(Q[k]);
   Q.pctCompleted = Q.orderQty > 0 ? Math.round((Q.completedQty * 1000) / Q.orderQty) / 10 : 0;
+  for (const { firstLine } of rcPendingLines(rows).values()) {
+    if (firstLine) L.duplicate++;
+    else L.newPending++;
+  }
+  const planned = rows.filter(isPlanned);
+  L.uniqueNeeded = new Set(planned.map(itemRevKey)).size;
+  L.uniqueReady = new Set(planned.filter((r) => !isRcPending(r)).map(itemRevKey)).size;
   return { lineWise: L, qtyWise: Q };
 }
 

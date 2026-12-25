@@ -23,6 +23,7 @@ import {
   srNoColumn,
 } from '@/ui/data';
 import { twoLineHead } from '@/ui/data/two-line-head';
+import { type RcPendingMap, duplicateOfText, rcCountText } from '../lib/rc-choice';
 import { RC_STATE_LABEL, RM_STATUS_LABEL, blockClass } from '../lib/days';
 
 const SHORT = 'jls-short';
@@ -165,8 +166,9 @@ function textCol(
   };
 }
 
-/** The day page: one row per JWSO line, with a Total row. */
-export function lineColumns(): DataTableColumn<JwsoLineRow>[] {
+/** The day page: one row per JWSO line, with a Total row. `rc` = the day's
+ *  rcPendingLines (RC Count, Duplicate Of). */
+export function lineColumns(rc: RcPendingMap = new Map()): DataTableColumn<JwsoLineRow>[] {
   return [
     // ADR-261 locked lead block: Sr No · JWSO No. · Created On · POL · Item Code (CODE/REV) · Item Name.
     ...leadColumns<JwsoLineRow>({
@@ -221,6 +223,23 @@ export function lineColumns(): DataTableColumn<JwsoLineRow>[] {
         ),
       filterValue: (r) => RC_STATE_LABEL[r.rcState],
     },
+    {
+      id: 'rc_count',
+      header: twoLineHead('RC Count'),
+      label: 'RC Count',
+      kind: 'badge',
+      nowrap: true,
+      render: (r) => {
+        const text = rcCountText(r, rc);
+        if (!text) return '—';
+        return <span className={`badge ${text === 'New' ? 'b-orange' : 'b-grey'}`}>{text}</span>;
+      },
+      filterValue: (r) => rcCountText(r, rc) ?? '—',
+    },
+    textCol('duplicate_of', 'Duplicate Of', (r) => duplicateOfText(r, rc), {
+      nowrap: true,
+      ellipsis: false,
+    }),
     textCol('pro_nos', 'PRO No.', (r) => r.proNos, {
       className: `jls-grp ${blockClass('Production')}`,
       headClassName: `jls-grp ${blockClass('Production')}`,
@@ -262,7 +281,7 @@ export const LINE_COLUMN_BLOCKS = [
   ...Array<'Order'>(8).fill('Order'),
   ...Array<'Plan'>(3).fill('Plan'),
   ...Array<'Customer RM'>(2).fill('Customer RM'),
-  'Route Card' as const,
+  ...Array<'Route Card'>(3).fill('Route Card'),
   ...Array<'Production'>(7).fill('Production'),
   'Dispatch' as const,
 ];

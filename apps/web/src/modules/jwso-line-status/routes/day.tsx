@@ -8,6 +8,7 @@ import {
   type JwsoLineRow,
   type JwsoLineStage,
   lineStage,
+  rcPendingLines,
   shortName,
 } from '@innovic/shared';
 import { createRoute } from '@tanstack/react-router';
@@ -30,6 +31,7 @@ import { ActionMenu, PageState } from '@/ui/layout';
 import { useJwsoLineDay } from '../api';
 import { LINE_COLUMN_BLOCKS, LINE_TRAIL_COLUMNS, lineColumns } from '../components/columns';
 import { TABLE_CHOICES, headBand } from '../lib/days';
+import { RC_CHOICES, type RcChoice, rcOptions, rcRows } from '../lib/rc-choice';
 import { exportDayExcel } from '../lib/excel';
 import { type DayLinesShown, dayTitle, printDay, shownColumns } from '../lib/export';
 import '../jwso-line-status.css';
@@ -50,6 +52,7 @@ const daySearchSchema = z.object({
     .enum(['all', ...JWSO_LINE_STAGES] as const)
     .optional()
     .catch(undefined),
+  rc: z.enum(RC_CHOICES).optional().catch(undefined),
   search: z.string().optional().catch(undefined),
 });
 
@@ -66,7 +69,6 @@ const DAY_OVERFLOW = [
   'not_planned_qty',
   'rm_received_qty',
   'rm_status',
-  'rc_state',
   'pro_nos',
   'jc_not_released_qty',
   'created_by',
@@ -121,16 +123,20 @@ function JwsoLineDayPage(): React.JSX.Element {
   const [exporting, setExporting] = useState(false);
   const view = useTableView<JwsoLineRow>();
   const readLayout = useTableLayoutReader();
-  const columns = useMemo(() => lineColumns(), []);
+  const rc = useMemo(() => rcPendingLines(q.data?.rows ?? []), [q.data]);
+  const columns = useMemo(() => lineColumns(rc), [rc]);
+  const rcChoice: RcChoice = search.rc ?? 'all';
+  const rcButtons = rcOptions(rc);
+  const rcLabel = rcButtons.find((o) => o.value === rcChoice)?.label ?? '';
   const stage: StageChoice = search.stage ?? 'all';
   const term = (search.search ?? '').trim().toLowerCase();
   const d = q.data;
   const rows = useMemo(
     () =>
-      (d?.rows ?? []).filter(
+      rcRows(d?.rows ?? [], rcChoice, rc).filter(
         (r) => (stage === 'all' || lineStage(r) === stage) && (!term || haystack(r).includes(term)),
       ),
-    [d, stage, term],
+    [d, stage, term, rcChoice, rc],
   );
   const today = d?.today ?? todayIst();
 
@@ -144,11 +150,12 @@ function JwsoLineDayPage(): React.JSX.Element {
     if (!next || next > today) return;
     void navigate({ to: '/jwso-line-status/$date', params: { date: next }, search });
   };
-  const setSearch = (patch: { stage?: StageChoice; search?: string }): void => {
+  const setSearch = (patch: { stage?: StageChoice; rc?: RcChoice; search?: string }): void => {
     void navigate({
       search: (s) => ({
         ...s,
         ...('stage' in patch ? { stage: patch.stage === 'all' ? undefined : patch.stage } : {}),
+        ...('rc' in patch ? { rc: patch.rc === 'all' ? undefined : patch.rc } : {}),
         ...('search' in patch ? { search: patch.search || undefined } : {}),
       }),
       replace: true,
@@ -171,6 +178,7 @@ function JwsoLineDayPage(): React.JSX.Element {
     const words = [
       count,
       stage !== 'all' ? `Stage: ${JWSO_LINE_STAGE_LABELS[stage]}` : '',
+      rcChoice !== 'all' ? `Route Card: ${rcLabel}` : '',
       term ? `Search: ${search.search ?? ''}` : '',
       columnFilters,
     ];
@@ -187,6 +195,7 @@ function JwsoLineDayPage(): React.JSX.Element {
       print: {
         filters: [
           { label: 'Stage', value: stage === 'all' ? 'All' : JWSO_LINE_STAGE_LABELS[stage] },
+          ...(rcChoice !== 'all' ? [{ label: 'Route Card', value: rcLabel }] : []),
           ...(term ? [{ label: 'Search', value: search.search ?? '' }] : []),
           ...(columnFilters ? [{ label: 'Column filters', value: columnFilters }] : []),
         ],
@@ -340,6 +349,13 @@ function JwsoLineDayPage(): React.JSX.Element {
               options={STAGE_OPTIONS}
               value={stage}
               onChange={(v) => setSearch({ stage: v })}
+            />
+          </FilterGroup>
+          <FilterGroup label="Route Card">
+            <SegButtons
+              options={rcButtons}
+              value={rcChoice}
+              onChange={(v) => setSearch({ rc: v })}
             />
           </FilterGroup>
           <FilterGroup label="Search">
