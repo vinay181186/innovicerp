@@ -15,6 +15,7 @@ import {
 import { fmtDate, fmtDateTime } from '@/lib/date';
 import { buildDocCompany } from '@/lib/print/company';
 import { fmtQty } from '@/lib/qty-format';
+import { reportFileName, shortRange } from '@/lib/report-file-name';
 import { esc } from '@/lib/print/doc-print';
 import { openSheetHtmlWindow, sheetLetterheadHtml } from '@/lib/print/sheet-print';
 import type { TableView } from '@/ui/data';
@@ -44,6 +45,16 @@ export const daysModeText = (mode: DaysMode): string =>
 export function rangeText(r: DaysRange): string {
   return `${fmtDate(r.from)} to ${fmtDate(r.to)} · ${daysModeText(r.mode)}${showText(r.show)}`;
 }
+
+/** File names of the days list and of one day: PDF and Excel (ADR-355). */
+export const daysFileName = (r: DaysRange): string =>
+  reportFileName(REPORT_TITLE, [
+    shortRange(r.from, r.to),
+    r.mode !== 'all' && daysModeText(r.mode),
+    r.show !== 'all' && `${r.show} only`,
+  ]);
+export const dayFileName = (date: string, show: ShowKind): string =>
+  reportFileName(REPORT_TITLE, [show !== 'all' && `${show} only`], date);
 
 export function dayTitle(date: string): string {
   return `SO / JWSO status on ${weekdayShort(date)} ${fmtDate(date)}`;
@@ -138,7 +149,7 @@ export function printDays(
     rangeText(range),
     `<table class="sjs"><tbody>${headRow(['Date', 'Type', 'Orders'])}${body}</tbody></table>`,
   );
-  const name = `${REPORT_TITLE} ${range.from} to ${range.to}`;
+  const name = daysFileName(range);
   return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
 }
 
@@ -178,6 +189,6 @@ export function printDay(
     (so ? orderTable('SO', 'SO wise summary', 'SO No.', so) : '') +
       (jwso ? orderTable('JWSO', 'JWSO wise summary', 'JWSO No.', jwso) : ''),
   );
-  const name = `${REPORT_TITLE} ${d.date}`;
+  const name = dayFileName(d.date, show);
   return openSheetHtmlWindow(name, html, PRINT_STYLE, undefined, name);
 }

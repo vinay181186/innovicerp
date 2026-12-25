@@ -29,6 +29,7 @@ import {
   splitTallLine,
 } from '@/lib/print/report-sheet';
 import { fmtQty } from '@/lib/qty-format';
+import { firstWord, reportFileName } from '@/lib/report-file-name';
 import { statusLabel } from '@/ui/core/StatusBadge';
 import { PENDING_TEXT, proIsPending } from './groups';
 
@@ -154,6 +155,16 @@ export function printFilters(
   ];
 }
 
+/** File name of the print, PDF and Excel (ADR-355). */
+export function customerJwsoFileName(f: CustomerJwsoFilter, names: PickedNames): string {
+  return reportFileName(CUSTOMER_JWSO_STATUS_TITLE, [
+    f.customer && firstWord(names.customer),
+    f.item && names.item,
+    f.status !== 'all' && { open: 'Open', closed: 'Closed' }[f.status],
+    f.pending !== 'all' && `${CJS_PENDING_LABELS[f.pending]} Pending`,
+  ]);
+}
+
 export function customerJwsoSheet(
   lines: readonly CustomerJwsoLine[],
   f: CustomerJwsoFilter,
@@ -164,7 +175,7 @@ export function customerJwsoSheet(
   const jwsos = summariseCustomerJwso(lines).jwso;
   return {
     title: CUSTOMER_JWSO_STATUS_TITLE,
-    fileName: `${CUSTOMER_JWSO_STATUS_TITLE} ${todayIst()}`,
+    fileName: customerJwsoFileName(f, names),
     filters: printFilters(f, names),
     count: `${jwsos} JWSO${jwsos === 1 ? '' : 's'}, ${lines.length} line${lines.length === 1 ? '' : 's'}`,
     sections: [

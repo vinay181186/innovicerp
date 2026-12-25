@@ -185,6 +185,7 @@ export function salesPeriodHasDates(period: SalesPeriod): boolean {
  *  `pending` = everything not Fully Closed. */
 export const SALES_PRO_CHOICES = ['open_none', 'pending', 'all', ...SALES_PRO_STATES] as const;
 export type SalesProChoice = (typeof SALES_PRO_CHOICES)[number];
+export const SALES_DEFAULT_PRO: SalesProChoice = 'open_none';
 export const SALES_PRO_CHOICE_LABEL: Record<SalesProChoice, string> = {
   open_none: 'Open + No PRO',
   pending: 'Not Fully Closed',

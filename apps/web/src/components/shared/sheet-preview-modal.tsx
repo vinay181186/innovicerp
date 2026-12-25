@@ -42,7 +42,7 @@ export function SheetPreviewModal(props: {
 
   return (
     <Modal
-      title={`${title} — ${fileName}`}
+      title={title === fileName ? title : `${title} — ${fileName}`}
       size="lg"
       onClose={onClose}
       closeLabel="Close preview"

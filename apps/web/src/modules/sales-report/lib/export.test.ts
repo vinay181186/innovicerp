@@ -6,7 +6,7 @@ import { nodeLook } from '@/ui/data/excel-cell-look';
 
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
-const { salesReportLook, salesReportSheet } = await import('./export');
+const { salesReportFileName, salesReportLook, salesReportSheet } = await import('./export');
 type View = Parameters<typeof salesReportSheet>[0];
 
 const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
@@ -141,5 +141,28 @@ describe('Excel of the Sales Report', () => {
     const l = look(over);
     const cells = l.columns.flatMap((c) => l.rows.map((r, i) => nodeLook(c.render?.(r, i)).text));
     expect([...heads(l), ...cells].join('|')).not.toMatch(/Price|1,234|777|2,01,150/);
+  });
+});
+
+describe('file name of the Sales Report', () => {
+  const open = { period: 'this_week', pro: 'open_none' } as const;
+  it.each<[string, Partial<View>]>([
+    ['Current Week', { filter: open }],
+    ['Current Week - No Price', { filter: open, showPrice: false }],
+    // No price right: the name does not mention price.
+    ['Current Week', { filter: open, showPrice: false, priceVisible: false }],
+    ['Current Week - All PRO Status', { filter: { ...open, pro: 'all' } }],
+    [
+      'Elecon - Next Month',
+      {
+        filter: { ...open, period: 'next_month', customer: 'c1' },
+        customerName: 'Elecon Engineering Co.Ltd.',
+      },
+    ],
+    ['28-12 to 02-01', { filter: { ...open, period: 'next_week', from: '2026-12-28' } }],
+  ])('%s', (words, over) => {
+    const name = `JWSO Sales Report - ${words} - 25-12-2026`;
+    expect(salesReportFileName(view(over))).toBe(name);
+    expect(salesReportSheet(view(over)).fileName).toBe(name);
   });
 });
