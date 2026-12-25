@@ -43,17 +43,14 @@
 // (OSP accepted, open rework) take id lists and are called in chunks.
 
 import { partyGrnStatus, type JwsoLineRow } from '@innovic/shared';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
-import { jcOps, type jobCards, opLog, runningOps } from '../../db/schema';
+import { sql, type SQL } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
 import { createdByNameSql } from '../../lib/created-by-sql';
-import { enrichOps, opHasStartedWork, rollupJC } from '../../lib/calc-engine';
-import { loadOpenReworkByOp } from '../../lib/open-rework';
-import { loadOspAcceptedByOp } from '../../lib/osp-accepted';
 import { routeCardForItemRevSql } from '../../lib/route-card-for-rev';
 import { customerRmByJw } from '../job-work-orders/customer-rm';
-import { DOC_NO_JOINER, JC_ID_CHUNK } from './constants';
+import { DOC_NO_JOINER } from './constants';
 import { foldJcProgress, rcStateOf, type JcFact } from './day-rules';
+import { loadJcFacts } from './jc-facts';
 
 interface LineSqlRow {
   jwId: string;
@@ -201,7 +198,11 @@ export async function loadJwsoLineRowsWithJcs(
   const jwIds = [...new Set(lines.map((l) => l.jwId))];
   const [rm, jcFacts] = await Promise.all([
     customerRmByJw(tx, companyId, jwIds),
-    loadJcFacts(tx, companyId),
+    loadJcFacts(tx, companyId, {
+      jcIds: liveJcIdsSql(c),
+      lineTable: sql`public.job_work_order_lines`,
+      lineColumn: sql`j.source_jw_line_id`,
+    }),
   ]);
   const jcByLine = foldJcProgress(jcFacts);
   const rmByLine = new Map(rm.map((r) => [r.lineId, r.qty]));
@@ -248,100 +249,4 @@ export async function loadJwsoLineRowsWithJcs(
     };
   });
   return { rows, jcFacts };
-}
-
-type JcRow = typeof jobCards.$inferSelect;
-type JcOpRow = typeof jcOps.$inferSelect;
-type OpLogRow = typeof opLog.$inferSelect;
-
-/** Counted JCs of the company's live JWSO lines with started / done. Each
- *  table is read once, keyed on the JC subquery; fed to enrichOps exactly as
- *  so-jwso-status countRunningJcs (and getSoOverview) feed it. */
-async function loadJcFacts(tx: DbTransaction, companyId: string): Promise<JcFact[]> {
-  const c = sql`${companyId}::uuid`;
-  const jcRows = (await tx.execute(sql`
-    SELECT j.id, j.order_qty AS "orderQty", j.source_jw_line_id AS "lineId",
-           (j.item_id IS NOT DISTINCT FROM l.item_id) AS "ownItem"
-      FROM public.job_cards j
-      JOIN public.job_work_order_lines l ON l.id = j.source_jw_line_id
-     WHERE j.id IN (${liveJcIdsSql(c)})
-  `)) as unknown as Array<{ id: string; orderQty: number; lineId: string; ownItem: boolean }>;
-  if (jcRows.length === 0) return [];
-
-  const jcIds = jcRows.map((j) => j.id);
-  const opIdsSql = sql`SELECT o.id FROM public.jc_ops o
-     WHERE o.deleted_at IS NULL AND o.job_card_id IN (${liveJcIdsSql(c)})`;
-  const chunks: string[][] = [];
-  for (let i = 0; i < jcIds.length; i += JC_ID_CHUNK) chunks.push(jcIds.slice(i, i + JC_ID_CHUNK));
-
-  const [opRows, logRows, runningRows, ospParts, reworkParts] = await Promise.all([
-    tx
-      .select({
-        id: jcOps.id,
-        jobCardId: jcOps.jobCardId,
-        opSeq: jcOps.opSeq,
-        operation: jcOps.operation,
-        opType: jcOps.opType,
-        machineId: jcOps.machineId,
-        machineCodeText: jcOps.machineCodeText,
-        outsourceStatus: jcOps.outsourceStatus,
-        outsourcePrId: jcOps.outsourcePrId,
-        outsourcePoLineId: jcOps.outsourcePoLineId,
-        qcRequired: jcOps.qcRequired,
-        reworkQty: jcOps.reworkQty,
-        outsourceSentQty: jcOps.outsourceSentQty,
-      })
-      .from(jcOps)
-      .where(sql`${jcOps.id} IN (${opIdsSql})`),
-    tx
-      .select({
-        jcOpId: opLog.jcOpId,
-        logType: opLog.logType,
-        qty: opLog.qty,
-        rejectQty: opLog.rejectQty,
-      })
-      .from(opLog)
-      .where(sql`${opLog.jcOpId} IN (${opIdsSql})`),
-    tx
-      .select({ jcOpId: runningOps.jcOpId })
-      .from(runningOps)
-      .where(and(eq(runningOps.status, 'running'), sql`${runningOps.jcOpId} IN (${opIdsSql})`)),
-    Promise.all(chunks.map((ids) => loadOspAcceptedByOp(tx, companyId, ids))),
-    Promise.all(chunks.map((ids) => loadOpenReworkByOp(tx, companyId, ids))),
-  ]);
-  const ospAcceptedByOp = new Map(ospParts.flatMap((m) => [...m]));
-  const openReworkByOp = new Map(reworkParts.flatMap((m) => [...m]));
-
-  const opsByJc = new Map<string, JcOpRow[]>();
-  for (const op of opRows) {
-    const arr = opsByJc.get(op.jobCardId);
-    // enrichOps reads only the columns selected above.
-    const full = op as unknown as JcOpRow;
-    if (arr) arr.push(full);
-    else opsByJc.set(op.jobCardId, [full]);
-  }
-  const logsByOp = new Map<string, OpLogRow[]>();
-  for (const log of logRows) {
-    const arr = logsByOp.get(log.jcOpId);
-    const full = log as unknown as OpLogRow;
-    if (arr) arr.push(full);
-    else logsByOp.set(log.jcOpId, [full]);
-  }
-  const runningOpIds = new Set(runningRows.map((r) => r.jcOpId));
-
-  return jcRows.map((j) => {
-    // enrichOps / rollupJC read only id and orderQty of the JC.
-    const jc = { id: j.id, orderQty: Number(j.orderQty) } as unknown as JcRow;
-    const ops = opsByJc.get(j.id) ?? [];
-    const logs = ops.flatMap((o) => logsByOp.get(o.id) ?? []);
-    const enriched = enrichOps(jc, ops, logs, runningOpIds, ospAcceptedByOp, openReworkByOp);
-    return {
-      jcId: j.id,
-      lineId: j.lineId,
-      ownItem: j.ownItem,
-      orderQty: Number(j.orderQty),
-      doneQty: rollupJC(jc, enriched).doneQty,
-      started: enriched.some(opHasStartedWork),
-    };
-  });
 }

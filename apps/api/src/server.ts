@@ -100,6 +100,7 @@ import { soPlanningRoutes } from './modules/so-planning/routes';
 import { soStatusRoutes } from './modules/so-status/routes';
 import { soJwsoStatusRoutes } from './modules/so-jwso-status/routes';
 import { jwsoLineStatusRoutes } from './modules/jwso-line-status/routes';
+import { soLineStatusRoutes } from './modules/so-line-status/routes';
 import { customerJwsoStatusRoutes } from './modules/customer-jwso-status/routes';
 import { salesReportRoutes } from './modules/sales-report/routes';
 import {
@@ -221,6 +222,8 @@ await app.register(soStatusRoutes);
 await app.register(soJwsoStatusRoutes);
 // ADR-333 — JWSO Line / Qty Status by day.
 await app.register(jwsoLineStatusRoutes);
+// ADR-357 — SO Line / Qty Status by day.
+await app.register(soLineStatusRoutes);
 // ADR-337 — Customer JWSO Status.
 await app.register(customerJwsoStatusRoutes);
 // ADR-354 — SO / JWSO Sales Report.
