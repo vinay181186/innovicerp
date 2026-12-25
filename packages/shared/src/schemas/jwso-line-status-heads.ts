@@ -83,7 +83,7 @@ const NOT_LINE_COUNTS: ReadonlySet<string> = new Set(['jwso', 'so', 'uniqueNeede
 
 const pct1 = (v: number, t: number) => (t > 0 ? Math.round((v * 1000) / t) / 10 : 0);
 
-/** `heads` = the report's own lists (SO: SO_LINE_WISE_HEADS / SO_QTY_WISE_HEADS, ADR-357). */
+/** `heads` = the report's own lists (SO: SO_LINE_WISE_HEADS / SO_QTY_WISE_HEADS, ADR-358). */
 export function pctSummary(
   s: { lineWise: Record<string, number>; qtyWise: Record<string, number> },
   heads: {

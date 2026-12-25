@@ -1,5 +1,5 @@
 // Reports › JWSO Line / Qty Status (ADR-333, owner mockup 05-12-2026) and SO
-// Line / Qty Status (ADR-357) — the days page; `report` holds what differs.
+// Line / Qty Status (ADR-358) — the days page; `report` holds what differs.
 // Line-wise (count of lines) and Qty-wise (pieces) day tables, newest first,
 // only days with figures; a separate % Summary button shows the latest day's
 // two % panels instead of the tables. Every figure is the server's (shared

@@ -1,4 +1,4 @@
-// JWSO Line / Qty Status (ADR-333) and SO Line / Qty Status (ADR-357) — print
+// JWSO Line / Qty Status (ADR-333) and SO Line / Qty Status (ADR-358) — print
 // (the report sheet, ADR-338) of what the page shows: the day table(s), or the two % Summary panels, or one
 // day's lines. Every figure is the server's. No weekday text (owner 05-12).
 

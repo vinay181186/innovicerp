@@ -109,7 +109,7 @@ const soOwnCredited = creditedOn(sql`p.so_line_id = l.id AND NOT ${isPartPlan}`)
 const withSets = (own: SQL, sets: SQL): SQL =>
   sql`CASE WHEN ${isEquipmentLine} THEN GREATEST(${own}, ${sets}) ELSE ${own} END`;
 
-/** Plan Qty of an SO line on alias `l` (also read by ADR-357). */
+/** Plan Qty of an SO line on alias `l` (also read by ADR-358). */
 export const soLinePlanQtySql = withSets(soOwnPlanned, partSets(sql`p.plan_qty`, sql`TRUE`));
 
 const KIND_SQL: Record<SalesReportKind, KindSql> = {

@@ -1,4 +1,4 @@
-// ADR-357: SO Line / Qty Status is the JWSO screen without the Customer RM block.
+// ADR-358: SO Line / Qty Status is the JWSO screen without the Customer RM block.
 import {
   type SoLineRow,
   pctSummary,

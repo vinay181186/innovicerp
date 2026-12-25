@@ -10116,7 +10116,7 @@ export const jwsoLineStatusSnapshots = pgTable(
   ],
 ).enableRLS();
 
-// so_line_status_snapshots (0284, ADR-357): the SO twin of the table above, one
+// so_line_status_snapshots (0284, ADR-358): the SO twin of the table above, one
 // row per live SO line per IST day (shared soLineRowSchema). ONE writer: the
 // same timer run (so-line-status/snapshot.ts), today only. so_id / so_line_id
 // have no FK on purpose (a copy of the day); created_by / updated_by nullable.

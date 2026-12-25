@@ -17859,7 +17859,7 @@ have to be made.
 - An item planned once with a blank Rev and once with Rev 0 counts as two until its Rev is set.
 - Unique figures count items, not lines, so % Summary leaves them out.
 
-## ADR-357: Reports › SO Line / Qty Status (owner 2026-12-25)
+## ADR-358: Reports › SO Line / Qty Status (owner 2026-12-25)
 
 **Date:** 2026-12-25
 **Status:** Accepted

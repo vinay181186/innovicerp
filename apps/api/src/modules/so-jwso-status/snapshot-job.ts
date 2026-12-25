@@ -93,7 +93,7 @@ export async function takeSoStatusSnapshot(db: Db, companyId: string): Promise<S
 
     // ADR-333 — JWSO line copy, same run, same lock (its own savepoint).
     await writeJwsoLineSnapshotSafely(tx, companyId, snapDate, takenAt);
-    // ADR-357 — SO line copy, the same way.
+    // ADR-358 — SO line copy, the same way.
     await writeSoLineSnapshotSafely(tx, companyId, snapDate, takenAt);
 
     return { status: 'written', rows: rows.length } as const;

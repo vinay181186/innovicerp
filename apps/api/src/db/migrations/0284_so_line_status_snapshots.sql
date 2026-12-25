@@ -1,6 +1,6 @@
 -- ============================================================
 -- 0284_so_line_status_snapshots
--- ADR-357 (owner 2026-12-25) — Reports › SO Line / Qty Status.
+-- ADR-358 (owner 2026-12-25) — Reports › SO Line / Qty Status.
 --   so_line_status_snapshots — the saved copy of every live SO line's figures,
 --     one row per SO line per IST day (the shared soLineRowSchema, snake_case).
 --     Written by ONE writer: the ADR-325 snapshot timer (so-jwso-status/

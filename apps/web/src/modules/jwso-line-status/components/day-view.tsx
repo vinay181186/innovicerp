@@ -1,5 +1,5 @@
 // JWSO Line / Qty Status (ADR-333, owner mockup 05-12-2026) and SO Line / Qty
-// Status (ADR-357) on one day; `report` holds what differs. One row per line,
+// Status (ADR-358) on one day; `report` holds what differs. One row per line,
 // Stage filter + search narrowing within it, sortable headings, a Total row of
 // the rows shown, the ORDER · PLAN · … band above the headings.
 

@@ -1,4 +1,4 @@
-// SO Line / Qty Status (ADR-357) — THE one writer of so_line_status_snapshots
+// SO Line / Qty Status (ADR-358) — THE one writer of so_line_status_snapshots
 // (§20.1). Called ONLY from so-jwso-status/snapshot-job.ts takeSoStatusSnapshot,
 // inside its transaction and after its advisory lock. Same steps as the JWSO
 // line copy (jwso-line-status/snapshot.ts): upsert today's rows, then

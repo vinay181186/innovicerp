@@ -145,7 +145,7 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   'so-jwso-status': onOpen(REPORT),
   // ADR-333: figures saved every 10 min; refresh on open / focus + the page's Refresh button.
   'jwso-line-status': onOpen(REPORT),
-  // ADR-357: the same report for SO lines.
+  // ADR-358: the same report for SO lines.
   'so-line-status': onOpen(REPORT),
   // ADR-337: always the figures of now; the page's Refresh button re-reads.
   'customer-jwso-status': onOpen(REPORT),

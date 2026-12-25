@@ -1,4 +1,4 @@
-// SO Line / Qty Status by day (ADR-357) — the reads. Every figure is the
+// SO Line / Qty Status by day (ADR-358) — the reads. Every figure is the
 // server's; this file only fetches. A day's rows are handed over as JWSO lines
 // (shared soAsLineRow), the shape the shared screen and rules read. Refresh:
 // 'on-open' (refresh-policy.ts), as JWSO Line / Qty Status.

@@ -1,4 +1,4 @@
-// The address of the two Line / Qty Status reports (JWSO ADR-333, SO ADR-357):
+// The address of the two Line / Qty Status reports (JWSO ADR-333, SO ADR-358):
 // the days page and the day page.
 
 import { JWSO_LINE_STAGES } from '@innovic/shared';

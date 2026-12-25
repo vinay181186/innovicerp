@@ -41,7 +41,7 @@ const row = (p: Partial<SoLineRow>): SoLineRow => {
   };
 };
 
-describe('SO Line / Qty Status (ADR-357)', () => {
+describe('SO Line / Qty Status (ADR-358)', () => {
   it('has the JWSO heads without the Customer RM block, and a figure for each', () => {
     expect(SO_LINE_WISE_HEADS[0]).toMatchObject({ key: 'so', label: 'SO' });
     const heads = [...SO_LINE_WISE_HEADS, ...SO_QTY_WISE_HEADS];

@@ -1,4 +1,4 @@
-// Reports › SO Line / Qty Status › one day (ADR-357). The screen is shared
+// Reports › SO Line / Qty Status › one day (ADR-358). The screen is shared
 // with JWSO Line / Qty Status (ADR-333).
 
 import { createRoute } from '@tanstack/react-router';

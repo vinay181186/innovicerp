@@ -99,7 +99,7 @@ export const TABLE_KEYS = {
   jwsoLinePctLines: 'jwso-line-pct-lines',
   jwsoLinePctQty: 'jwso-line-pct-qty',
   jwsoLineDay: 'jwso-line-day',
-  /** SO Line / Qty Status (ADR-357): the same five tables for SO lines. */
+  /** SO Line / Qty Status (ADR-358): the same five tables for SO lines. */
   soLineWiseDays: 'so-line-wise-days',
   soQtyWiseDays: 'so-qty-wise-days',
   soLinePctLines: 'so-line-pct-lines',

@@ -1,4 +1,4 @@
-// SO Line / Qty Status (ADR-357) — THE one reader of the SO line rows (§26.3),
+// SO Line / Qty Status (ADR-358) — THE one reader of the SO line rows (§26.3),
 // the SO twin of jwso-line-status/figures.ts. The live screen (today) and the
 // snapshot writer both call loadSoLineRows; every table figure comes from the
 // shared summariseSoLines over these rows.

@@ -1,4 +1,4 @@
-// SO Line / Qty Status (ADR-357) — the read routes, the SO twin of
+// SO Line / Qty Status (ADR-358) — the read routes, the SO twin of
 // jwso-line-status/service.ts.
 //
 //   getDays(from, to)  → Line-wise + Qty-wise figures per day, newest first.

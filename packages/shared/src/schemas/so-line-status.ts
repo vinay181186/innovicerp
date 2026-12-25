@@ -1,4 +1,4 @@
-// SO Line / Qty Status by day (ADR-357, owner 2026-12-25) — the JWSO Line / Qty
+// SO Line / Qty Status by day (ADR-358, owner 2026-12-25) — the JWSO Line / Qty
 // Status report (ADR-333 / ADR-356) for Sales Order lines, without the Customer
 // RM block (an SO has no Party GRN).
 //

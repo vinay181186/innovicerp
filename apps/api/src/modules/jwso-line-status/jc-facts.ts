@@ -1,5 +1,5 @@
 // Counted JCs of order lines with started / done — one reader for the JWSO
-// (ADR-333) and SO (ADR-357) Line / Qty Status reports. The caller names the
+// (ADR-333) and SO (ADR-358) Line / Qty Status reports. The caller names the
 // documents counted: its own header comment lists them.
 
 import { and, eq, sql, type SQL } from 'drizzle-orm';
