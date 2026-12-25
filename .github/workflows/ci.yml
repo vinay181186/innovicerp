@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # test too: a release checks that its exact version is green (release-prod.sh)
+    branches: [main, test]
   pull_request:
     branches: [main]
 
@@ -58,57 +59,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # API tests hit a real Supabase per ADR-010 / TASKS.md (no in-CI Postgres
-      # service container — RLS + auth plugin require the actual Supabase stack).
-      # Until a dedicated CI Supabase project is provisioned, this job is gated:
-      # if test secrets are absent, we skip with a warning instead of failing.
-      - name: Check for test secrets
-        id: secrets
-        env:
-          DB_POOLED: ${{ secrets.CI_DATABASE_URL_POOLED }}
-        run: |
-          if [ -n "$DB_POOLED" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Tests skipped::CI_DATABASE_URL_POOLED not set; skipping API tests. Add CI_* secrets in repo settings to enable."
-          fi
-
-      # The api `test` script is `dotenv -e ../../.env.local -- vitest run`.
-      # We materialise that file from secrets only for this step; GitHub masks
-      # the values in logs and the runner is ephemeral.
-      - name: Materialise .env.local from secrets
-        if: steps.secrets.outputs.ready == 'true'
-        env:
-          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
-          DATABASE_URL_POOLED: ${{ secrets.CI_DATABASE_URL_POOLED }}
-          SUPABASE_URL: ${{ secrets.CI_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.CI_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CI_SUPABASE_SERVICE_ROLE_KEY }}
-          SUPABASE_JWT_SECRET: ${{ secrets.CI_SUPABASE_JWT_SECRET }}
-        run: |
-          {
-            echo "NODE_ENV=test"
-            echo "DATABASE_URL=$DATABASE_URL"
-            echo "DATABASE_URL_POOLED=$DATABASE_URL_POOLED"
-            echo "SUPABASE_URL=$SUPABASE_URL"
-            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
-            echo "SUPABASE_SERVICE_ROLE_KEY=$SUPABASE_SERVICE_ROLE_KEY"
-            echo "SUPABASE_JWT_SECRET=$SUPABASE_JWT_SECRET"
-          } > .env.local
-
-      # ADR-229: database-free unit tests — no secrets needed, so always run.
-      - name: Unit tests (no database)
+      # The database tests cannot run here: the TEST database is private on our server and the
+      # old cloud database these secrets point at is switched off (ADR-343). They run on a
+      # worktree against TEST (CLAUDE.md §30). Everything that needs no database runs here.
+      - name: API unit tests (no database)
         run: pnpm --filter @innovic/api test:unit
 
-      # CLAUDE.md §22 — web unit tests need no database; they include
-      # refresh-coverage (every screen has a refresh plan, no refresh names a
-      # list that does not exist). When the secrets are set, `pnpm test` below
-      # runs them as part of every package, so this step covers the other case.
       - name: Web unit tests (no database)
-        if: steps.secrets.outputs.ready != 'true'
         run: pnpm --filter @innovic/web test
 
-      - name: Test
-        if: steps.secrets.outputs.ready == 'true'
-        run: pnpm test
+      - name: Shared unit tests (no database)
+        run: pnpm --filter @innovic/shared test

@@ -77,7 +77,12 @@ afterAll(async () => {
     await db.delete(opLog).where(inArray(opLog.jcOpId, opIds));
   }
   await db.delete(jcOps).where(inArray(jcOps.jobCardId, allJc));
-  await db.delete(jobCards).where(inArray(jobCards.id, children.map((c) => c.id)));
+  await db.delete(jobCards).where(
+    inArray(
+      jobCards.id,
+      children.map((c) => c.id),
+    ),
+  );
   await db.delete(jobCards).where(inArray(jobCards.id, jcIds));
   await db.delete(activityLog).where(like(activityLog.refId, `${PREFIX}%`));
 });

@@ -1,12 +1,16 @@
 // ADR-339: the Excel of Customer JWSO Status is the table on screen.
 import { type CustomerJwsoLine, type TableLayout, summariseCustomerJwso } from '@innovic/shared';
 import ExcelJS from 'exceljs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cellLook, nodeLook } from '@/ui/data/excel-cell-look';
 import { lookSheet } from '@/ui/data/excel-look';
 import { groupColumns } from '../components/group-columns';
 import { customerJwsoLook } from './excel';
 import { groupLines } from './groups';
+
+// excel-look → … → api.ts → env.ts throws without VITE_* vars (CI has none) — same mocks as dept-order.test.ts.
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 function line(jwId: string, over: Partial<CustomerJwsoLine> = {}): CustomerJwsoLine {
   return {

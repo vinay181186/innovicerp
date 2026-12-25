@@ -80,7 +80,9 @@ export function ReverseOpLogModal({
             className="btn btn-danger"
             onClick={onSubmit}
             disabled={!trimmed || reverse.isPending}
-            title={!trimmed ? 'Type the reason first' : 'Cancel this entry — an opposite entry is added'}
+            title={
+              !trimmed ? 'Type the reason first' : 'Cancel this entry — an opposite entry is added'
+            }
           >
             {reverse.isPending ? <Loader2 size={14} className="animate-spin" /> : null} Cancel entry
           </button>
