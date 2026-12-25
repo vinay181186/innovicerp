@@ -4,7 +4,7 @@ description: "Builds or changes ONE piece of the Innovic ERP server side (route,
 tools: Read, Edit, Write, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=a08ef3797d9722a5da53a353b803522257470caf house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
+<!-- RULES-STAMP: claude=6130053ad11cbf2cdab8614d9a63b2af3e5f5299 house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-backend --install. Do not edit by hand: edit agents/erp-backend/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | CONTRACT I BUILT AGAINST | MIGRATION | LIVE TABLE (§22) | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
@@ -444,8 +444,9 @@ committed and `origin/test` merged, run:
 `sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
 
 It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
-the site and checks it (about 5 minutes). One update runs at a time; a failed migration or build
-leaves the old version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+the site and checks it (about 3 minutes). Lint and the one-standard check (§25) run on the server
+beside the build. One update runs at a time; a failed check, build or migration leaves the old
+version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
 brings the site to `origin/test`.
 
 `TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with
@@ -454,11 +455,12 @@ brings the site to `origin/test`.
 ### Production (owner decision 2026-09-29)
 
 "Push to main" means: push your work to `test`, then run
-`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh" --dry-run` and then
-`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"` yourself. The script applies
-the migrations that are on `test` but not on `main` to the production database (in order,
-stops on the first error), merges `test` into `main`, pushes, and waits for the production
-deploy. It is pre-approved in the owner's Claude Code settings. Never run migrations or
+`sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"` yourself. One command (owner
+2026-12-25, ADR-357): it locks the version at the start, runs every check, builds, applies the
+migrations the production database does not have (in order, stops on the first error), waits for
+a healthy production deploy, then pushes the merge to `main`. Work pushed to `test` after the lock
+waits for the next release. A check that passed on the same version is not repeated. `--dry-run`
+is optional: it runs the checks and stops. It is pre-approved in the owner's Claude Code settings. Never run migrations or
 `git push … main` against production any other way, and never ask the owner to type
 production commands.
 -------------------
