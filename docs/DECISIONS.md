@@ -17875,8 +17875,13 @@ database was changed before the screens were built.
 
 - **Page-open:** each worker keeps one browser store and opens every page in a new tab. A page is judged
   after the API has answered and been quiet for a second; one the API never answers fails.
-- **Lint and the standard check** run on the server beside the TEST build. A failure leaves TEST on the
-  old version. Passes are recorded per version in `/opt/innovic/test/CHECKED_SHAS`.
+- **Each test runs in one place** (owner, same day, after the first release with the GitHub gate). Typecheck,
+  lint, format, the standard check and the unit tests: GitHub, after every push to `test`; the release
+  waits for them and stops unless they passed on its version. Page-open: this PC, against TEST. Builds and
+  the health check: the server. For a few hours lint and the standard check also ran on the server; the
+  two copies had already drifted apart, so that one was removed.
+- **A later push never cancels the checks of an earlier version** (`ci.yml`), as a release may be locked to it.
+- **The server takes the code from GitHub itself** (`deploy.sh --from`, read-only deploy key).
 - **Page-open passes count for 60 minutes** on the same version, as they also depend on TEST and its data.
 - **One command:** `release-prod.sh` runs the checks and goes live. `--dry-run` is optional.
 - **Locked version:** `test` and `main` are read once. TEST is held still while its pages are opened.
