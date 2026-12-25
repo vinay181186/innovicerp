@@ -21,7 +21,9 @@ import {
   type DayTables,
   REPORT_TITLE,
   type ShownOrders,
+  dayFileName,
   dayTitle,
+  daysFileName,
   daysModeText,
   rangeText,
   showText,
@@ -104,7 +106,7 @@ export async function exportDaysExcel(
   range: DaysRange,
   layout: Layout,
 ): Promise<void> {
-  const saved = await exportLook(REPORT_TITLE, [lookSheet(daysLook(rows, range, layout))]);
+  const saved = await exportLook(daysFileName(range), [lookSheet(daysLook(rows, range, layout))]);
   if (saved === null) return;
   void postExportLog({
     listTitle: REPORT_TITLE,
@@ -120,7 +122,7 @@ export async function exportDayExcel(
   { so, jwso }: DayTables,
   layouts: { so: Layout; jwso: Layout },
 ): Promise<void> {
-  const saved = await exportLook(`${REPORT_TITLE} ${d.date}`, [
+  const saved = await exportLook(dayFileName(d.date, show), [
     ...(so ? [lookSheet(orderLook('SO', d, show, so, layouts.so))] : []),
     ...(jwso ? [lookSheet(orderLook('JWSO', d, show, jwso, layouts.jwso))] : []),
   ]);

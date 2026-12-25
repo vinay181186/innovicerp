@@ -39,7 +39,7 @@ import { type CjsDrill, GROUP_SORT, groupBand, groupColumns } from '../component
 import { LineDocuments } from '../components/line-documents';
 import '../customer-jwso-status.css';
 import { customerJwsoLook } from '../lib/excel';
-import { printCustomerJwso, printFilters } from '../lib/export';
+import { customerJwsoFileName, printCustomerJwso, printFilters } from '../lib/export';
 import {
   CJS_VIEWS,
   type CjsGroup,
@@ -180,7 +180,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
         names,
         readAt: new Date(q.dataUpdatedAt).toISOString(),
       });
-      const saved = await exportLook(CUSTOMER_JWSO_STATUS_TITLE, [lookSheet(look)]);
+      const saved = await exportLook(customerJwsoFileName(filter, names), [lookSheet(look)]);
       if (saved === null) return; // Save box cancelled: no file, no log.
       void postExportLog({
         listTitle: CUSTOMER_JWSO_STATUS_TITLE,

@@ -414,7 +414,8 @@ export const lookSheet =
   (wb) =>
     void addLookSheet(wb, t);
 
-/** Makes and saves the file. Null = the user cancelled the Save box. */
+/** Makes and saves the file as `<fileName>.xlsx`; the name comes from
+ *  `reportFileName` (ADR-355). Null = the user cancelled the Save box. */
 export async function exportLook(
   fileName: string,
   sheets: readonly LookSheet[],
@@ -422,5 +423,5 @@ export async function exportLook(
   const mod = await import('exceljs');
   const wb = new (mod.default ?? mod).Workbook();
   for (const draw of sheets) draw(wb);
-  return saveXlsx(fileName, await wb.xlsx.writeBuffer());
+  return saveXlsx(`${fileName}.xlsx`, await wb.xlsx.writeBuffer());
 }

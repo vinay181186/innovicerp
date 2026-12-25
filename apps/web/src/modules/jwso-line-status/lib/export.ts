@@ -21,6 +21,7 @@ import {
   type ReportSheet,
 } from '@/lib/print/report-sheet';
 import { fmtQty } from '@/lib/qty-format';
+import { reportFileName, shortRange } from '@/lib/report-file-name';
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import {
   type DataTableColumn,
@@ -40,6 +41,16 @@ export function dayTitle(date: string): string {
 export function rangeText(r: { from: string; to: string }): string {
   return `${fmtDate(r.from)} to ${fmtDate(r.to)}`;
 }
+
+/** File names of the days page and of one day: PDF and Excel (ADR-355). */
+export const daysFileName = (r: LineRange): string =>
+  reportFileName(REPORT_TITLE, [
+    shortRange(r.from, r.to),
+    r.summary
+      ? '% Summary'
+      : r.table !== 'line' && (r.table === 'qty' ? 'Qty-wise' : 'Line and Qty-wise'),
+  ]);
+export const dayFileName = (date: string): string => reportFileName(REPORT_TITLE, [], date);
 
 /** Sr No · Date · one figure per heading, under the same bands as on screen. */
 function daySection<K extends string>(
@@ -136,7 +147,7 @@ export function daysSheet(
       ];
   return {
     title: REPORT_TITLE,
-    fileName: `${REPORT_TITLE} ${range.from} to ${range.to}`,
+    fileName: daysFileName(range),
     filters: [
       { label: 'From', value: fmtDate(range.from) },
       { label: 'To', value: fmtDate(range.to) },
@@ -223,7 +234,7 @@ export function dayLinesReport<T>(d: DayLinesShown<T>): ReportSheet {
     );
   return {
     title: REPORT_TITLE,
-    fileName: `${REPORT_TITLE} ${d.date}`,
+    fileName: dayFileName(d.date),
     filters: [{ label: 'Date', value: fmtDate(d.date) }, ...d.print.filters],
     count: d.print.count,
     sections: [

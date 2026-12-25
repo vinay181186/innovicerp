@@ -5,6 +5,7 @@
 // the shared functions', so the screen, the Excel and the print hold the same rows.
 
 import {
+  SALES_DEFAULT_PRO,
   SALES_PERIODS,
   SALES_PERIOD_LABEL,
   SALES_PRO_CHOICES,
@@ -47,6 +48,7 @@ import { useSalesReport } from '../api';
 import {
   type SalesReportView,
   linesText,
+  salesReportFileName,
   salesReportFilters,
   salesReportLook,
   salesReportSheet,
@@ -72,7 +74,6 @@ export const salesReportSearchSchema = z.object({
 export type SalesReportSearch = z.infer<typeof salesReportSearchSchema>;
 
 const DEFAULT_PERIOD: SalesPeriod = 'this_week';
-const DEFAULT_PRO: SalesProChoice = 'open_none';
 const TABLE: Record<SalesReportKind, string> = {
   SO: TABLE_KEYS.soSalesReport,
   JWSO: TABLE_KEYS.jwsoSalesReport,
@@ -110,7 +111,7 @@ export function SalesReportScreen({
       from: s.from,
       to: s.to,
       customer: s.customer,
-      pro: s.pro ?? DEFAULT_PRO,
+      pro: s.pro ?? SALES_DEFAULT_PRO,
       search: s.search,
     }),
     [s.period, s.from, s.to, s.customer, s.pro, s.search],
@@ -149,7 +150,7 @@ export function SalesReportScreen({
       from: typed && n.from !== own?.from ? n.from || undefined : undefined,
       to: typed && n.to !== own?.to ? n.to || undefined : undefined,
       customer: n.customer || undefined,
-      pro: n.pro === DEFAULT_PRO ? undefined : n.pro,
+      pro: n.pro === SALES_DEFAULT_PRO ? undefined : n.pro,
       price: n.price === 'with' ? undefined : n.price,
       search: n.search || undefined,
     });
@@ -187,7 +188,7 @@ export function SalesReportScreen({
     try {
       const readAt = new Date(q.dataUpdatedAt).toISOString();
       const look = salesReportLook(view, readLayout(TABLE[kind]), readAt);
-      const saved = await exportLook(title, [lookSheet(look)]);
+      const saved = await exportLook(salesReportFileName(view), [lookSheet(look)]);
       if (saved === null) return; // Save box cancelled: no file, no log.
       void postExportLog({
         listTitle: title,

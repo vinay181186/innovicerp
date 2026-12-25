@@ -2,6 +2,7 @@
 // Excel (the table on screen, ADR-339), both over the rows on screen.
 
 import {
+  SALES_DEFAULT_PRO,
   SALES_PERIOD_LABEL,
   SALES_PRO_CHOICE_LABEL,
   SALES_PRO_STATE_LABEL,
@@ -13,12 +14,14 @@ import {
   salesFilterRange,
   salesOverdueDays,
   salesPendingQty,
+  salesPeriodRange,
   salesPlannedLate,
   salesProState,
   salesTotalPrice,
   totalSalesReport,
 } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
+import { firstWord, reportFileName, shortRange } from '@/lib/report-file-name';
 import type { ReportCell, ReportColumn, ReportFilter, ReportSheet } from '@/lib/print/report-sheet';
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import type { LookTable } from '@/ui/data/excel-look';
@@ -68,6 +71,26 @@ export function salesReportFilters(v: SalesReportView, asOn = fmtDate(v.today)):
     ...(v.columnFilter ? [{ label: 'Column filter', value: v.columnFilter }] : []),
     { label: 'As on', value: asOn },
   ];
+}
+
+/** File name of the print, PDF and Excel (ADR-355): how the page opens is
+ *  title and period; other choices are added. */
+export function salesReportFileName(v: SalesReportView): string {
+  const { filter: f } = v;
+  const range = salesFilterRange(f, v.today);
+  const own = salesPeriodRange(f.period, v.today);
+  const typed = !!range?.from && (range.from !== own?.from || range.to !== own?.to);
+  return reportFileName(
+    SALES_REPORT_PAGES[v.kind].title,
+    [
+      f.customer && firstWord(v.customerName),
+      typed ? shortRange(range.from!, range.to) : SALES_PERIOD_LABEL[f.period],
+      f.pro !== SALES_DEFAULT_PRO &&
+        (f.pro === 'all' ? 'All PRO Status' : SALES_PRO_CHOICE_LABEL[f.pro]),
+      v.priceVisible && !v.showPrice && 'No Price',
+    ],
+    v.today,
+  );
 }
 
 interface PrintColumn extends ReportColumn {
@@ -148,7 +171,7 @@ export function salesReportSheet(v: SalesReportView): ReportSheet {
   const cols = printColumns(v);
   return {
     title,
-    fileName: `${title} ${v.today}`,
+    fileName: salesReportFileName(v),
     filters: salesReportFilters(v),
     count: linesText(v.rows.length),
     sections: [

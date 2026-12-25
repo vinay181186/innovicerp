@@ -63,6 +63,7 @@ export interface ReportFilter {
 }
 export interface ReportSheet {
   title: string;
+  /** From `reportFileName` (ADR-355). */
   fileName: string;
   filters: readonly ReportFilter[];
   /** "4 JWSOs, 9 lines". */
@@ -325,8 +326,9 @@ export function reportSheetHtml(
 
 /** Opens the report in the Preview box. False when it could not open. */
 export function openReportSheet(r: ReportSheet, company: Company | null | undefined): boolean {
+  // The file name is the page title too: the browser's Save as PDF takes it.
   return openSheetHtmlWindow(
-    r.title,
+    r.fileName,
     reportSheetHtml(r, company),
     REPORT_STYLE + (r.portrait ? '' : SHEET_LANDSCAPE_STYLE),
     undefined,

@@ -21,7 +21,7 @@ import { exportLayoutInputs } from '@/ui/data/list-export';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { dayFigureColumns, pctColumns } from '../components/columns';
 import { type LineRange, TABLE_OPTIONS, headBand, headBlocks } from './days';
-import { REPORT_TITLE, dayTitle, rangeText } from './export';
+import { dayFileName, daysFileName, REPORT_TITLE, dayTitle, rangeText } from './export';
 
 /** The band colours of jwso-line-status.css. */
 const BAND_COLOR: Record<string, string> = {
@@ -154,8 +154,7 @@ export function daysLooks(d: DaysLook): LookSheet[] {
 /** Saves the days page as Excel. A cancelled Save box writes no log. */
 export async function exportDaysExcel(d: DaysLook): Promise<void> {
   const { range } = d;
-  const name = `${REPORT_TITLE} ${range.from} to ${range.to}`;
-  if ((await exportLook(name, daysLooks(d))) === null) return;
+  if ((await exportLook(daysFileName(range), daysLooks(d))) === null) return;
   const table = TABLE_OPTIONS.find((o) => o.value === range.table)?.label ?? '';
   void postExportLog({
     listTitle: REPORT_TITLE,
@@ -202,7 +201,7 @@ export function dayLook(d: DayLook): LookTable<JwsoLineRow, never> {
 
 /** Saves the Excel file. A cancelled Save box writes no log. */
 export async function exportDayExcel(d: DayLook, words: string): Promise<void> {
-  const saved = await exportLook(`JWSO lines ${d.date}`, [lookSheet(dayLook(d))]);
+  const saved = await exportLook(dayFileName(d.date), [lookSheet(dayLook(d))]);
   if (saved === null) return;
   void postExportLog({
     listTitle: REPORT_TITLE,
