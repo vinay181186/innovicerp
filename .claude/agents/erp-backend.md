@@ -4,7 +4,7 @@ description: "Builds or changes ONE piece of the Innovic ERP server side (route,
 tools: Read, Edit, Write, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=6130053ad11cbf2cdab8614d9a63b2af3e5f5299 house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
+<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py erp-backend --install. Do not edit by hand: edit agents/erp-backend/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | CONTRACT I BUILT AGAINST | MIGRATION | LIVE TABLE (§22) | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
@@ -444,9 +444,9 @@ committed and `origin/test` merged, run:
 `sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
 
 It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
-the site and checks it (about 3 minutes). Lint and the one-standard check (§25) run on the server
-beside the build. One update runs at a time; a failed check, build or migration leaves the old
-version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+the site and checks it (about 3 minutes). One update runs at a time; a failed build or migration
+leaves the old version running. Typecheck, lint, format, the one-standard check (§25) and the unit
+tests run on GitHub after the push; a release stops unless they passed on its exact version. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
 brings the site to `origin/test`.
 
 `TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with

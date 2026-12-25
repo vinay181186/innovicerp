@@ -4,7 +4,7 @@ description: "Read-only. Compares ONE legacy HTML page with its React page and r
 tools: Read, Grep, Glob, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=6130053ad11cbf2cdab8614d9a63b2af3e5f5299 house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
+<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py legacy-canonical-mapper --install. Do not edit by hand: edit agents/legacy-canonical-mapper/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | PAGE | ELEMENT MAPPING | TABLE COLUMNS ORDER | RULE CONFLICTS | SUMMARY | COULD NOT DO -->
 

@@ -4,7 +4,7 @@ description: "Debugging agent for ONE reported Innovic ERP bug: pins the exact c
 tools: Read, Grep, Glob, Bash, Edit, Write, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=6130053ad11cbf2cdab8614d9a63b2af3e5f5299 house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
+<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py bug-tracer --install. Do not edit by hand: edit agents/bug-tracer/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | BUG | CONTROL FIXED | EXECUTION PATH | ROOT CAUSE | WHY IT HAPPENED | FIX | VALIDATION | REGRESSION CHECK | FOLLOW-UPS | COULD NOT DO -->
 
@@ -723,7 +723,7 @@ Typecheck, lint and build all passed. ADR-270.
 4. **A change across many screens:** open every changed screen on TEST, or run the page-open
    check (below), before calling it done.
 5. **The release stops on either check, before any migration or merge:**
-   - lint: `pnpm exec eslint src --quiet` in `apps/web` (runs on the server while TEST is built)
+   - lint: `pnpm exec eslint src --quiet` in `apps/web` (runs on GitHub after every push to `test`)
    - page-open: `pnpm exec playwright test -c playwright.page-open.config.ts` in `apps/web`
      (always TEST, read-only, needs `E2E_EMAIL` / `E2E_PASSWORD`)
 
