@@ -2,7 +2,7 @@
 // since 2026-11-02 option 4: the PAGE scrolls, ▴ Hide details collapses the
 // facts to one line, and a sticky band holds the summary + tabs).
 //   header     ← Back · JC No. · Job Card · JC status badge ·
-//              Edit · ▴ Hide details · ⋯ (Preview, PDF, Excel, Cancel JC) ·
+//              Edit · ▴ Hide details · ⋯ (Preview, PDF, Excel, Send to Route Card, Cancel JC) ·
 //              ▶ Production Entry
 //   banners    short-closed Production Order stop (ADR-182) · rework / repair
 //              child note — both null on an ordinary card, both unchanged
@@ -110,6 +110,9 @@ export function JcStatusViewContent({ id }: { id: string }): React.JSX.Element {
   const canOpEntry = effectiveFormPerms(eff, 'op_entry').entry;
   // ADR-235 — the ONE standard Cancel dialog (docType 'job_card').
   const [cancelOpen, setCancelOpen] = useState(false);
+  // ADR-364 — one Send to Route Card dialog, opened by the yellow line or, once
+  // that line is closed, by the ⋯ menu.
+  const [askSendRc, setAskSendRc] = useState(false);
 
   // ADR-202 — the edit(s) staged against this Job Card and still waiting for a
   // decision. Their per-field changes drive the amber chips on the facts.
@@ -175,6 +178,8 @@ export function JcStatusViewContent({ id }: { id: string }): React.JSX.Element {
   // A Production Order's card is cancelled with its order, never on its own.
   const canCancel = !cancelled && !jc.productionOrderId && (jcPerms.edit || jcPerms.approve);
   const frozen = stopped || cancelled;
+  const canSendRight = canWrite && !frozen;
+  const rcSync = jc.routeCardSync;
 
   const openOpEntry = (): void => void navigate({ to: '/op-entry', search: { jc: jc.code } });
   const openDrawing = (): void => setDrawingPreviewOpen(true);
@@ -265,6 +270,13 @@ export function JcStatusViewContent({ id }: { id: string }): React.JSX.Element {
                   onClick: () => exportJobCardExcel({ jc, ops, logs }),
                 },
                 {
+                  label: 'Send to Route Card',
+                  disabled: !rcSync?.canSend,
+                  title: rcSync?.blockedReason ?? undefined,
+                  onClick: () => setAskSendRc(true),
+                  hidden: !(rcSync?.differs && rcSync.closed && canSendRight),
+                },
+                {
                   label: 'Cancel JC',
                   danger: true,
                   onClick: () => setCancelOpen(true),
@@ -303,7 +315,12 @@ export function JcStatusViewContent({ id }: { id: string }): React.JSX.Element {
           </div>
         ) : null}
         <RecoveryBanner jc={jc} />
-        <JcRouteCardNotice jc={jc} canSendRight={canWrite && !frozen} />
+        <JcRouteCardNotice
+          jc={jc}
+          canSendRight={canSendRight}
+          asking={askSendRc}
+          onAskingChange={setAskSendRc}
+        />
         {!collapsed && (
           <JcFactBlock
             jc={jc}

@@ -1229,6 +1229,12 @@ export const jobCards = pgTable(
     }),
     routeCardRevision: integer('route_card_revision'),
     routeCardNotSent: boolean('route_card_not_sent').notNull().default(false),
+    // ADR-364 (0288): who closed the "Differs from Route Card" line, and when. Never
+    // a reason to change route_card_not_sent. A new routing outcome clears both.
+    routeCardNoticeClosedAt: timestamp('route_card_notice_closed_at', { withTimezone: true }),
+    routeCardNoticeClosedBy: uuid('route_card_notice_closed_by').references(
+      (): AnyPgColumn => users.id,
+    ),
   },
   (t) => [
     index('job_cards_item_revision_idx').on(t.itemRevisionId),

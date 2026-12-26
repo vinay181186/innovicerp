@@ -800,8 +800,9 @@ export async function applyLineRevChange(
   const movedDocs: string[] = [];
   if (open.length > 0) {
     // ADR-282 — the Job Card's stamp stays in step with its PRO. A change held back
-    // for the old card is not for the new one. A Job Card that never recorded a
-    // card stays blank (never guessed).
+    // for the old card is not for the new one, nor is a closed "Differs from Route
+    // Card" line (ADR-364). A Job Card that never recorded a card stays blank (never
+    // guessed).
     await tx.execute(sql`
       WITH rc AS (${newRevCard})
       UPDATE public.job_cards jc
@@ -814,7 +815,15 @@ export async function applyLineRevChange(
              route_card_not_sent = CASE
                WHEN jc.route_card_id IS DISTINCT FROM (SELECT id FROM rc)
                 AND EXISTS (SELECT 1 FROM rc) THEN false
-               ELSE jc.route_card_not_sent END
+               ELSE jc.route_card_not_sent END,
+             route_card_notice_closed_at = CASE
+               WHEN jc.route_card_id IS DISTINCT FROM (SELECT id FROM rc)
+                AND EXISTS (SELECT 1 FROM rc) THEN NULL
+               ELSE jc.route_card_notice_closed_at END,
+             route_card_notice_closed_by = CASE
+               WHEN jc.route_card_id IS DISTINCT FROM (SELECT id FROM rc)
+                AND EXISTS (SELECT 1 FROM rc) THEN NULL
+               ELSE jc.route_card_notice_closed_by END
        WHERE jc.id IN (${sql.join(
          open.map((j) => sql`${j.id}::uuid`),
          sql`, `,
