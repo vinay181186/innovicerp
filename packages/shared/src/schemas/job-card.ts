@@ -182,6 +182,9 @@ export const jobCardListItemSchema = z.object({
       canSend: z.boolean(),
       /** Why it cannot be sent yet; null when it can, or when nothing is held back. */
       blockedReason: z.string().nullable(),
+      /** ADR-364 — someone closed the line on this Job Card. Reset when its operations
+       *  change again. The routing still differs and can still be sent. */
+      closed: z.boolean(),
     })
     .nullable()
     .optional(),
