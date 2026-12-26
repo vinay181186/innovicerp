@@ -62,6 +62,8 @@ describe('findQcDirectlyAfterOutsource (OSP → QC rule)', () => {
       /^Op 30 \(QC\) cannot directly follow Op 20 \(OSP\)/,
     );
     expect(qcAfterOutsourceError([p, o, q])).toMatch(/^Op 30 \(QC\)/);
+    // The fix is named first: the QC step goes, Incoming QC does the check.
+    expect(qcAfterOutsourceMessage(2)).toContain('Remove Op 30');
     expect(qcAfterOutsourceError([p, o, p, q])).toBeNull();
   });
 });

@@ -120,6 +120,7 @@ import {
   stagingFromSourceDoc,
 } from './route-card-edit-common';
 import { loadCodes, opInputFromRow } from './route-card-edit-lookups';
+import { hasJobOnlyOutsource } from '../job-cards/jc-op-edit';
 // T2 — push a new card's raw material onto that item's blank, waiting plans.
 // The lookup is shared with the plan side's T1 default (ONE route-card query).
 import {
@@ -2864,6 +2865,9 @@ export async function overwriteRouteCardFromSource(
  *      untouched; the write-back carries `notSentReason` saying so — but only
  *      when something was held back (routing differs, or a blank RM half this
  *      user may fill); an identical routing returns null, as on an approved card.
+ *    - active card exists, routing DIFFERS, the caller passed `jobOnly` and an op
+ *      the card holds in-house is on Outsource on the Job Card → left untouched,
+ *      nothing staged; `notSentReason` says so and Send to Route Card is offered.
  *    - active card exists, routing DIFFERS, edit-approval gate ON (ADR-249
  *      Step B2) → the card is NOT rewritten: the change is staged as a Route
  *      Card edit request (stageRoutingFromSourceDoc) and a write-back with
@@ -2917,6 +2921,11 @@ export async function saveRouteCardForItem(
    *  it, so approving the request stamps the new Rev on it. Every Job Card caller
    *  passes it; null only when no Job Card exists. */
   sourceJobCardId: string | null = null,
+  /** Job Card EDIT only: hold the routing back when an op was put on Outsource for
+   *  this Job Card alone (hasJobOnlyOutsource). `switchedToOutsource` = the stored
+   *  names of the ops this save switched; `alreadyHeld` = held back before and not
+   *  sent since. Absent → never held back for that. */
+  jobOnly: { switchedToOutsource: readonly string[]; alreadyHeld: boolean } | null = null,
 ): Promise<JcRouteCardWriteBack | null> {
   // Returns what was written (null = the card was not touched) so the saving
   // screen can tell the user "Route Card IN-RC-… updated to Rev n" instead of
@@ -3028,6 +3037,20 @@ export async function saveRouteCardForItem(
             : card.approvalStatus === 'draft'
               ? `Route Card ${card.code} is a Draft — this routing was not copied to it.`
               : `Route Card ${card.code} is waiting for approval — this routing was not copied to it.`,
+      };
+    }
+
+    if (
+      jobOnly &&
+      !routingIdentical &&
+      hasJobOnlyOutsource(storedOps, cleanOps, jobOnly.switchedToOutsource, jobOnly.alreadyHeld)
+    ) {
+      return {
+        routeCardId: card.id,
+        routeCardCode: card.code,
+        routeCardRevision: card.currentRevision,
+        created: false,
+        notSentReason: `Operation changed to Outsource for this Job Card only — Route Card ${card.code} is not changed. Use Send to Route Card if every job should follow it.`,
       };
     }
 

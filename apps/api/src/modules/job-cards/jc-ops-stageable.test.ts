@@ -54,7 +54,7 @@ function stored(
   opSeq: number,
   operation: string,
   opType: string,
-  extra: { started?: boolean; committed?: boolean; hasNc?: boolean } = {},
+  extra: { started?: boolean; committed?: boolean; dispatched?: boolean; hasNc?: boolean } = {},
 ): JcOpEditRow {
   return {
     id,
@@ -71,6 +71,7 @@ function stored(
     outsourceCost: 0,
     started: extra.started ?? false,
     committed: extra.committed ?? false,
+    dispatched: extra.dispatched ?? false,
     hasNc: extra.hasNc ?? false,
   };
 }
@@ -1563,5 +1564,68 @@ describe('assertTerminalQcUnchanged — a REPLACED Final Inspection is a removal
       assertTerminalQcUnchanged(storedTerminal(noTerminalCard), addsOwnFi),
     ).not.toThrow();
     expect(() => assertJcOpsStageable(CODE, noTerminalCard, addsOwnFi, true)).not.toThrow();
+  });
+});
+
+describe('assertJcOpsStageable — PR / PO ops renumbered by a step above them', () => {
+  const routing = (op90: { committed?: boolean; dispatched?: boolean } = {}): JcOpEditRow[] => [
+    ...[1, 2, 3, 4, 5, 6].map((n) => stored(`s${n}`, n, `Step ${n}`, 'process', { started: true })),
+    stored('drill', 7, 'Drilling', 'process'),
+    stored('dir', 8, 'DIR', 'qc'),
+    stored('o90', 9, 'Heat Treatment', 'outsource', { committed: true, ...op90 }),
+    stored('o100', 10, 'Plating', 'outsource', { committed: true }),
+    stored('o110', 11, 'Painting', 'outsource', { committed: true }),
+    stored('tpi', 12, 'TPI', 'qc'),
+  ];
+  const drillToOsp = (ops: JcOpInput[]): JcOpInput[] =>
+    ops.map((o) =>
+      o.id === 'drill' ? posted({ id: 'drill', operation: 'Drilling', opType: 'outsource' }) : o,
+    );
+  const without = (ops: JcOpInput[], id: string): JcOpInput[] => ops.filter((o) => o.id !== id);
+  const stage = (rows: JcOpEditRow[], ops: JcOpInput[]) => () =>
+    assertJcOpsStageable(CODE, rows, ops, true);
+
+  it('accepts Op 70 to Outsource with the DIR at Op 80 removed while nothing is sent', () => {
+    const rows = routing();
+    expect(stage(rows, without(drillToOsp(asPosted(rows)), 'dir'))).not.toThrow();
+  });
+
+  it('refuses the same edit once a Delivery Challan is made for Op 90', () => {
+    const rows = routing({ dispatched: true });
+    expect(stage(rows, without(drillToOsp(asPosted(rows)), 'dir'))).toThrow(
+      'Cannot move Op 90 — a Delivery Challan is already made for it.',
+    );
+  });
+
+  it('accepts a step added above the PO ops', () => {
+    const rows = routing();
+    const ops = asPosted(rows);
+    ops.splice(7, 0, posted({ operation: 'Deburring', opType: 'process' }));
+    expect(stage(rows, ops)).not.toThrow();
+  });
+
+  it('refuses swapping Op 90 and Op 100', () => {
+    const rows = routing();
+    const ops = asPosted(rows);
+    [ops[8], ops[9]] = [ops[9]!, ops[8]!];
+    expect(stage(rows, ops)).toThrow('Changing the order of operations');
+  });
+
+  it('still refuses removing or retyping Op 90', () => {
+    const rows = routing();
+    const reason = 'Op 90 — its PR / PO exists. Cancel it first.';
+    expect(stage(rows, without(asPosted(rows), 'o90'))).toThrow(`Cannot remove ${reason}`);
+    const retyped = asPosted(rows).map((o) =>
+      o.id === 'o90' ? posted({ id: 'o90', operation: 'Heat Treatment', opType: 'process' }) : o,
+    );
+    expect(stage(rows, retyped)).toThrow(`Cannot change ${reason}`);
+  });
+
+  it('refuses removing a step above an op with logged work', () => {
+    const rows = routing();
+    const free = rows.map((r) => (r.id === 's1' ? { ...r, started: false } : r));
+    expect(stage(free, without(asPosted(free), 's1'))).toThrow(
+      'Cannot move Op 20 — it already has logged work.',
+    );
   });
 });
