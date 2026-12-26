@@ -36,7 +36,7 @@
 // Order) and its own permission (edit).
 
 import type { CreateProductionOrderInput, RouteCardListItem } from '@innovic/shared';
-import { itemRevLabel } from '@innovic/shared';
+import { itemRevLabel, REV_LINK_MISSING_MESSAGE } from '@innovic/shared';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -187,6 +187,11 @@ function ProductionOrderNewPage(): React.JSX.Element {
       ? (allRcItems.find((rc) => !rc.itemRevisionId) ?? null)
       : null;
   const noRouteCard = rcLoaded && revRcItems.length === 0 && !legacyRc;
+  // ADR-359 — the plan shows its order line's Rev but has lost the Drawing
+  // Register link: name that, not a missing card. A BOM child part shows its
+  // PARENT line's Rev, so it is left out.
+  const revLinkMissing =
+    noRouteCard && !planRevId && Boolean(plan && docDrawingRev(plan)) && !plan?.bomChildCode;
   // The item has a card, but none approved yet: name it instead of picking it.
   const unapprovedRc =
     rcLoaded && revRcItems.length > 0 && rcItems.length === 0 ? (revRcItems[0] ?? null) : null;
@@ -327,25 +332,27 @@ function ProductionOrderNewPage(): React.JSX.Element {
   // page opened; it is this tooltip now, in its turn after the fields above it.
   const saveBlockedReason = !plan
     ? 'Plan is required.'
-    : noRouteCard
-      ? `No Route Card for ${planRevLabel}.`
-      : legacyRc
-        ? `${legacyRc.code} has no Drawing Rev — set it on the Route Card first.`
-        : unapprovedRcText
-          ? `${unapprovedRcText}.`
-          : !routeCardId
-            ? 'Route Card is required.'
-            : directPurchase
-              ? 'Buy item — no Production Order.'
-              : !targetDate
-                ? 'PRO Target Date is required.'
-                : orderQtyError
-                  ? orderQtyError
-                  : planHasNoRawMaterial
-                    ? NO_PLAN_RAW_MATERIAL
-                    : !rawMaterialAvailable
-                      ? NO_RAW_MATERIAL
-                      : undefined;
+    : revLinkMissing
+      ? REV_LINK_MISSING_MESSAGE
+      : noRouteCard
+        ? `No Route Card for ${planRevLabel}.`
+        : legacyRc
+          ? `${legacyRc.code} has no Drawing Rev — set it on the Route Card first.`
+          : unapprovedRcText
+            ? `${unapprovedRcText}.`
+            : !routeCardId
+              ? 'Route Card is required.'
+              : directPurchase
+                ? 'Buy item — no Production Order.'
+                : !targetDate
+                  ? 'PRO Target Date is required.'
+                  : orderQtyError
+                    ? orderQtyError
+                    : planHasNoRawMaterial
+                      ? NO_PLAN_RAW_MATERIAL
+                      : !rawMaterialAvailable
+                        ? NO_RAW_MATERIAL
+                        : undefined;
 
   // FLOW FIX: "create it" opens the Route Card form already on this plan's
   // item (route-cards/new reads ?itemId=&itemCode=&itemName=), so the planner
@@ -417,7 +424,11 @@ function ProductionOrderNewPage(): React.JSX.Element {
         {/* ADR-323 — orange, never blocks. */}
         {plan ? <RevUnverifiedNote itemRevisionId={plan.itemRevisionId} /> : null}
         {/* What stops Save, under the header. */}
-        {noRouteCard ? (
+        {revLinkMissing ? (
+          <Banner tone="warn" role="alert">
+            ⚠ {REV_LINK_MISSING_MESSAGE}
+          </Banner>
+        ) : noRouteCard ? (
           <Banner tone="warn" role="alert">
             ⚠ No Route Card for {planRevLabel} —{' '}
             {/* ADR-234 — the link only for a Route Card Entry holder. */}
@@ -559,13 +570,15 @@ function ProductionOrderNewPage(): React.JSX.Element {
                       ? PICK_PLAN_FIRST
                       : routeCards.isLoading
                         ? 'Loading Route Cards…'
-                        : noRouteCard
-                          ? `No Route Card for ${planRevLabel}`
-                          : legacyRc
-                            ? 'Route Card has no Drawing Rev'
-                            : unapprovedRc
-                              ? 'Route Card not approved yet'
-                              : 'Select Route Card…'
+                        : revLinkMissing
+                          ? 'Drawing Rev link missing'
+                          : noRouteCard
+                            ? `No Route Card for ${planRevLabel}`
+                            : legacyRc
+                              ? 'Route Card has no Drawing Rev'
+                              : unapprovedRc
+                                ? 'Route Card not approved yet'
+                                : 'Select Route Card…'
                   }
                   options={rcItems.map((rc) => ({
                     id: rc.id,

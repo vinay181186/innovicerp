@@ -38,6 +38,11 @@ const DB_GUARD_MESSAGES: Record<string, string> = {
   // ADR-235 (0217) — one open Cancel Request per document.
   cancel_requests_pending_uq:
     'A cancel request for this document is already pending — someone else sent it just now. Reload the page.',
+  // ADR-359 (0286) — a Drawing Rev always carries its Drawing Register link.
+  order_line_rev_link_required:
+    'This line has a Drawing Rev that is not linked to the Drawing Register. Reload the order, check the Drawing Rev and save again.',
+  plan_rev_link_required:
+    'This plan does not carry the Drawing Rev of its order line. Reload the page and try again.',
 };
 
 /** SQLSTATE 23505 (unique) / 23514 (check) on one of the 0181 guards → its
