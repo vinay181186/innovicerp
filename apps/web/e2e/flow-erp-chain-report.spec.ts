@@ -7922,6 +7922,8 @@ test('R3 - vendor picker re-run (58154c54): Job Cards -> + New, OSP op vendor bo
         .filter((x) => x.opType === 'outsource')
         .sort((a, b) => a.opSeq - b.opSeq);
       await page.goto(`/job-cards/${r2('vJcId')}/edit`, { waitUntil: 'domcontentloaded' });
+      // ADR-363: an op's boxes are in the pop-up its Operation name opens.
+      await page.locator(`#jc-edit-open-${osp[0]!.id}`).click({ timeout: 60_000 });
       const box959 = page.locator(`#jc-edit-vend-${osp[0]!.id}`);
       await box959.waitFor({ timeout: 60_000 });
       await page.waitForTimeout(2500);
@@ -7931,6 +7933,8 @@ test('R3 - vendor picker re-run (58154c54): Job Cards -> + New, OSP op vendor bo
         await page.waitForTimeout(8000);
         label = await box959.inputValue();
       }
+      await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+      await page.locator(`#jc-edit-open-${osp[1]!.id}`).click();
       const other = await comboOptions(
         page,
         `jc-edit-vend-${osp[1]!.id}`,
@@ -7999,6 +8003,13 @@ test('R3 - vendor picker re-run (58154c54): Job Cards -> + New, OSP op vendor bo
         ];
       }
       await page.goto(`/job-cards/${pick.jcId}/edit`, { waitUntil: 'domcontentloaded' });
+      await page
+        .locator('tr')
+        .filter({
+          has: page.locator('td.jc-ops-opn', { hasText: new RegExp(`^${pick.opSeq * 10}$`) }),
+        })
+        .locator('.jc-ops-open')
+        .click({ timeout: 60_000 });
       const btn = page.getByRole('button', { name: /Outsource Available/ }).first();
       const offered = await btn
         .waitFor({ state: 'visible', timeout: 60_000 })
@@ -8165,6 +8176,7 @@ test('R3 - vendor picker read-only re-read (58154c54): Job Cards -> + New -> + A
           },
         ];
       await page.goto(`/job-cards/${r2('vJcId')}/edit`, { waitUntil: 'domcontentloaded' });
+      await page.locator(`#jc-edit-open-${other.id}`).click({ timeout: 60_000 });
       const box = page.locator(`#jc-edit-vend-${other.id}`);
       await box.waitFor({ timeout: 60_000 });
       await page.waitForTimeout(2500);
@@ -8174,6 +8186,7 @@ test('R3 - vendor picker read-only re-read (58154c54): Job Cards -> + New -> + A
       await page
         .screenshot({ path: SHOT_DIR + '/R3-07r-edit-page.png', fullPage: true })
         .catch(() => {});
+      await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
       const leftEdit = await leaveJcForm(page);
       const after = await apiGet<{ ops: JcDetailOp[] }>(
         page,

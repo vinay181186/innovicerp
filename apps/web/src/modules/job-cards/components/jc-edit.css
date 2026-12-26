@@ -123,14 +123,18 @@
   border: 1px solid var(--amber);
 }
 
-/* The table: the detail page's operations table (jc-ops-table.css supplies
-   the held header, the QC / outsource row tints, the ▸ button and the ▸
-   detail row), with inputs in the cells. */
-.jc-edit .jc-edit-ops td {
-  vertical-align: middle;
+/* The table (jc-ops-table.css supplies the held header and the row tints).
+   Every cell is one line; the full text is on hover. */
+.jc-edit .jc-edit-cut {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.jc-edit .jc-edit-ops td.jc-edit-na {
-  color: var(--text3);
+/* The Operation name is the way in, so it reads as a link at rest too. */
+.jc-edit .jc-edit-ops .jc-ops-open b {
+  color: var(--blue);
 }
 /* A freshly added operation is ringed for a moment so it is found at once. */
 .jc-edit .jc-edit-ops tr.jc-edit-flash > td {
@@ -144,69 +148,53 @@
     inset 0 2px 0 var(--amber),
     inset 0 -2px 0 var(--amber);
 }
-/* The table is wider than the panel (8 edit columns + the detail page's 12
-   figures + Check): it scrolls sideways inside .tbl-wrap with ▸ · Op ·
-   Operation held on the left. Widths match the <colgroup> (26 · 44 · 170).
-   Each pinned cell carries its row's own solid fill so nothing shows through. */
-.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(-n + 3):not([colspan]) {
-  position: sticky;
-  z-index: 2;
-  background: var(--bg2);
+
+/* ── Operation pop-up (jc-edit-op-popup.tsx) ────────────────────────────── */
+/* The title sits in the pop-up's header, outside its `.jc-edit` body. */
+.jc-edit-pop-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
 }
-.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(1):not([colspan]) {
-  left: 0;
+.jc-edit-pop-title > * {
+  flex-shrink: 0;
 }
-.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(2):not([colspan]) {
-  left: 26px;
-}
-.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det) > td:nth-child(3):not([colspan]) {
-  left: 70px;
-  border-right: 1px solid var(--border3);
-}
-.jc-edit .jc-edit-ops > tbody > tr.jc-ops-qc > td:nth-child(-n + 3):not([colspan]) {
-  background: var(--green3);
-}
-.jc-edit .jc-edit-ops > tbody > tr.jc-ops-osp > td:nth-child(-n + 3):not([colspan]) {
-  background: var(--purple3);
-}
-.jc-edit .jc-edit-ops > tbody > tr:not(.jc-ops-det):hover > td:nth-child(-n + 3):not([colspan]) {
-  background: var(--bg4);
-}
-/* Header: jc-ops-table.css pins the whole <thead> at the top and makes every
-   <th> static, so the three pinned heads (and the blank group head over them)
-   pin left on their own, with no top, above the scrolling heads. */
-.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin {
-  position: sticky;
-  top: auto;
-  left: 0;
-  z-index: 3;
-  background: var(--bg4);
-}
-.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-1 {
-  left: 26px;
-}
-.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-2 {
-  left: 70px;
-}
-.jc-edit .jc-edit-ops > thead > tr > th.jc-edit-pin-edge {
-  border-right: 1px solid var(--border3);
-}
-/* The ▸ detail stays in view when the table is scrolled sideways: the panel
-   is held at the left, one visible width wide. */
-.jc-edit .jc-edit-ops-wrap {
-  container-type: inline-size;
-}
-.jc-edit .jc-edit-ops .jc-edit-det-pin {
-  position: sticky;
-  left: 34px;
-  width: calc(100cqw - 46px);
-}
-/* Machine / vendor name under the picker, as on the detail table. */
-.jc-edit .jc-edit-ops .jc-edit-sub {
-  display: block;
+.jc-edit-pop-title > b {
+  flex-shrink: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.jc-edit .jc-edit-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+.jc-edit .jc-edit-form > .form-grp {
+  grid-column: auto;
+  min-width: 0;
+}
+.jc-edit .jc-edit-form > .jc-edit-w2 {
+  grid-column: span 2;
+}
+.jc-edit .jc-edit-in-num {
+  text-align: center;
+}
+.jc-edit .jc-edit-in-money {
+  text-align: right;
+}
+.jc-edit .jc-edit-form .jc-edit-osp,
+.jc-edit .jc-edit-form .jc-edit-bal {
+  align-self: flex-start;
+  min-height: var(--control-h);
+}
+@media (max-width: 700px) {
+  .jc-edit .jc-edit-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .jc-edit .jc-edit-osp {
   display: inline-flex;
@@ -231,32 +219,4 @@
   border: 1px solid var(--amber);
   padding: 0 6px;
   white-space: nowrap;
-}
-
-/* ▸ detail: the op's other editable fields on one line each, then the
-   read-only figures and recent logs the old op card showed. */
-.jc-edit .jc-edit-detf {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px 14px;
-  align-items: center;
-}
-.jc-edit .jc-edit-detf .jc-ops-f {
-  align-items: center;
-}
-.jc-edit .jc-edit-detf .jc-ops-f > .innovic-input {
-  flex: 1 1 0;
-  min-width: 0;
-  height: var(--control-h-sm);
-}
-.jc-edit .jc-edit-detf .jc-ops-f > .innovic-input.jc-in-qty {
-  flex: 0 1 12ch;
-}
-.jc-edit .jc-edit-detf .jc-span-2 {
-  grid-column: span 2;
-}
-@media (max-width: 900px) {
-  .jc-edit .jc-edit-detf {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
