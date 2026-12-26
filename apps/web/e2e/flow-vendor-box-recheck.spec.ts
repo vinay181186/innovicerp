@@ -113,6 +113,13 @@ async function readOnLoad(
   return { first, settled, ms: Date.now() - t0 };
 }
 
+/** ADR-363: an op's boxes are in the pop-up its Operation name opens. */
+async function openOp(page: Page, opId: string): Promise<void> {
+  await page.locator('#jc-edit-open-' + opId).click({ timeout: 60_000 });
+}
+const closeOp = (page: Page): Promise<void> =>
+  page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+
 /** Open the picker, type the term, return the option texts and the matching one. */
 async function search(
   page: Page,
@@ -182,6 +189,7 @@ test('R3-07b-1 recheck — Edit JC: VND-959 op vendor box reads "CODE — Name" 
 
   // (1) Job Cards → Edit
   await page.goto('/job-cards/' + jc.id + '/edit', { waitUntil: 'domcontentloaded' });
+  await openOp(page, jc.op.id);
   const a = await readOnLoad(page, boxId);
   await page
     .screenshot({ path: SHOT_DIR + '/R3-07b-recheck-edit.png', fullPage: true })
@@ -190,6 +198,7 @@ test('R3-07b-1 recheck — Edit JC: VND-959 op vendor box reads "CODE — Name" 
   await page.keyboard.press('Escape'); // closes the option list only
   await page.waitForTimeout(300);
   const afterSearch = await page.locator('#' + boxId).inputValue();
+  await closeOp(page);
   const leftA = await leaveEdit(page);
 
   // (2) Job Card Status page → "Edit Job Card" → same op editor
@@ -200,10 +209,12 @@ test('R3-07b-1 recheck — Edit JC: VND-959 op vendor box reads "CODE — Name" 
     .first();
   await editBtn.waitFor({ timeout: 60_000 });
   await editBtn.click();
+  await openOp(page, jc.op.id);
   const b = await readOnLoad(page, boxId);
   await page
     .screenshot({ path: SHOT_DIR + '/R3-07b-recheck-status.png', fullPage: true })
     .catch(() => {});
+  await closeOp(page);
   const leftB = await leaveEdit(page);
 
   record('R3-07b-1', {
@@ -251,6 +262,13 @@ test('R3-07c-1 recheck — started in-house op → "Outsource balance" → vendo
   expect(pick, 'a started in-house op with a balance exists on this stack').toBeTruthy();
 
   await page.goto('/job-cards/' + pick!.jcId + '/edit', { waitUntil: 'domcontentloaded' });
+  await page
+    .locator('tr')
+    .filter({
+      has: page.locator('td.jc-ops-opn', { hasText: new RegExp(`^${pick!.opSeq * 10}$`) }),
+    })
+    .locator('.jc-ops-open')
+    .click({ timeout: 60_000 });
   const btn = page.getByRole('button', { name: /Outsource Available/ }).first();
   await btn.waitFor({ state: 'visible', timeout: 60_000 });
   await btn.click();
