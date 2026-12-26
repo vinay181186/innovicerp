@@ -173,7 +173,6 @@ export const opQtyStatusReport: RegisteredReport = {
         ${jc ? sql`AND jc.code ILIKE ${jc}` : sql``}
         ${operation ? sql`AND o.operation ILIKE ${operation}` : sql``}
       ORDER BY jc.created_at DESC, jc.id, o.op_seq
-      LIMIT ${REPORT_ROW_CAP}
     `);
     const raw = result as unknown as SqlRow[];
     const atVendor = await loadAtVendorByOp(tx, companyId, [
@@ -208,14 +207,18 @@ export const opQtyStatusReport: RegisteredReport = {
       }));
     });
 
+    // Capped after the filters (open Job Cards bound the read), so a filter never
+    // misses an old Job Card.
     return {
       columns: opQtyStatusReport.definition.columns,
-      rows: rows.filter(
-        (r) =>
-          (!place || r.osp_in_house === place) &&
-          (!party || r.vendor_machine.toLowerCase().includes(party)) &&
-          (!stage || r[stage] > 0),
-      ),
+      rows: rows
+        .filter(
+          (r) =>
+            (!place || r.osp_in_house === place) &&
+            (!party || r.vendor_machine.toLowerCase().includes(party)) &&
+            (!stage || r[stage] > 0),
+        )
+        .slice(0, REPORT_ROW_CAP),
     };
   },
 };

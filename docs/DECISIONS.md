@@ -17987,7 +17987,7 @@ and waiting for QC (which QC), 4 at the vendor (which vendor). WIP by operation 
    Item Code, JC No., JC Qty, Op No., Operation, OSP / In-house, Vendor / Machine, Ready to Start, To Send to Vendor,
    At Vendor, Incoming QC, In-process QC, QC Hold, Rework / NC, Total at this Op.
 2. **A piece is counted once**, so the rows of a Job Card add up to JC Qty − finished − scrapped (checked on the 140 open
-   Job Cards of PRODUCTION on 2026-12-26: difference 0). Held pieces leave the QC column they waited in. Pieces on an
+   Job Cards of PRODUCTION on 2026-12-26: 138 exact; the other 2 are IN-JC-26-00081 and its RW1, whose 10 pieces are on RW1-RW1). Held pieces leave the QC column they waited in. Pieces on an
    open rework Job Card show on that Job Card, not again on the first one.
 3. **Incoming QC** = received from the vendor, QC not done; **In-process QC** = QC pending on the Job Card.
 4. Figures are `v_jc_op_status` + `loadAtVendorByOp` + `v_osp_wip.ready_to_send_qty`; no new calculation, no migration.
