@@ -17983,8 +17983,8 @@ and waiting for QC (which QC), 4 at the vendor (which vendor). WIP by operation 
 
 ### Decision
 
-1. **One row per operation of an open Job Card that holds pieces**, 17 columns approved by the owner: SO No., POL,
-   Item Code, JC No., JC Qty, Op No., Operation, OSP / In-house, Vendor / Machine, Ready to Start, To Send to Vendor,
+1. **One row per operation of an open Job Card that holds pieces**, 18 columns approved by the owner: SO No., POL,
+   Item Code, Item Name (added 2026-12-26), JC No., JC Qty, Op No., Operation, OSP / In-house, Vendor / Machine, Ready to Start, To Send to Vendor,
    At Vendor, Incoming QC, In-process QC, QC Hold, Rework / NC, Total at this Op.
 2. **A piece is counted once**, so the rows of a Job Card add up to JC Qty − finished − scrapped (checked on the 140 open
    Job Cards of PRODUCTION on 2026-12-26: 138 exact; the other 2 are IN-JC-26-00081 and its RW1, whose 10 pieces are on RW1-RW1). Held pieces leave the QC column they waited in. Pieces on an

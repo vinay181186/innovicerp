@@ -134,6 +134,7 @@ export const opQtyStatusReport: RegisteredReport = {
         (it.code
           || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
                                                      AS item_code,
+        COALESCE(it.name, sol.part_name, jwl.part_name) AS item_name,
         o.op_seq                                     AS op_seq,
         o.operation                                  AS operation,
         v.op_type::text                              AS op_type,
@@ -169,7 +170,7 @@ export const opQtyStatusReport: RegisteredReport = {
         ON jwo.id = jwl.job_work_order_id AND jwo.deleted_at IS NULL
       WHERE (v.input_avail > 0 OR v.at_vendor_qty > 0 OR op_nc.qty > 0)
         ${so ? sql`AND COALESCE(so.code, jwo.code, '') ILIKE ${so}` : sql``}
-        ${item ? sql`AND (COALESCE(it.code, '') ILIKE ${item} OR COALESCE(it.name, '') ILIKE ${item})` : sql``}
+        ${item ? sql`AND (COALESCE(it.code, '') ILIKE ${item} OR COALESCE(it.name, sol.part_name, jwl.part_name, '') ILIKE ${item})` : sql``}
         ${jc ? sql`AND jc.code ILIKE ${jc}` : sql``}
         ${operation ? sql`AND o.operation ILIKE ${operation}` : sql``}
       ORDER BY jc.created_at DESC, jc.id, o.op_seq
@@ -198,6 +199,7 @@ export const opQtyStatusReport: RegisteredReport = {
         so_code: textCell(r['so_code']),
         client_po_line_no: textCell(r['client_po_line_no']),
         item_code: textCell(r['item_code']),
+        item_name: textCell(r['item_name']),
         jc_code: String(r['jc_code'] ?? ''),
         jc_id: String(r['jc_id']),
         jc_qty: numCell(r['jc_qty']),
