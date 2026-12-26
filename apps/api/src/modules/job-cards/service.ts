@@ -79,8 +79,11 @@ import {
 } from './cancel';
 import {
   isJcOpCommitted,
+  isJcOpDispatched,
   JC_OP_EDIT_ATTRS,
   jcLockedOpSubject,
+  jcOpMoveRefusal,
+  movedOpDispatchedSinceRead,
   jcOpAttrApplies,
   jcOpAttrSnapshot,
   JC_FINISHED_OPS_FROZEN_MESSAGE,
@@ -2379,7 +2382,7 @@ async function runningOpIds(tx: DbTransaction, jobCardId: string): Promise<Set<s
 }
 
 /** One live operation as the edit-approval path sees it (ADR-220): its stored
- *  values plus the three facts that decide whether it may still change. */
+ *  values plus the four facts that decide whether it may still change. */
 export interface JcOpEditRow {
   id: string;
   opSeq: number;
@@ -2397,6 +2400,8 @@ export interface JcOpEditRow {
   started: boolean;
   /** PR / PO / DC paperwork points at it (isJcOpCommitted). */
   committed: boolean;
+  /** pieces have gone out on a Delivery Challan (isJcOpDispatched). */
+  dispatched: boolean;
   /** a live non-conformance is raised against it. */
   hasNc: boolean;
 }
@@ -2439,6 +2444,8 @@ export async function loadJcOpsForEdit(
       outsourceStatus: jcOps.outsourceStatus,
       outsourcePrId: jcOps.outsourcePrId,
       outsourcePoLineId: jcOps.outsourcePoLineId,
+      outsourceSentQty: jcOps.outsourceSentQty,
+      outsourceReturnedQty: jcOps.outsourceReturnedQty,
       prStatus: purchaseRequests.status,
       prDeletedAt: purchaseRequests.deletedAt,
     })
@@ -2480,6 +2487,7 @@ export async function loadJcOpsForEdit(
     outsourceCost: Number(r.outsourceCost ?? 0),
     started: started.has(r.id),
     committed: isJcOpCommitted(r),
+    dispatched: isJcOpDispatched(r),
     hasNc: withNc.has(r.id),
   }));
 }
@@ -2962,7 +2970,7 @@ export function assertJcOpsStageable(
       );
     }
   }
-  proposed.forEach((p, i) => {
+  proposed.forEach((p) => {
     const c = p.id ? curById.get(p.id) : undefined;
     if (!c || jcOpEditable(c)) return;
     const subject = jcLockedOpSubject(c.opSeq, c.started);
@@ -2979,8 +2987,9 @@ export function assertJcOpsStageable(
     ) {
       throw new ValidationError(`Cannot change ${subject}.`);
     }
-    // A locked op may not move: an earlier removal / insertion would shift it.
-    if (i + 1 !== c.opSeq) throw new ValidationError(`Cannot move ${subject}.`);
+    // An earlier removal / insertion shifts it — refused or not by the writer's rule.
+    const moveRefusal = jcOpMoveRefusal(c.id, current, proposed);
+    if (moveRefusal) throw new ValidationError(moveRefusal);
   });
 }
 
@@ -3248,7 +3257,8 @@ export async function updateJobCardTx(
 
   // Existing ops + which are locked. An op is locked when it has started (any
   // op_log/running session) OR — for an outsource op — it is already committed
-  // to a PR/PO/DC. A locked op can't be removed, retyped, or re-sequenced.
+  // to a PR/PO/DC. A locked op can't be removed or retyped; whether its number
+  // may change is jcOpMoveRefusal's answer.
   // Read HERE, before the ADR-227 check below, because that check needs the SAME
   // stored jc_ops rows: one read of this table per save, not two.
   const existing = await tx
@@ -3270,6 +3280,8 @@ export async function updateJobCardTx(
       outsourcePrId: jcOps.outsourcePrId,
       outsourcePoLineId: jcOps.outsourcePoLineId,
       outsourceCost: jcOps.outsourceCost,
+      outsourceSentQty: jcOps.outsourceSentQty,
+      outsourceReturnedQty: jcOps.outsourceReturnedQty,
       prStatus: purchaseRequests.status,
       prDeletedAt: purchaseRequests.deletedAt,
     })
@@ -3384,7 +3396,7 @@ export async function updateJobCardTx(
   }
   const running = await runningOpIds(tx, id);
   // Committed = outsource op whose PR/PO/DC paperwork already points at it;
-  // removing/retyping/moving it would orphan that paperwork.
+  // removing/retyping it would orphan that paperwork.
   //
   // ADR-101: only LIVE paperwork commits an op. Cancelling the PR is exactly
   // how a user frees a mistaken outsource op, so a `pr_raised` stamp whose PR
@@ -3430,8 +3442,17 @@ export async function updateJobCardTx(
   // operation on a kept op, and ops added or removed.
   const opChanges: ActivityChange[] = [];
 
-  // Guard: a locked op may not be removed, retyped, or re-sequenced. `started`
-  // wins over `committed` so its (logged-work) message shows when both apply.
+  // Guard: a locked op may not be removed or retyped, and moves only as
+  // jcOpMoveRefusal allows (a PR / PO op with nothing sent may be renumbered by a
+  // step added or removed). `started` wins over `committed` so its (logged-work)
+  // message shows when both apply.
+  const moveRows = storedOpsBySeq.map((o) => ({
+    id: o.id,
+    opSeq: o.opSeq,
+    started: started.has(o.id),
+    committed: committed.has(o.id),
+    dispatched: isJcOpDispatched(o),
+  }));
   for (const ex of existing) {
     const isStarted = started.has(ex.id);
     const isCommitted = committed.has(ex.id);
@@ -3444,10 +3465,8 @@ export async function updateJobCardTx(
     if (inPayload && inPayload.opType !== ex.opType) {
       throw new ValidationError(`Cannot change the type of ${subject}.`);
     }
-    const newSeq = newSeqById.get(ex.id);
-    if (newSeq !== undefined && newSeq !== ex.opSeq) {
-      throw new ValidationError(`Cannot move ${subject}.`);
-    }
+    const moveRefusal = jcOpMoveRefusal(ex.id, moveRows, ops);
+    if (moveRefusal) throw new ValidationError(moveRefusal);
     // Machine change on a started op is ALLOWED. Since migration 0095 each
     // op_log row permanently carries the machine that produced its qty, so
     // `jc_ops.machine_id` no longer owns the history — it only says which
@@ -3595,10 +3614,24 @@ export async function updateJobCardTx(
     .map((o) => o.id)
     .filter((x): x is string => Boolean(x) && existingById.has(x!));
   if (keptIds.length > 0) {
-    await tx
+    const locked = await tx
       .update(jcOps)
       .set({ opSeq: sql`${jcOps.opSeq} + 100000` })
-      .where(inArray(jcOps.id, keptIds));
+      .where(inArray(jcOps.id, keptIds))
+      .returning({
+        id: jcOps.id,
+        outsourceStatus: jcOps.outsourceStatus,
+        outsourceSentQty: jcOps.outsourceSentQty,
+        outsourceReturnedQty: jcOps.outsourceReturnedQty,
+      });
+    // §20.3 — this update holds the row locks, so these are the values that count:
+    // a Delivery Challan may have been issued since `existing` was read.
+    const sentMeanwhile = movedOpDispatchedSinceRead(existing, locked, newSeqById);
+    if (sentMeanwhile) {
+      throw new ConflictError(
+        `Cannot move Op ${opSrNo(sentMeanwhile.opSeq)} — a Delivery Challan was just made for it. Reload the Job Card and try again.`,
+      );
+    }
   }
   // 3. Upsert ops in payload order (final op_seq = index + 1). Iterates `ops`
   //    (not input.ops) so an appended Final Inspection QC op is inserted as the last op.
@@ -3789,8 +3822,13 @@ export async function updateJobCardTx(
 
   // 6. Route-card auto-save (ADR-051 write half) — only when the routing
   //    itself changed, and only from the ops the user submitted (the appended
-  //    terminal QC op is filtered out inside saveRouteCardForItem).
+  //    terminal QC op is filtered out inside saveRouteCardForItem). An op put on
+  //    Outsource for this Job Card only holds the write back.
   if (opsChanged && userOps.length > 0) {
+    const switchedToOutsource = userOps.flatMap((o, i) => {
+      const ex = o.id ? existingById.get(o.id) : undefined;
+      return ex?.opType === 'process' && types[i] === 'outsource' ? [ex.operation] : [];
+    });
     routeCardWriteBack = await saveRouteCardForItem(
       tx,
       companyId,
@@ -3806,6 +3844,7 @@ export async function updateJobCardTx(
       // Drawing Rev register — write back to THIS Item + Rev's card.
       itemRevisionId,
       id,
+      { switchedToOutsource },
     );
     // ADR-282 — here, not in the callers: the ADR-220 approval replay runs through
     // this function and discards what it returns.

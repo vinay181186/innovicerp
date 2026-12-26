@@ -7,7 +7,11 @@
 // screen (client-side mirror of the server's addJC/editJC validations).
 
 import type { JcOpInput, JobCardWriteInput } from '@innovic/shared';
-import { qcAfterOutsourceError, stripStaleGeneratedTerminalQc } from '@innovic/shared';
+import {
+  findQcDirectlyAfterOutsource,
+  qcAfterOutsourceMessage,
+  stripStaleGeneratedTerminalQc,
+} from '@innovic/shared';
 
 /** Minimal editable op shape the builder needs. Both the create/edit form's
  *  `FormOp` and the status edit branch's op row are structurally assignable. */
@@ -95,6 +99,21 @@ export function effectiveUserOps<T extends BuildJcOpValues>(
   });
 }
 
+/** Index in `ops` of the QC op that breaks the "no QC directly after OSP" rule,
+ *  or null. effectiveUserOps only ever drops the last op, so the index also
+ *  fits the list on screen. */
+export function opsSequenceOffender(
+  ops: ReadonlyArray<BuildJcOpValues>,
+  opts: {
+    recoveryKind?: string | null | undefined;
+    allowedPairs?: ReadonlySet<string> | undefined;
+    startedIds?: ReadonlySet<string> | undefined;
+  } = {},
+): number | null {
+  if (opts.recoveryKind) return null;
+  return findQcDirectlyAfterOutsource(effectiveUserOps(ops, opts), opts.allowedPairs);
+}
+
 /** The live hint / Save error for the "no QC directly after OSP" rule, or
  *  null when the routing is clean. One place, used by both forms and by
  *  buildJcWriteInput, so they can never disagree. */
@@ -106,8 +125,8 @@ export function opsSequenceError(
     startedIds?: ReadonlySet<string> | undefined;
   } = {},
 ): string | null {
-  if (opts.recoveryKind) return null;
-  return qcAfterOutsourceError(effectiveUserOps(ops, opts), opts.allowedPairs);
+  const i = opsSequenceOffender(ops, opts);
+  return i === null ? null : qcAfterOutsourceMessage(i, ops);
 }
 
 export type BuildJcWriteInputResult =

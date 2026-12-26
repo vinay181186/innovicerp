@@ -7,6 +7,7 @@ import {
   buildJcWriteInput,
   grandfatheredOspQcPairs,
   opsSequenceError,
+  opsSequenceOffender,
   type BuildJcOpValues,
   type BuildJcWriteInputArgs,
 } from './build-jc-write-input';
@@ -98,6 +99,36 @@ describe('buildJcWriteInput — OSP → QC routing rule', () => {
     // …and a user-picked QC name is never treated as generated.
     const mir = { ...op('qc', 'qc-2'), operation: 'MIR' };
     expect(opsSequenceError([op('outsource', 'op-1'), mir])).toMatch(/^Op 20 \(QC\)/);
+  });
+
+  it('opsSequenceOffender points at the op the message names; removing it clears both', () => {
+    const ops = [op('process'), op('outsource'), op('qc'), op('outsource')];
+    expect(opsSequenceOffender(ops)).toBe(2);
+    expect(opsSequenceError(ops)).toMatch(/^Op 30 \(QC\)/);
+    const fixed = ops.filter((_, i) => i !== 2);
+    expect(opsSequenceOffender(fixed)).toBeNull();
+    expect(opsSequenceError(fixed)).toBeNull();
+  });
+
+  it('opsSequenceOffender follows the same exemptions as the message', () => {
+    const pair = [op('outsource', 'b'), op('qc', 'c')];
+    expect(opsSequenceOffender(pair)).toBe(1);
+    expect(opsSequenceOffender(pair, { recoveryKind: 'rework' })).toBeNull();
+    expect(opsSequenceOffender(pair, { allowedPairs: new Set(['b>c']) })).toBeNull();
+    const gen = { ...op('qc', 'gen-1'), operation: 'Final Inspection' };
+    const ops = [op('outsource', 'op-1'), gen];
+    expect(opsSequenceOffender(ops)).toBeNull();
+    expect(opsSequenceOffender(ops, { startedIds: new Set(['gen-1']) })).toBe(1);
+    // An earlier violation keeps its place when the last op is dropped.
+    const earlier = [op('outsource'), op('qc'), op('outsource', 'op-1'), gen];
+    expect(opsSequenceOffender(earlier)).toBe(1);
+  });
+
+  it('the message names the stored op number when the row carries one', () => {
+    const at = (o: BuildJcOpValues, opSeq: number) => ({ ...o, opSeq });
+    const ops = [at(op('outsource', 'a'), 7), at(op('qc', 'b'), 8)];
+    expect(opsSequenceOffender(ops)).toBe(1);
+    expect(opsSequenceError(ops)).toMatch(/^Op 80 \(QC\) cannot directly follow Op 70/);
   });
 
   it('grandfatheredOspQcPairs sorts by opSeq before pairing', () => {

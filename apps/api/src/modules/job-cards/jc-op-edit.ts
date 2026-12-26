@@ -129,7 +129,8 @@ export interface JcOpCommitmentRow {
 
 /**
  * COMMITTED = an outsource op whose PR / PO / DC paperwork already points at it;
- * removing, retyping or moving it would orphan that paperwork.
+ * removing or retyping it would orphan that paperwork. Its NUMBER may still
+ * change while nothing has been sent — see jcOpMoveRefusal.
  *
  * ADR-101: only LIVE paperwork commits an op. Cancelling the PR is exactly how a
  * user frees a mistaken outsource op, so a `pr_raised` stamp whose PR was later
@@ -157,6 +158,114 @@ export function jcLockedOpSubject(opSeq: number, isStarted: boolean): string {
   return isStarted
     ? `Op ${fmtOpSrNo(opSeq)} — it already has logged work`
     : `Op ${fmtOpSrNo(opSeq)} — its PR / PO exists. Cancel it first`;
+}
+
+/** The jc_ops columns the dispatched rule reads. */
+export interface JcOpDispatchRow {
+  outsourceStatus: string | null;
+  outsourceSentQty: number;
+  outsourceReturnedQty: number;
+}
+
+/** DISPATCHED = pieces of this op have gone out on a Delivery Challan. Cancelling
+ *  the challan takes the sent qty back to 0 and the status back to po_created. */
+export function isJcOpDispatched(o: JcOpDispatchRow): boolean {
+  return (
+    Number(o.outsourceSentQty) > 0 ||
+    Number(o.outsourceReturnedQty) > 0 ||
+    o.outsourceStatus === 'sent' ||
+    o.outsourceStatus === 'received'
+  );
+}
+
+/** A stored op as the move rule sees it. */
+export interface JcOpMoveRow {
+  id: string;
+  opSeq: number;
+  started: boolean;
+  committed: boolean;
+  dispatched: boolean;
+}
+
+/**
+ * Why operation `opId` may not take its new number, or null when it may.
+ * `stored` is in op_seq order; an op's new number is its position in `submitted`.
+ *   started, or committed + dispatched → its number may never change;
+ *   committed, nothing sent            → it may change because a step was added or
+ *     removed, never because the order was: PR / PO / DC point at the op's id, not
+ *     its number, but it must keep its place among the ops that stay.
+ * ONE definition, asked by the writer (updateJobCardTx) and the staging pre-check
+ * (assertJcOpsStageable). Removing or retyping is refused by the callers.
+ */
+export function jcOpMoveRefusal(
+  opId: string,
+  stored: readonly JcOpMoveRow[],
+  submitted: readonly { id?: string | null | undefined }[],
+): string | null {
+  const from = stored.findIndex((s) => s.id === opId);
+  const to = submitted.findIndex((s) => s.id === opId);
+  const op = stored[from];
+  if (!op || to < 0 || to + 1 === op.opSeq) return null;
+  if (!op.started && !op.committed) return null;
+  if (op.started) return `Cannot move ${jcLockedOpSubject(op.opSeq, true)}.`;
+  if (op.dispatched) {
+    return `Cannot move Op ${fmtOpSrNo(op.opSeq)} — a Delivery Challan is already made for it.`;
+  }
+  const newIndex = new Map(submitted.map((s, i) => [s.id, i]));
+  const orderChanged = stored.some((other, i) => {
+    const at = newIndex.get(other.id);
+    return i !== from && at !== undefined && i < from !== at < to;
+  });
+  return orderChanged ? `Cannot move ${jcLockedOpSubject(op.opSeq, false)}.` : null;
+}
+
+/** The op that is changing number and was sent out AFTER this save read it, or
+ *  undefined. `locked` holds the same rows as they stand under the row lock. */
+export function movedOpDispatchedSinceRead<
+  T extends JcOpDispatchRow & { id: string; opSeq: number },
+>(
+  read: readonly T[],
+  locked: readonly (JcOpDispatchRow & { id: string })[],
+  newSeqById: ReadonlyMap<string, number>,
+): T | undefined {
+  const lockedById = new Map(locked.map((l) => [l.id, l]));
+  return read.find((r) => {
+    const now = lockedById.get(r.id);
+    const newSeq = newSeqById.get(r.id);
+    if (!now || newSeq === undefined || newSeq === r.opSeq) return false;
+    return !isJcOpDispatched(r) && isJcOpDispatched(now);
+  });
+}
+
+/**
+ * True when the Job Card has an operation on Outsource that the Route Card holds
+ * in-house — a decision for this Job Card only, so its routing must not be
+ * copied to the card. Two tests, both by operation name (trimmed, any case):
+ *   - `switchedNow` (names of ops this save turned from in-house to Outsource):
+ *     the card has more in-house ops of that name than the Job Card;
+ *   - with no memory of the switch, so a LATER edit does not copy it either: the
+ *     card has more in-house ops of a name AND the Job Card more Outsource ones.
+ */
+export function hasJobOnlyOutsource(
+  cardOps: readonly { operation: string; opType: string }[],
+  jobOps: readonly { operation: string; opType: string }[],
+  switchedNow: readonly string[],
+): boolean {
+  const norm = (name: string): string => name.trim().toUpperCase();
+  const count = (
+    list: readonly { operation: string; opType: string }[],
+    name: string,
+    opType: string,
+  ): number => list.filter((o) => o.opType === opType && norm(o.operation) === name).length;
+  const switched = new Set(switchedNow.map(norm));
+  const cardInHouse = new Set(
+    cardOps.filter((o) => o.opType === 'process').map((o) => norm(o.operation)),
+  );
+  return [...cardInHouse].some(
+    (name) =>
+      count(cardOps, name, 'process') > count(jobOps, name, 'process') &&
+      (switched.has(name) || count(jobOps, name, 'outsource') > count(cardOps, name, 'outsource')),
+  );
 }
 
 /** The attributes of an EXISTING operation that can go for approval, in the

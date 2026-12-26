@@ -40,7 +40,7 @@ import type {
   ListVendorsQuery,
   ListVendorsResponse,
 } from '@innovic/shared';
-import { itemRevLabel } from '@innovic/shared';
+import { fmtOpSrNo, itemRevLabel } from '@innovic/shared';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
@@ -85,6 +85,7 @@ import {
   buildJcWriteInput,
   grandfatheredOspQcPairs,
   opsSequenceError,
+  opsSequenceOffender,
 } from '../lib/build-jc-write-input';
 import { routeCardWriteBackNote } from '../lib/jc-route-card-note';
 import { JcCreateDocsTable, type JcCreateDoc } from './jc-create-docs-table';
@@ -364,6 +365,9 @@ export function JobCardForm({
   const [ops, setOps] = useState<FormOp[]>([]);
   const [docs, setDocs] = useState<JcCreateDoc[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Bumped when Save is refused by the OSP → QC rule: re-mounts the hint, so it
+  // scrolls into view instead of a second copy showing.
+  const [seqRefusals, setSeqRefusals] = useState(0);
   const [uploading, setUploading] = useState(false);
   // Shown after a save that also wrote the item's Route Card.
   const [savedNote, setSavedNote] = useState<{
@@ -719,6 +723,9 @@ export function JobCardForm({
       return next;
     });
   };
+  const removeOp = (i: number): void => {
+    setOps((prev) => prev.filter((_, idx) => idx !== i));
+  };
   const addOp = (kind: 'process' | 'qc' | 'outsource' = 'process'): void => {
     setOps((prev) => [
       ...prev,
@@ -782,6 +789,7 @@ export function JobCardForm({
   const allowedPairs = useMemo(() => grandfatheredOspQcPairs([]), []);
   const startedIds = useMemo(() => new Set<string>(), []);
   const opsSequenceHint = opsSequenceError(ops, { allowedPairs, startedIds });
+  const offenderIdx = opsSequenceOffender(ops, { allowedPairs, startedIds });
 
   // Validation + payload build shared with the JC Status edit branch. Run on
   // every render so Save can say why it is off (the first message, the same
@@ -819,7 +827,8 @@ export function JobCardForm({
     setError(null);
     const result = buildInput();
     if (!result.ok) {
-      setError(result.error);
+      if (result.error === opsSequenceHint) setSeqRefusals((n) => n + 1);
+      else setError(result.error);
       return;
     }
     try {
@@ -916,7 +925,7 @@ export function JobCardForm({
         }
       >
         {draft.band}
-        {error ? (
+        {error && error !== opsSequenceHint ? (
           <Banner tone="error" role="alert">
             {error}
           </Banner>
@@ -942,8 +951,18 @@ export function JobCardForm({
           </Banner>
         ) : null}
         {opsSequenceHint ? (
-          <Banner tone="error" role="alert">
-            {opsSequenceHint}
+          <Banner key={`${seqRefusals}:${opsSequenceHint}`} tone="error" role="alert">
+            <span>{opsSequenceHint}</span>
+            {offenderIdx !== null ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ marginLeft: 'var(--sp-2)' }}
+                onClick={() => removeOp(offenderIdx)}
+              >
+                Remove Op {fmtOpSrNo(offenderIdx + 1)}
+              </button>
+            ) : null}
           </Banner>
         ) : null}
 
@@ -1408,7 +1427,7 @@ export function JobCardForm({
             vendorsLoading={vendorsFetching}
             onChange={setOp}
             onMove={moveOp}
-            onRemove={(i) => setOps((prev) => prev.filter((_, idx) => idx !== i))}
+            onRemove={removeOp}
           />
         ) : (
           <JcCreateDocsTable
