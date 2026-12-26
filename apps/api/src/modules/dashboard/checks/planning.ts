@@ -20,6 +20,8 @@
 //                       stays out of the menu badge (service.ts). The Planning
 //                       list's grnPlanPending filter selects the same lines.
 //                       Qty = To Plan, x2 / x3 = committed / order qty.
+//   plan_rev_link     — ADR-359: a Drawing Rev on screen with no Drawing
+//                       Register link behind it (line or its plan).
 //   plan_rc_approval  — personal/rows-route-card.ts rcPendingSql (new Route
 //                       Cards Pending Approval); its date is the card's
 //                       Created On (IST day), the status reads its age.
@@ -123,6 +125,44 @@ export function soLinesUnplannedSql(c: CheckCtx): SQL {
     ${jwLinesToPlanSql(c)}`;
 }
 
+/** ADR-359 — open order lines of MAKE items that show a Drawing Rev with no link
+ *  to the Drawing Register, or whose own plan lost the link. One row per line;
+ *  should always be 0 (0286 refuses new ones). */
+export function revLinkMissingSql(c: CheckCtx): SQL {
+  const half = (kind: 'so' | 'jw'): SQL => {
+    const so = kind === 'so';
+    const lines = sql.raw(so ? 'sales_order_lines' : 'job_work_order_lines');
+    const orders = sql.raw(so ? 'sales_orders' : 'job_work_orders');
+    const fk = sql.raw(so ? 'sales_order_id' : 'job_work_order_id');
+    const docDate = sql.raw(so ? 'so_date' : 'jw_date');
+    const planCol = sql.raw(so ? 'so_line_id' : 'jw_line_id');
+    return sql`
+    SELECT l.id::text AS row_key, h.id, h.code, ${kind}::text AS kind,
+           h.${docDate}::text AS doc_date, l.due_date::text AS due_date,
+           ${createdKey('h.created_at')} AS sort_key,
+           COALESCE(cl.name, h.customer_name)::text AS party,
+           i.code::text AS item_code, l.part_name::text AS item_name,
+           l.order_qty::numeric AS qty, l.uom::text AS uom,
+           NULL::numeric AS amount, h.created_by::text AS created_by,
+           (CASE WHEN l.due_date < ${c.today}::date THEN 1 ELSE 0 END)::int AS is_late,
+           (i.code || '/' || l.revision)::text AS x1, NULL::text AS x2, NULL::text AS x3
+    FROM public.${lines} l
+    JOIN public.${orders} h ON h.id = l.${fk} AND h.deleted_at IS NULL AND h.status = 'open'
+    JOIN public.items i ON i.id = l.item_id AND i.procurement_type = 'make'
+    LEFT JOIN public.clients cl ON cl.id = h.client_id AND cl.deleted_at IS NULL
+    WHERE h.company_id = ${c.cid}::uuid AND l.deleted_at IS NULL
+      AND l.status::text NOT IN ('closed', 'cancelled')
+      AND NULLIF(btrim(l.revision), '') IS NOT NULL
+      AND (l.item_revision_id IS NULL OR EXISTS (
+        SELECT 1 FROM public.plans p
+         WHERE p.${planCol} = l.id AND p.item_id = l.item_id AND p.deleted_at IS NULL
+           AND p.plan_status = 'planned' AND p.item_revision_id IS NULL))`;
+  };
+  return sql`${half('so')}
+    UNION ALL
+    ${half('jw')}`;
+}
+
 export const PLANNING_CHECKS: readonly CheckDef[] = [
   {
     key: 'plan_so_unplanned',
@@ -152,6 +192,18 @@ export const PLANNING_CHECKS: readonly CheckDef[] = [
     refCode: (r) => r.x1,
     dated: true,
     statusText: (r) => `Received ${r.x2} of ${r.x3}`,
+  },
+  {
+    key: 'plan_rev_link',
+    dept: 'planning',
+    label: 'Drawing Rev link missing',
+    head: ['SO No.', 'Drawing Rev', 'Due Date'],
+    href: '/planning',
+    query: revLinkMissingSql,
+    docHref: orderHref,
+    refCode: (r) => r.x1,
+    dated: true,
+    statusText: () => 'Link missing',
   },
   {
     key: 'plan_rc_approval',

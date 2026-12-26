@@ -117,6 +117,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Machined Shaft',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 10,
@@ -125,6 +126,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Bracket',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 5,
@@ -158,7 +160,14 @@ describe('job-work-orders service', () => {
       {
         header: { jwDate: '2026-05-03', customerName: 'Auto Code Co', clientId: firstClientId },
         lines: [
-          { partName: 'Auto', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+          {
+            partName: 'Auto',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
         ],
       },
       admin,
@@ -175,7 +184,14 @@ describe('job-work-orders service', () => {
         {
           header: { jwDate: '2026-05-03', customerName: 'Seq Co', clientId: firstClientId },
           lines: [
-            { partName: 'Seq', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+            {
+              partName: 'Seq',
+              clientPoLineNo: '1',
+              revision: '0',
+              itemId: firstItemId,
+              uom: 'NOS',
+              orderQty: 1,
+            },
           ],
         },
         admin,
@@ -196,7 +212,14 @@ describe('job-work-orders service', () => {
       {
         header: { code, jwDate: '2026-05-02', customerName: 'Dup Co', clientId: firstClientId },
         lines: [
-          { partName: 'X', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+          {
+            partName: 'X',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
         ],
       },
       admin,
@@ -206,7 +229,14 @@ describe('job-work-orders service', () => {
         {
           header: { code, jwDate: '2026-05-02', customerName: 'Dup Co', clientId: firstClientId },
           lines: [
-            { partName: 'X', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+            {
+              partName: 'X',
+              clientPoLineNo: '1',
+              revision: '0',
+              itemId: firstItemId,
+              uom: 'NOS',
+              orderQty: 1,
+            },
           ],
         },
         admin,
@@ -224,7 +254,14 @@ describe('job-work-orders service', () => {
             clientId: '00000000-0000-0000-0000-000000000000',
           },
           lines: [
-            { partName: 'X', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+            {
+              partName: 'X',
+              clientPoLineNo: '1',
+              revision: '0',
+              itemId: firstItemId,
+              uom: 'NOS',
+              orderQty: 1,
+            },
           ],
         },
         admin,
@@ -241,6 +278,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Line One',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 3,
@@ -248,6 +286,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Line Two',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 7,
@@ -282,6 +321,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'A',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 4,
@@ -290,6 +330,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'B',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 6,
@@ -334,7 +375,14 @@ describe('job-work-orders service', () => {
             drawingFilePath: 'test/adr311-drawing.pdf', // ADR-311: a new line needs a drawing file
             dueDate: '2026-06-01',
           },
-          { partName: 'L2', clientPoLineNo: '20', itemId: firstItemId, uom: 'NOS', orderQty: 5 },
+          {
+            partName: 'L2',
+            clientPoLineNo: '20',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 5,
+          },
         ],
       },
       admin,
@@ -364,7 +412,14 @@ describe('job-work-orders service', () => {
       {
         header: { code, jwDate: '2026-05-02', customerName: 'Before', clientId: firstClientId },
         lines: [
-          { partName: 'Stay', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 9 },
+          {
+            partName: 'Stay',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 9,
+          },
         ],
       },
       admin,
@@ -393,6 +448,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Keep+Update',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 10,
@@ -400,6 +456,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Drop Me',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 20,
@@ -419,6 +476,7 @@ describe('job-work-orders service', () => {
             id: keptId,
             partName: 'Keep+Updated',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 11,
@@ -426,6 +484,7 @@ describe('job-work-orders service', () => {
           {
             partName: 'Brand New',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 30,
@@ -460,8 +519,22 @@ describe('job-work-orders service', () => {
       {
         header: { code, jwDate: '2026-05-02', customerName: 'Goner', clientId: firstClientId },
         lines: [
-          { partName: 'L1', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
-          { partName: 'L2', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 2 },
+          {
+            partName: 'L1',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
+          {
+            partName: 'L2',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 2,
+          },
         ],
       },
       admin,
@@ -486,7 +559,14 @@ describe('job-work-orders service', () => {
           clientId: firstClientId,
         },
         lines: [
-          { partName: 'L1', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+          {
+            partName: 'L1',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
         ],
       },
       admin,
@@ -523,7 +603,14 @@ describe('job-work-orders service', () => {
             customerName: 'X',
           },
           lines: [
-            { partName: 'L', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+            {
+              partName: 'L',
+              clientPoLineNo: '1',
+              revision: '0',
+              itemId: firstItemId,
+              uom: 'NOS',
+              orderQty: 1,
+            },
           ],
         },
         noCompanyUser,
@@ -583,6 +670,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
           {
             partName: 'Pol Part',
             clientPoLineNo: '20',
+            revision: '0',
             remarks: 'urgent',
             itemId: firstItemId,
             uom: 'NOS',
@@ -606,6 +694,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
           {
             partName: 'Pol Part',
             clientPoLineNo: '20',
+            revision: '0',
             remarks: 'urgent',
             itemId: firstItemId,
             uom: 'NOS',
@@ -625,6 +714,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
             id: lineId,
             partName: 'Pol Part',
             clientPoLineNo: '21',
+            revision: '0',
             remarks: null,
             itemId: firstItemId,
             uom: 'NOS',
@@ -660,6 +750,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
           {
             partName: 'Keep Note',
             clientPoLineNo: '5',
+            revision: '0',
             remarks: 'keep me',
             itemId: firstItemId,
             uom: 'NOS',
@@ -678,6 +769,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
             id: created.lines[0]!.id,
             partName: 'Keep Note',
             clientPoLineNo: '5',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 1,
@@ -697,6 +789,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
           {
             partName: 'In Use',
             clientPoLineNo: '30',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 4,
@@ -729,6 +822,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
               id: lineId,
               partName: 'In Use',
               clientPoLineNo: '31',
+              revision: '0',
               remarks: 'customer moved the line',
               itemId: firstItemId,
               uom: 'NOS',
@@ -755,6 +849,7 @@ describe('JWSO line POL + Remarks (ADR-236)', () => {
           {
             partName: 'Searchable',
             clientPoLineNo: 'T031POLX9',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 1,
@@ -833,6 +928,7 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
         lines: lines.map((l) => ({
           partName: 'Gate Part',
           clientPoLineNo: l.pol,
+          revision: '0',
           itemId: firstItemId,
           uom: 'NOS' as const,
           orderQty: l.qty,
@@ -866,6 +962,7 @@ describe('JWSO edit-approval — in-use rule + line boxes', () => {
     ...(id ? { id } : {}),
     partName: 'Gate Part',
     clientPoLineNo: pol,
+    revision: '0',
     itemId: firstItemId,
     uom: 'NOS' as const,
     orderQty: qty,

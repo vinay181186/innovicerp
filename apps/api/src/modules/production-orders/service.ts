@@ -1549,6 +1549,7 @@ export async function createProductionOrderTx(
   await assertRouteCardMatchesPlanRev(tx, companyId, {
     itemId,
     itemLabel,
+    planId: plan.id,
     planItemRevisionId: plan.itemRevisionId ?? null,
     card: rc,
   });
