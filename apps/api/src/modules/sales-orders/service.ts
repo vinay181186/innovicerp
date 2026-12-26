@@ -78,6 +78,7 @@ import {
   resolveLineRevision,
   toRevChangeState,
 } from '../item-revisions/line-rev';
+import { restoreLinksInstead, restoreOrderRevLinks } from '../item-revisions/relink';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import {
@@ -2202,6 +2203,8 @@ export async function updateSalesOrderTx(
     if (input.milestones !== undefined) {
       await mergeMilestones(tx, id, companyId, input.milestones, user);
     }
+    // ADR-359 — a line or plan that lost its Drawing Register link gets it back.
+    await restoreOrderRevLinks(tx, user, companyId, 'so', id);
 
     // Re-read for response
     const updatedHdrRows = await tx
@@ -2332,7 +2335,8 @@ export async function updateSalesOrderOrStage(
         boxRowIds: { line: ids('lines'), ms: ids('milestones') },
       };
     },
-  );
+  ).catch((e: unknown) => restoreLinksInstead(e, user, companyId, 'so', id));
+  if (request === 'restored') return getSalesOrder(id, user);
   if (request) return { staged: true, request };
 
   // Not staged: the gate is off, or the SO was not in use when the engine
