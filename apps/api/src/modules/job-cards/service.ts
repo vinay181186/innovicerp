@@ -96,7 +96,12 @@ import {
 import { nextSeriesCode } from '../op-entry/osp-cascade';
 import { saveRouteCardForItem } from '../route-cards/service';
 import { recordRouteCardOutcome } from './route-card-outcome';
-import { readRouteCardSync, sendToRouteCardTx, toRouteCardOps } from './route-card-sync';
+import {
+  closeRouteCardNoticeTx,
+  readRouteCardSync,
+  sendToRouteCardTx,
+  toRouteCardOps,
+} from './route-card-sync';
 import {
   ActivityAction,
   type ActivityChange,
@@ -445,6 +450,8 @@ export async function getJobCard(id: string, user: AuthContext): Promise<JobCard
         -- ADR-282 — the card itself, for the live routing check (detail only).
         rc.id AS "routeCardId", rc.approval_status AS "routeCardApprovalStatus",
         rc.item_revision_id AS "routeCardItemRevisionId",
+        -- ADR-364 — someone closed the "Differs from Route Card" line (detail only).
+        jc.route_card_notice_closed_at AS "routeCardNoticeClosedAt",
         jc.id, jc.company_id AS "companyId", jc.code,
         jc.jc_date AS "jcDate", jc.item_id AS "itemId",
         jc.order_qty AS "orderQty", jc.priority,
@@ -615,6 +622,7 @@ export async function getJobCard(id: string, user: AuthContext): Promise<JobCard
         id,
         builtRevision: jc.routeCardBuiltRevision,
         notSent: jc.routeCardNotSent,
+        noticeClosed: row['routeCardNoticeClosedAt'] != null,
         cancelled: jc.cancelledAt !== null,
         itemRevisionId: jc.itemRevisionId,
       },
@@ -644,6 +652,18 @@ export async function sendJobCardToRouteCard(
     sendToRouteCardTx(tx, id, companyId, user),
   );
   return { ...(await getJobCard(id, user)), routeCardWriteBack };
+}
+
+/** ADR-364 — POST /job-cards/:id/close-route-card-notice. The same right as saving
+ *  a Job Card edit; answers with the card. The Route Card is not touched. */
+export async function closeRouteCardNotice(
+  id: string,
+  user: AuthContext,
+): Promise<JobCardListItem> {
+  await requireFormAccess(user, 'jc_create', 'edit');
+  const companyId = requireCompany(user);
+  await withUserContext(user, (tx) => closeRouteCardNoticeTx(tx, id, companyId, user));
+  return getJobCard(id, user);
 }
 
 // ─── Mappers ──────────────────────────────────────────────────────────────

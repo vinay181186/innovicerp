@@ -98,6 +98,13 @@ export async function jobCardsRoutes(app: FastifyInstance): Promise<void> {
     return service.sendJobCardToRouteCard(id, req.user);
   });
 
+  // ADR-364 — close the "Differs from Route Card" line; the Route Card stays as it is.
+  app.post('/job-cards/:id/close-route-card-notice', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    const { id } = idParamSchema.parse(req.params);
+    return service.closeRouteCardNotice(id, req.user);
+  });
+
   app.delete('/job-cards/:id', async (req, reply) => {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);

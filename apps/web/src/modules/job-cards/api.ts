@@ -291,6 +291,28 @@ export function useSendJobCardToRouteCard(id: string, saveKey?: SaveKey) {
   });
 }
 
+/** ADR-364 — Close the "Differs from Route Card" line on this Job Card. The Route
+ *  Card is not changed; the server answers with the card as it is now. */
+export function useCloseRouteCardNotice(id: string, saveKey?: SaveKey) {
+  const qc = useQueryClient();
+  return useMutation<JobCardListItem, Error, void>({
+    mutationFn: () =>
+      withSaveKey(saveKey, (headers) =>
+        apiFetch<JobCardListItem>(`/job-cards/${id}/close-route-card-notice`, {
+          method: 'POST',
+          json: {},
+          ...(headers ? { headers } : {}),
+        }),
+      ),
+    onSuccess: (updated) => {
+      qc.setQueryData(jobCardsKeys.detail(id), updated);
+      void qc.invalidateQueries({ queryKey: jobCardsKeys.detail(id) });
+      void qc.invalidateQueries({ queryKey: jobCardsKeys.lists() });
+      void qc.invalidateQueries({ queryKey: activityLogKeys.all });
+    },
+  });
+}
+
 export function useDeleteJobCard() {
   const qc = useQueryClient();
   return useMutation<void, Error, string>({
