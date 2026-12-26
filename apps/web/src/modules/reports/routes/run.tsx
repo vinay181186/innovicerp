@@ -5,15 +5,29 @@ import { Icon } from '@/ui/core';
 import { Link, createRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
-import { ApiError, apiDownload } from '@/lib/api';
+import { ApiError } from '@/lib/api';
+import { postExportLog } from '@/lib/excel-export';
+import { openReportSheet } from '@/lib/print/report-sheet';
+import { useTableLayoutReader } from '@/lib/use-table-layout';
+import { useMyCompany } from '@/modules/settings/api';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import '@/routes/static-data';
+import { exportLook, lookSheet } from '@/ui/data/excel-look';
+import { useToast } from '@/ui/feedback';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { fetchReportRun, reportRunParams, useReportList, useReportRun } from '../api';
+import { fetchReportRun, useReportList, useReportRun } from '../api';
 import { ReportFilterBar } from '../components/report-filter-bar';
-import { ReportGrid } from '../components/report-grid';
+import { ReportGrid, reportTableKey } from '../components/report-grid';
 import { ReportPageHeader } from '../components/report-page-header';
 import { downloadCsv, rowsToCsv } from '../lib/csv';
+import {
+  PRINT_MAX_ROWS,
+  type ReportView,
+  reportExportName,
+  reportFiltersInWords,
+  reportLook,
+  reportPrintSheet,
+} from '../lib/export';
 import { useReportAccess } from '../lib/report-access';
 import { stripBlanks } from '../lib/report-format';
 import { useReportPrefs } from '../lib/report-prefs';
@@ -75,19 +89,10 @@ function ReportRunPage() {
     grid.setPage(1);
   };
 
-  const [excelLoading, setExcelLoading] = useState(false);
-  const onExcel = async () => {
-    if (!slug) return;
-    // Every row (the server ignores a page on export), with the grid's sort
-    // and column filters — the file matches the screen.
-    const qs = reportRunParams(appliedFilters, grid.viewQuery).toString();
-    setExcelLoading(true);
-    try {
-      await apiDownload(`/reports/${slug}/export.xlsx${qs ? `?${qs}` : ''}`, {}, `${slug}.xlsx`);
-    } finally {
-      setExcelLoading(false);
-    }
-  };
+  const toast = useToast();
+  const { data: company } = useMyCompany();
+  const readLayout = useTableLayoutReader();
+  const [exporting, setExporting] = useState(false);
 
   // The server enforces the same rule: a 403 from the run call (access changed
   // since the list loaded) shows the same panel, not a raw error.
@@ -132,22 +137,61 @@ function ReportRunPage() {
     : definition.columns;
   const noRows = (data?.rowCount ?? 0) === 0;
 
-  // CSV = what the grid shows — its column filters and sort — over ALL
-  // pages: one unpaged call (no `_limit`), so the report runs once rather
-  // than once per 200-row chunk; the server caps a run at 10,000 rows.
-  const onCsv = async () => {
-    if (!data) return;
-    setExcelLoading(true);
+  // Print, Excel and CSV hold what the grid shows (its filters, column filters
+  // and sort) over ALL pages: one unpaged call (no `_limit`), so the report runs
+  // once; the server caps a run at 10,000 rows.
+  const withEveryRow = async (
+    make: (view: ReportView) => void | Promise<void>,
+    failed: string,
+  ): Promise<void> => {
+    if (exporting) return;
+    setExporting(true);
     try {
-      const all = await fetchReportRun(slug, appliedFilters, grid.viewQuery);
-      const csv = rowsToCsv(columns, all.rows);
-      const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-      downloadCsv(`${data.slug}-${stamp}.csv`, csv);
+      await make({
+        definition: { ...definition, rowLink },
+        columns,
+        data: await fetchReportRun(slug, appliedFilters, grid.viewQuery),
+        filters: appliedFilters,
+        colFilters: grid.viewQuery.colFilters ?? {},
+        layout: readLayout(reportTableKey(slug)),
+      });
+    } catch {
+      toast.error(failed);
     } finally {
-      setExcelLoading(false);
+      setExporting(false);
     }
   };
-  // Neither file may come from a stale result: Export is off while fetching.
+  const onPrint = (): void => {
+    const count = data?.rowCount ?? 0;
+    if (count > PRINT_MAX_ROWS) {
+      toast.info(
+        `${count.toLocaleString('en-IN')} rows are too many to print. Filter to ${PRINT_MAX_ROWS.toLocaleString('en-IN')} or fewer, or use Excel.`,
+      );
+      return;
+    }
+    void withEveryRow((view) => {
+      if (!openReportSheet(reportPrintSheet(view), company)) toast.error('Allow popups to print.');
+    }, 'Could not make the print. Try again.');
+  };
+  const onExcel = (): void =>
+    void withEveryRow(async (view) => {
+      const saved = await exportLook(reportExportName(view), [lookSheet(reportLook(view))]);
+      if (saved === null) return; // Save box cancelled: no file, no log.
+      void postExportLog({
+        listTitle: definition.title,
+        rowCount: view.data.rows.length,
+        filterSummary: reportFiltersInWords(view)
+          .map((f) => `${f.label} ${f.value}`)
+          .join(' · ')
+          .slice(0, 500),
+      });
+    }, 'Could not make the Excel file. Try again.');
+  const onCsv = (): void =>
+    void withEveryRow(
+      (view) => downloadCsv(`${reportExportName(view)}.csv`, rowsToCsv(columns, view.data.rows)),
+      'Could not make the CSV file. Try again.',
+    );
+  // Nothing may come from a stale result: Print and Export are off while fetching.
   const exportOff = noRows || isFetching;
 
   return (
@@ -169,6 +213,14 @@ function ReportRunPage() {
               <Icon name="refresh-cw" size={14} className={isFetching ? 'rpt-spin' : ''} />
               Refresh
             </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onPrint}
+              disabled={exportOff || exporting}
+            >
+              <Icon name="printer" size={14} /> Print
+            </button>
             {exportOff ? (
               <button
                 type="button"
@@ -180,23 +232,18 @@ function ReportRunPage() {
               </button>
             ) : (
               <ActionMenu
-                label={excelLoading ? 'Exporting…' : 'Export'}
+                label={exporting ? 'Preparing…' : 'Export'}
                 items={[
-                  {
-                    label: 'Excel',
-                    onClick: () => void onExcel(),
-                    disabled: excelLoading,
-                    title: excelLoading
-                      ? 'Preparing the file…'
-                      : 'Every row, with the column filters and sort on screen',
-                  },
-                  {
-                    label: 'CSV',
-                    onClick: () => void onCsv(),
-                    disabled: excelLoading,
-                    title: 'Every row, with the column filters and sort on screen',
-                  },
-                ]}
+                  { label: 'Excel', onClick: onExcel },
+                  { label: 'PDF', onClick: onPrint },
+                  { label: 'CSV', onClick: onCsv },
+                ].map((item) => ({
+                  ...item,
+                  disabled: exporting,
+                  title: exporting
+                    ? 'Preparing the file…'
+                    : 'Every row, with the column filters and sort on screen',
+                }))}
               />
             )}
           </>

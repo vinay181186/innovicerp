@@ -97,6 +97,8 @@ function valueOf<R>(c: DataTableColumn<R>, row: R, look: CellLook): string | num
   if (PERCENT.test(text)) return Number((Number(text.slice(0, -1)) / 100).toFixed(6));
   if (kind === 'date') {
     const shown = /^(\d\d)-(\d\d)-(\d{4})$/.exec(text);
+    // Excel has no date before 1900 (an old 0001-01-01 placeholder): kept as words.
+    if (shown && Number(shown[3]) < 1900) return text;
     if (shown) return new Date(`${shown[3]}-${shown[2]}-${shown[1]}T00:00:00Z`);
     const raw = c.filterValue?.(row);
     // Excel keeps no time zone: the India day, written as that day.
