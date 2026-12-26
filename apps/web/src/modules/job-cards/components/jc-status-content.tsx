@@ -65,7 +65,6 @@ import {
   useJobCardEditModel,
   useUpdateJobCard,
 } from '../api';
-import { useFactsCollapsed } from '../lib/jc-detail-sticky';
 import { jcOpsDigest } from '../lib/jc-ops-digest';
 import { endsWithPinnedFinalQc, isPinnedFinalQcOp } from '../lib/jc-pinned-final-qc';
 import { useJcDrawing } from '../lib/jc-drawing';
@@ -544,10 +543,10 @@ function JcStatusEditForm({
     return page;
   }, [vendorsData, ops, knownVendors]);
   const [error, setError] = useState<string | null>(null);
-  // ▴ Hide details / ▾ Show details — the detail page's own switch and its
-  // one setting (owner 2026-12-23: "same as View"), so hiding it on one page
-  // hides it on the other.
-  const [factsCollapsed, setFactsCollapsed] = useFactsCollapsed();
+  // ▴ Hide details / ▾ Show details — Edit always opens with the details
+  // hidden (owner 2026-12-26). Not remembered, and separate from the detail
+  // page's own setting, so using it here never changes that page.
+  const [factsCollapsed, setFactsCollapsed] = useState(true);
   // Which op rows have their ▸ detail open (keyed by each op's stable rowKey,
   // so it follows the op on Move up / down). A freshly added op opens, so its
   // tool / cost fields are in view.

@@ -1069,9 +1069,9 @@ committed and `origin/test` merged, run:
 `sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
 
 It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
-the site and checks it (about 3 minutes). Lint and the one-standard check (§25) run on the server
-beside the build. One update runs at a time; a failed check, build or migration leaves the old
-version running. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
+the site and checks it (about 3 minutes). One update runs at a time; a failed build or migration
+leaves the old version running. Typecheck, lint, format, the one-standard check (§25) and the unit
+tests run on GitHub after the push; a release stops unless they passed on its exact version. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
 brings the site to `origin/test`.
 
 `TEST_DATABASE_URL` in `erp/.env.local` is `localhost:15432`: open it first with
@@ -1281,7 +1281,7 @@ Typecheck, lint and build all passed. ADR-270.
 4. **A change across many screens:** open every changed screen on TEST, or run the page-open
    check (below), before calling it done.
 5. **The release stops on either check, before any migration or merge:**
-   - lint: `pnpm exec eslint src --quiet` in `apps/web` (runs on the server while TEST is built)
+   - lint: `pnpm exec eslint src --quiet` in `apps/web` (runs on GitHub after every push to `test`)
    - page-open: `pnpm exec playwright test -c playwright.page-open.config.ts` in `apps/web`
      (always TEST, read-only, needs `E2E_EMAIL` / `E2E_PASSWORD`)
 

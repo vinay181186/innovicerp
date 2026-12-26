@@ -7,9 +7,10 @@ on:
   pull_request:
     branches: [main]
 
-# Cancel superseded runs on the same branch / PR.
+# A pull request cancels its superseded runs. A pushed version always finishes: a release is
+# locked to one version, and a later push must not cancel the checks it waits for (ADR-357).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -65,7 +66,11 @@ jobs:
       - name: API unit tests (no database)
         run: pnpm --filter @innovic/api test:unit
 
+      # The one-standard check (§25) is in here. STANDARD_RELEASE_CHECK: a cleaned-up file whose
+      # frozen count was not lowered must not stop a release; a new bypass still does.
       - name: Web unit tests (no database)
+        env:
+          STANDARD_RELEASE_CHECK: '1'
         run: pnpm --filter @innovic/web test
 
       - name: Shared unit tests (no database)
