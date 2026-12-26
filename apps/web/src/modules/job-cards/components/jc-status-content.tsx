@@ -82,6 +82,7 @@ import {
   buildJcWriteInput,
   grandfatheredOspQcPairs,
   opsSequenceError,
+  opsSequenceOffender,
 } from '../lib/build-jc-write-input';
 import './jc-detail.css';
 import './jc-edit.css';
@@ -543,6 +544,9 @@ function JcStatusEditForm({
     return page;
   }, [vendorsData, ops, knownVendors]);
   const [error, setError] = useState<string | null>(null);
+  // Bumped when Save is refused by the OSP → QC rule: re-mounts the hint, so it
+  // scrolls into view instead of a second copy showing.
+  const [seqRefusals, setSeqRefusals] = useState(0);
   // ▴ Hide details / ▾ Show details — Edit always opens with the details
   // hidden (owner 2026-12-26). Not remembered, and separate from the detail
   // page's own setting, so using it here never changes that page.
@@ -788,11 +792,15 @@ function JcStatusEditForm({
     () => new Set(model.ops.filter((o) => o.hasStarted).map((o) => o.id)),
     [model.ops],
   );
-  const opsSequenceHint = opsSequenceError(ops, {
-    recoveryKind: jc.recoveryKind,
-    allowedPairs,
-    startedIds,
-  });
+  const sequenceOpts = { recoveryKind: jc.recoveryKind, allowedPairs, startedIds };
+  const opsSequenceHint = opsSequenceError(ops, sequenceOpts);
+  const offenderIdx = opsSequenceOffender(ops, sequenceOpts);
+  const offender = offenderIdx === null ? undefined : ops[offenderIdx];
+  // Same conditions as Remove in the row's ⋯ menu (jc-edit-op-row.tsx).
+  const canRemoveOffender =
+    offender !== undefined &&
+    !offender.hasStarted &&
+    !(endsWithPinnedFinalQc(ops) && offenderIdx === ops.length - 1);
 
   // The Order Qty caps the server enforces on this card (service.ts
   // updateJobCardTx), stated in the cell; a typed qty that breaks one turns
@@ -854,7 +862,8 @@ function JcStatusEditForm({
       startedIds,
     });
     if (!result.ok) {
-      setError(result.error);
+      if (result.error === opsSequenceHint) setSeqRefusals((n) => n + 1);
+      else setError(result.error);
       return;
     }
     const payload = result.payload;
@@ -1089,13 +1098,24 @@ function JcStatusEditForm({
         />
       ) : null}
 
-      {error ? <Banner tone="error">{error}</Banner> : null}
+      {error && error !== opsSequenceHint ? <Banner tone="error">{error}</Banner> : null}
       {addNoteText ? <Banner tone="success">{addNoteText}</Banner> : null}
       {/* The live "no QC directly after OSP" hint — the same message Save and
           the API raise. */}
       {opsSequenceHint ? (
-        <Banner tone="error" role="alert">
-          {opsSequenceHint}
+        <Banner key={`${seqRefusals}:${opsSequenceHint}`} tone="error" role="alert">
+          <span>{opsSequenceHint}</span>
+          {canRemoveOffender && offenderIdx !== null ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ marginLeft: 'var(--sp-2)' }}
+              onClick={() => removeOp(offenderIdx)}
+            >
+              {/* The stored number when there is one, as the message uses. */}
+              Remove Op {fmtOpSrNo(offender?.opSeq ?? offenderIdx + 1)}
+            </button>
+          ) : null}
         </Banner>
       ) : null}
 

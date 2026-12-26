@@ -14,7 +14,12 @@
 import { describe, expect, it } from 'vitest';
 import { ConflictError } from '../../lib/errors';
 import {
+  hasJobOnlyOutsource,
+  isJcOpDispatched,
   JC_OP_ADD_UNRESOLVED_MESSAGE,
+  jcOpMoveRefusal,
+  type JcOpMoveRow,
+  movedOpDispatchedSinceRead,
   proposedOpsForStagedKeys,
   stagedTerminalQcOpId,
   terminalQcOp,
@@ -445,5 +450,154 @@ describe('a LEGACY op:add index resolves to the operation it was built for', () 
     expect(proposed[2]?.id).toBe('fi');
     expect(() => withApprovedOpAdds(kept, proposed, [2])).toThrow(ConflictError);
     expect(() => withApprovedOpAdds(kept, proposed, [2])).toThrow(JC_OP_ADD_UNRESOLVED_MESSAGE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An op with a PR / PO but nothing sent may be renumbered by a step added or
+// removed; once a Delivery Challan is made its number is fixed.
+describe('isJcOpDispatched', () => {
+  const row = (outsourceStatus: string | null, sent = 0, returned = 0) => ({
+    outsourceStatus,
+    outsourceSentQty: sent,
+    outsourceReturnedQty: returned,
+  });
+
+  it('is false while only the PR / PO exists, and after the challan is cancelled', () => {
+    expect(isJcOpDispatched(row(null))).toBe(false);
+    expect(isJcOpDispatched(row('pr_raised'))).toBe(false);
+    expect(isJcOpDispatched(row('po_created', 0))).toBe(false);
+  });
+
+  it('is true for any sent or returned qty, or a sent / received status', () => {
+    expect(isJcOpDispatched(row('po_created', 1))).toBe(true);
+    expect(isJcOpDispatched(row('po_created', 0, 1))).toBe(true);
+    expect(isJcOpDispatched(row('sent'))).toBe(true);
+    expect(isJcOpDispatched(row('received'))).toBe(true);
+  });
+});
+
+describe('jcOpMoveRefusal', () => {
+  const row = (id: string, opSeq: number, extra: Partial<JcOpMoveRow> = {}): JcOpMoveRow => ({
+    id,
+    opSeq,
+    started: false,
+    committed: false,
+    dispatched: false,
+    ...extra,
+  });
+  const po = { committed: true };
+  const sent = { committed: true, dispatched: true };
+  const ids = (...list: Array<string | null>) => list.map((id) => ({ id }));
+
+  it('allows a PO op to move up when a step above it is removed', () => {
+    const rows = [row('a', 1), row('b', 2), row('c', 3, po), row('d', 4, po)];
+    expect(jcOpMoveRefusal('c', rows, ids('a', 'c', 'd'))).toBeNull();
+    expect(jcOpMoveRefusal('d', rows, ids('a', 'c', 'd'))).toBeNull();
+  });
+
+  it('allows a PO op to move down when a step is added above it', () => {
+    const rows = [row('a', 1), row('c', 2, po)];
+    expect(jcOpMoveRefusal('c', rows, ids('a', null, 'c'))).toBeNull();
+  });
+
+  it('refuses a dispatched op with the Delivery Challan reason', () => {
+    const rows = [row('a', 1), row('b', 2), row('c', 9, sent)];
+    expect(jcOpMoveRefusal('c', rows, ids('a', 'c'))).toBe(
+      'Cannot move Op 90 — a Delivery Challan is already made for it.',
+    );
+  });
+
+  it('refuses a started op, and names the logged work even when it is also dispatched', () => {
+    const rows = [row('a', 1), row('b', 2, { ...sent, started: true })];
+    expect(jcOpMoveRefusal('b', rows, ids('b'))).toBe(
+      'Cannot move Op 20 — it already has logged work.',
+    );
+  });
+
+  it('refuses an order swap involving a PO op', () => {
+    const both = [row('c', 1, po), row('d', 2, po)];
+    expect(jcOpMoveRefusal('c', both, ids('d', 'c'))).toBe(
+      'Cannot move Op 10 — its PR / PO exists. Cancel it first.',
+    );
+    // A plain op dragged across it is the same swap.
+    const plain = [row('a', 1), row('c', 2, po)];
+    expect(jcOpMoveRefusal('c', plain, ids('c', 'a'))).toContain('its PR / PO exists');
+  });
+
+  it('refuses a swap hidden behind a removal', () => {
+    const rows = [row('x', 1), row('y', 2), row('a', 3), row('c', 4, po)];
+    expect(jcOpMoveRefusal('c', rows, ids('c', 'a'))).toContain('its PR / PO exists');
+  });
+
+  it('says nothing about an op that keeps its number, is free, or is not submitted', () => {
+    const rows = [row('a', 1, sent), row('b', 2), row('c', 3)];
+    expect(jcOpMoveRefusal('a', rows, ids('a', 'c', 'b'))).toBeNull();
+    expect(jcOpMoveRefusal('b', rows, ids('a', 'c', 'b'))).toBeNull();
+    expect(jcOpMoveRefusal('a', rows, ids('b'))).toBeNull();
+  });
+});
+
+describe('movedOpDispatchedSinceRead — a challan issued while the save was running', () => {
+  const row = (outsourceSentQty: number, outsourceStatus = 'po_created') => ({
+    id: 'c',
+    opSeq: 3,
+    outsourceStatus,
+    outsourceSentQty,
+    outsourceReturnedQty: 0,
+  });
+
+  it('finds an op that is changing number and has gone out since', () => {
+    const hit = movedOpDispatchedSinceRead([row(0)], [row(5, 'sent')], new Map([['c', 2]]));
+    expect(hit?.opSeq).toBe(3);
+  });
+
+  it('ignores an op that keeps its number, was already sent, or is still not sent', () => {
+    const moved = new Map([['c', 2]]);
+    expect(
+      movedOpDispatchedSinceRead([row(0)], [row(5, 'sent')], new Map([['c', 3]])),
+    ).toBeUndefined();
+    expect(movedOpDispatchedSinceRead([row(5)], [row(5)], moved)).toBeUndefined();
+    expect(movedOpDispatchedSinceRead([row(0)], [row(0)], moved)).toBeUndefined();
+  });
+});
+
+describe('hasJobOnlyOutsource — Outsource for one Job Card is not copied to the Route Card', () => {
+  const p = (operation: string) => ({ operation, opType: 'process' });
+  const o = (operation: string) => ({ operation, opType: 'outsource' });
+  const card = [p('Turning'), p('Drilling'), o('Plating')];
+
+  it('holds back the save that makes the switch', () => {
+    const job = [p('Turning'), o('Drilling'), o('Plating')];
+    expect(hasJobOnlyOutsource(card, job, ['Drilling'])).toBe(true);
+  });
+
+  it('holds back a LATER save of the same Job Card, whatever the case or spacing', () => {
+    const job = [p('Turning'), o(' DRILLING '), o('Plating'), p('Deburring')];
+    expect(hasJobOnlyOutsource(card, job, [])).toBe(true);
+  });
+
+  it('holds back a switch that also renamed the operation', () => {
+    const job = [p('Turning'), o('Drilling at vendor'), o('Plating')];
+    expect(hasJobOnlyOutsource(card, job, ['Drilling'])).toBe(true);
+  });
+
+  it('lets ordinary changes through: added, removed, or an OSP op brought in-house', () => {
+    expect(hasJobOnlyOutsource(card, [...card, p('Deburring')], [])).toBe(false);
+    expect(hasJobOnlyOutsource(card, [...card, o('Heat Treatment')], [])).toBe(false);
+    expect(hasJobOnlyOutsource(card, [p('Turning'), o('Plating')], [])).toBe(false);
+    expect(hasJobOnlyOutsource(card, [p('Turning'), p('Drilling'), p('Plating')], [])).toBe(false);
+  });
+
+  it('lets it through once the Route Card holds the op as Outsource', () => {
+    const sentCard = [p('Turning'), o('Drilling')];
+    const job = [p('Turning'), o('Drilling'), p('Deburring')];
+    expect(hasJobOnlyOutsource(sentCard, job, ['Drilling'])).toBe(false);
+  });
+
+  it('counts repeated names: one of two switched is held back, a card split is not', () => {
+    const job = [p('Milling'), o('Milling')];
+    expect(hasJobOnlyOutsource([p('Milling'), p('Milling')], job, [])).toBe(true);
+    expect(hasJobOnlyOutsource([p('Milling'), o('Milling')], job, ['Milling'])).toBe(false);
   });
 });
