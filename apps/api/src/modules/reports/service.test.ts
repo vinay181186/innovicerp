@@ -61,6 +61,7 @@ describe('reports service', () => {
       'nc-by-so-jc',
       'nc-register-all',
       'nc-summary-by-reason',
+      'op-qty-status',
       'open-order-rev-mismatch',
       'open-po-ageing',
       'operator-productivity',

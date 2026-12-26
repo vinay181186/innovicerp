@@ -1,0 +1,224 @@
+// JC Operation Qty Status (ADR-360, owner 2026-12-26) — where every piece of an
+// open Job Card is right now: one row per operation that holds pieces, one
+// column per stage. A piece is counted once, so for a Job Card
+//   Σ Total at this Op = JC Qty − finished − scrapped.
+// Quantities are v_jc_op_status's; nothing is calculated a second way here.
+// The row rules live in op-qty-status-rows.ts (no database, unit-tested).
+
+import { fmtOpSrNo } from '@innovic/shared';
+import { sql } from 'drizzle-orm';
+import { loadAtVendorByOp } from '../../../lib/at-vendor';
+import { drawingRevOf } from '../../../lib/drawing-rev';
+import { jcOpenSql } from '../../../lib/jc-open-sql';
+import { polSql } from '../../../lib/pol';
+import { OPEN_HOLD } from '../../qc-holds/service';
+import type { RegisteredReport } from '../registry';
+import {
+  buildOpQtyRows,
+  OP_QTY_COLUMNS,
+  OP_QTY_STAGES,
+  type OpQtyFacts,
+  opQtyStageKey,
+  WORK_PLACES,
+} from './op-qty-status-rows';
+import {
+  enumFilter,
+  likeFilter,
+  numCell,
+  REPORT_ROW_CAP,
+  textCell,
+  type SqlRow,
+} from './report-helpers';
+
+export const opQtyStatusReport: RegisteredReport = {
+  definition: {
+    slug: 'op-qty-status',
+    title: 'JC Operation Qty Status',
+    description:
+      'Where the quantity of every open Job Card is now, operation by operation. Incoming QC = received from the vendor, QC not done; In-process QC = QC pending on the Job Card. Pieces sent to a rework Job Card show on that Job Card only.',
+    group: 'Production',
+    dept: 'production',
+    rowLink: { column: 'jc_code', route: '/job-cards/$id', idKey: 'jc_id' },
+    filters: [
+      { key: 'so', label: 'SO No.', kind: 'text', placeholder: 'SO or JWSO No.' },
+      { key: 'item', label: 'Item', kind: 'text', placeholder: 'Item code or name' },
+      { key: 'jc', label: 'JC No.', kind: 'text', placeholder: 'Job Card No.' },
+      { key: 'operation', label: 'Operation', kind: 'text', placeholder: 'Operation' },
+      { key: 'place', label: 'OSP / In-house', kind: 'enum', options: [...WORK_PLACES] },
+      {
+        key: 'party',
+        label: 'Vendor / Machine',
+        kind: 'text',
+        placeholder: 'Vendor or machine',
+      },
+      { key: 'stage', label: 'Stage', kind: 'enum', options: OP_QTY_STAGES.map((s) => s.label) },
+    ],
+    columns: OP_QTY_COLUMNS,
+  },
+  async run({ tx, companyId, filters }) {
+    const so = likeFilter(filters['so']);
+    const item = likeFilter(filters['item']);
+    const jc = likeFilter(filters['jc']);
+    const operation = likeFilter(filters['operation']);
+    const place = enumFilter(filters['place'], WORK_PLACES);
+    const party = filters['party']?.trim().toLowerCase() ?? '';
+    const stage = opQtyStageKey(filters['stage']);
+
+    const result = await tx.execute(sql`
+      WITH open_jc AS (
+        SELECT jc.id FROM public.job_cards jc
+        WHERE jc.company_id = ${companyId}::uuid AND ${jcOpenSql('jc')}
+      ),
+      op_po AS (
+        SELECT o.id AS jc_op_id, o.outsource_po_line_id AS po_line_id
+        FROM public.jc_ops o JOIN open_jc ON open_jc.id = o.job_card_id
+        WHERE o.deleted_at IS NULL AND o.outsource_po_line_id IS NOT NULL
+        UNION
+        SELECT l.jc_op_id, l.purchase_order_line_id
+        FROM public.jc_op_po_lines l
+        JOIN public.jc_ops o ON o.id = l.jc_op_id AND o.deleted_at IS NULL
+        JOIN open_jc ON open_jc.id = o.job_card_id
+        WHERE l.deleted_at IS NULL
+      ),
+      op_vendor AS (
+        SELECT op_po.jc_op_id, string_agg(DISTINCT ve.name, ', ' ORDER BY ve.name) AS names
+        FROM op_po
+        JOIN public.purchase_order_lines pol ON pol.id = op_po.po_line_id AND pol.deleted_at IS NULL
+        JOIN public.purchase_orders po ON po.id = pol.purchase_order_id
+          AND po.deleted_at IS NULL AND po.status <> 'cancelled'
+        JOIN public.vendors ve ON ve.id = po.vendor_id
+        GROUP BY op_po.jc_op_id
+      ),
+      op_hold AS (
+        SELECT qh.jc_op_id, SUM(qh.hold_qty) AS qty
+        FROM public.qc_holds qh
+        WHERE qh.company_id = ${companyId}::uuid AND qh.jc_op_id IS NOT NULL AND ${OPEN_HOLD}
+        GROUP BY qh.jc_op_id
+      ),
+      grn_hold AS (
+        SELECT op_po.jc_op_id, SUM(qh.hold_qty) AS qty
+        FROM public.qc_holds qh
+        JOIN public.goods_receipt_note_lines gl
+          ON gl.id = qh.goods_receipt_note_line_id AND gl.deleted_at IS NULL
+        JOIN op_po ON op_po.po_line_id = gl.purchase_order_line_id
+        WHERE qh.company_id = ${companyId}::uuid AND ${OPEN_HOLD}
+        GROUP BY op_po.jc_op_id
+      ),
+      -- Rejected pieces still on this operation. With the vendor on a return
+      -- challan = At Vendor / Incoming QC; on an open rework Job Card = that
+      -- card's own rows. Neither is counted here again.
+      op_nc AS (
+        SELECT nc.jc_op_id, SUM(GREATEST(0,
+          CASE
+            WHEN nc.disposition = 'return_to_vendor' AND nc.delivery_challan_id IS NOT NULL
+              THEN nc.rejected_qty - COALESCE(nc.rtv_sent_qty, 0)
+            WHEN nc.disposition = 'rework' AND nc.child_job_card_id IS NULL
+              THEN nc.rejected_qty - COALESCE(nc.rework_done_qty, 0)
+            ELSE nc.rejected_qty - nc.cleared_qty - nc.failed_qty
+          END)) AS qty
+        FROM public.nc_register nc
+        WHERE nc.company_id = ${companyId}::uuid
+          AND nc.deleted_at IS NULL
+          AND nc.jc_op_id IS NOT NULL
+          AND nc.status NOT IN ('closed', 'cancelled')
+          AND NOT EXISTS (SELECT 1 FROM open_jc WHERE open_jc.id = nc.child_job_card_id)
+        GROUP BY nc.jc_op_id
+      )
+      SELECT
+        o.id                                         AS jc_op_id,
+        jc.id                                        AS jc_id,
+        jc.code                                      AS jc_code,
+        jc.order_qty                                 AS jc_qty,
+        COALESCE(so.code, jwo.code)                  AS so_code,
+        ${polSql('sol', 'jwl')}                      AS client_po_line_no,
+        (it.code
+          || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
+                                                     AS item_code,
+        o.op_seq                                     AS op_seq,
+        o.operation                                  AS operation,
+        v.op_type::text                              AS op_type,
+        COALESCE(op_vendor.names, ve.name, o.outsource_vendor_text) AS vendor_name,
+        COALESCE(m.code, o.machine_code_text)        AS machine_code,
+        v.available                                  AS available,
+        v.rework_pending_qty                         AS rework_pending,
+        w.ready_to_send_qty                          AS ready_to_send,
+        v.in_qc_qty                                  AS in_qc,
+        v.qc_pending                                 AS qc_pending,
+        COALESCE(op_hold.qty, 0)                     AS op_hold,
+        COALESCE(grn_hold.qty, 0)                    AS grn_hold,
+        COALESCE(op_nc.qty, 0)                       AS nc_open
+      FROM open_jc
+      JOIN public.job_cards jc ON jc.id = open_jc.id
+      JOIN public.jc_ops o ON o.job_card_id = jc.id AND o.deleted_at IS NULL
+      JOIN public.v_jc_op_status v ON v.jc_op_id = o.id
+      LEFT JOIN public.v_osp_wip w ON w.jc_op_id = o.id
+      LEFT JOIN op_vendor ON op_vendor.jc_op_id = o.id
+      LEFT JOIN op_hold ON op_hold.jc_op_id = o.id
+      LEFT JOIN grn_hold ON grn_hold.jc_op_id = o.id
+      LEFT JOIN op_nc ON op_nc.jc_op_id = o.id
+      LEFT JOIN public.vendors ve ON ve.id = o.outsource_vendor_id
+      LEFT JOIN public.machines m ON m.id = o.machine_id AND m.deleted_at IS NULL
+      LEFT JOIN public.items it ON it.id = jc.item_id
+      LEFT JOIN public.sales_order_lines sol
+        ON sol.id = jc.source_so_line_id AND sol.deleted_at IS NULL
+      LEFT JOIN public.sales_orders so
+        ON so.id = sol.sales_order_id AND so.deleted_at IS NULL
+      LEFT JOIN public.job_work_order_lines jwl
+        ON jwl.id = jc.source_jw_line_id AND jwl.deleted_at IS NULL
+      LEFT JOIN public.job_work_orders jwo
+        ON jwo.id = jwl.job_work_order_id AND jwo.deleted_at IS NULL
+      WHERE (v.input_avail > 0 OR v.at_vendor_qty > 0 OR op_nc.qty > 0)
+        ${so ? sql`AND COALESCE(so.code, jwo.code, '') ILIKE ${so}` : sql``}
+        ${item ? sql`AND (COALESCE(it.code, '') ILIKE ${item} OR COALESCE(it.name, '') ILIKE ${item})` : sql``}
+        ${jc ? sql`AND jc.code ILIKE ${jc}` : sql``}
+        ${operation ? sql`AND o.operation ILIKE ${operation}` : sql``}
+      ORDER BY jc.created_at DESC, jc.id, o.op_seq
+    `);
+    const raw = result as unknown as SqlRow[];
+    const atVendor = await loadAtVendorByOp(tx, companyId, [
+      ...new Set(raw.map((r) => String(r['jc_id']))),
+    ]);
+
+    const rows = raw.flatMap((r) => {
+      const facts: OpQtyFacts = {
+        opType: String(r['op_type']),
+        vendor: textCell(r['vendor_name']),
+        machine: textCell(r['machine_code']),
+        available: numCell(r['available']),
+        reworkPending: numCell(r['rework_pending']),
+        readyToSend: numCell(r['ready_to_send']),
+        atVendor: atVendor.get(String(r['jc_op_id'])) ?? 0,
+        inQc: numCell(r['in_qc']),
+        qcPending: numCell(r['qc_pending']),
+        opHold: numCell(r['op_hold']),
+        grnHold: numCell(r['grn_hold']),
+        ncOpen: numCell(r['nc_open']),
+      };
+      return buildOpQtyRows(facts).map((q) => ({
+        so_code: textCell(r['so_code']),
+        client_po_line_no: textCell(r['client_po_line_no']),
+        item_code: textCell(r['item_code']),
+        jc_code: String(r['jc_code'] ?? ''),
+        jc_id: String(r['jc_id']),
+        jc_qty: numCell(r['jc_qty']),
+        op_no: fmtOpSrNo(numCell(r['op_seq'])),
+        operation: textCell(r['operation']),
+        ...q,
+      }));
+    });
+
+    // Capped after the filters (open Job Cards bound the read), so a filter never
+    // misses an old Job Card.
+    return {
+      columns: opQtyStatusReport.definition.columns,
+      rows: rows
+        .filter(
+          (r) =>
+            (!place || r.osp_in_house === place) &&
+            (!party || r.vendor_machine.toLowerCase().includes(party)) &&
+            (!stage || r[stage] > 0),
+        )
+        .slice(0, REPORT_ROW_CAP),
+    };
+  },
+};
