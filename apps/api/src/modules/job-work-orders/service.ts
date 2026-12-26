@@ -80,6 +80,7 @@ import {
   resolveLineRevision,
   toRevChangeState,
 } from '../item-revisions/line-rev';
+import { restoreLinksInstead, restoreOrderRevLinks } from '../item-revisions/relink';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
 import { rehearseInSavepoint } from '../document-edits/line-boxes';
 import { assertBomUsableForJobWork, cascadeBomToJwLine } from '../bom-master/cascade';
@@ -1542,6 +1543,8 @@ export async function updateJobWorkOrderTx(
     });
     // ADR-203 rule 7: header status follows the lines.
     await recomputeJwHeaderStatus(tx, id, user.id);
+    // ADR-359 — a line or plan that lost its Drawing Register link gets it back.
+    await restoreOrderRevLinks(tx, user, companyId, 'jw', id);
 
     const updatedHdrRows = await tx
       .select({
@@ -1649,7 +1652,11 @@ export async function updateJobWorkOrderOrStage(
       const lines = (target.doc['lines'] as Array<{ id: string }> | undefined) ?? [];
       return { ...input, boxItemCodes, boxRowIds: { line: lines.map((l) => l.id) } };
     },
-  );
+  ).catch((e: unknown) => restoreLinksInstead(e, user, companyId, 'jw', id));
+  if (request === 'restored') {
+    const showMoney = await canSeeFormPrice(user, 'jw_create');
+    return withUserContext(user, (tx) => loadJobWorkOrderDetail(tx, id, companyId, showMoney));
+  }
   if (request) return { staged: true, request };
 
   // Not staged: the gate is off, or the JWSO was not in use when the engine

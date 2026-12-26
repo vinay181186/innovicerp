@@ -17952,9 +17952,11 @@ because its Rev text had not changed. Live: 6 open JWSO lines and their 6 plans;
 
 1. **Repair (0285).** The two lines whose Rev the owner confirmed, and their plans, get the link. The
    other four open lines wait for the Rev the owner reads off the drawing. Closed and cancelled orders stay.
-2. **Every save links.** `linkUnlinkedRev` (item-revisions/line-rev.ts): a line saved with a Rev and no
-   link gets it, with its plans. Not on a finished line, nor one with a PRO / Job Card (that work and its
-   stock were booked without a Rev).
+2. **Every save repairs.** `restoreOrderRevLinks` (item-revisions/relink.ts) runs at the end of every
+   SO / JWSO save on the stored Rev: the line, its plans and their blank RM. It never fails or delays the
+   save: a line whose work is already made / bought / booked / sent keeps no link (its stock has no Rev)
+   while its plans get theirs, an Obsolete Rev is left, and a plan held by someone else is left for the
+   next save. With edit approval ON an unchanged save repairs directly instead of "Nothing to approve".
 3. **The database refuses a lost link (0286).** Order line of a MAKE item: a new or changed open line needs
    the link, and an existing link cannot be removed while the Rev stays. A plan cannot be without the link
    its own order line has. An unrelated edit of an old unlinked row still saves.

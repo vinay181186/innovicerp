@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../../db/client';
 import {
   activityLog,
+  approvalConfig,
   clients,
   itemRevisionChanges,
   itemRevisions,
@@ -38,6 +39,7 @@ import {
   createJobWorkOrder,
   getJobWorkOrder,
   updateJobWorkOrder,
+  updateJobWorkOrderOrStage,
 } from '../job-work-orders/service';
 import { createProductionOrder } from '../production-orders/service';
 
@@ -166,9 +168,9 @@ const line = async (id: string) =>
 const plan = async (id: string) => (await db.select().from(plans).where(eq(plans.id, id)))[0]!;
 
 /** The JWSO form's save, nothing changed. */
-async function saveOrder(o: { jwId: string; lineId: string }) {
+async function saveOrder(o: { jwId: string; lineId: string }, save = updateJobWorkOrder) {
   const d = await getJobWorkOrder(o.jwId, admin);
-  return updateJobWorkOrder(
+  return save(
     o.jwId,
     {
       header: {},
@@ -261,6 +263,8 @@ beforeAll(async () => {
       itemId: makeItem,
       itemRevisionId: rev0,
       approvalStatus: 'approved',
+      rawMaterialGradeText: '42CRM04',
+      rawMaterialSizeText: 'FORGING',
     })
     .returning({ id: routeCards.id });
   card0 = rc!.id;
@@ -281,7 +285,12 @@ describe('ADR-359 Drawing Rev link on order lines and plans', () => {
     expect((await errorOf(makePro(o.planId))).message).toBe(REV_LINK_MISSING_MESSAGE);
     await saveOrder(o);
     expect((await line(o.lineId)).itemRevisionId).toBe(rev0);
-    expect((await plan(o.planId)).itemRevisionId).toBe(rev0);
+    // The plan also gets the raw material it could not read while unlinked.
+    expect(await plan(o.planId)).toMatchObject({
+      itemRevisionId: rev0,
+      rawMaterialGradeText: '42CRM04',
+      rawMaterialSizeText: 'FORGING',
+    });
     expect((await makePro(o.planId, 2)).code).toBeTruthy();
     expect((await errorOf(makePro(o.planId, 2))).message).toMatch(/pending|Pending|1/);
     expect((await makePro(o.planId, 1)).code).toBeTruthy();
@@ -335,7 +344,10 @@ describe('ADR-359 Drawing Rev link on order lines and plans', () => {
 
   it('a save against a PRO: the PRO is on Rev 0 or refused, never on a blank Rev', async () => {
     const o = await brokenOrder();
-    const [, pro] = await Promise.allSettled([saveOrder(o), makePro(o.planId)]);
+    const [save, pro] = await Promise.allSettled([saveOrder(o), makePro(o.planId)]);
+    // The save never waits for the plan, so it is never the one killed.
+    expect(save.status).toBe('fulfilled');
+    await saveOrder(o);
     expect((await plan(o.planId)).itemRevisionId).toBe(rev0);
     if (pro.status === 'rejected') {
       expect((pro.reason as Error).message).toBe(REV_LINK_MISSING_MESSAGE);
@@ -345,6 +357,59 @@ describe('ADR-359 Drawing Rev link on order lines and plans', () => {
         .from(productionOrders)
         .where(eq(productionOrders.id, pro.value.id));
       expect(row!.r).toBe(rev0);
+    }
+  }, 180_000);
+
+  it('edit approval ON: an unchanged save still puts the link back', async () => {
+    const o = await brokenOrder();
+    const staged = updateJobWorkOrderOrStage as typeof updateJobWorkOrder;
+    const where = eq(approvalConfig.companyId, admin.companyId!);
+    const [cfg] = await db.select().from(approvalConfig).where(where).limit(1);
+    if (!cfg) throw new Error('approval_config row missing on TEST');
+    await db.update(approvalConfig).set({ docEditApproval: true }).where(where);
+    try {
+      await saveOrder(o, staged);
+      expect((await line(o.lineId)).itemRevisionId).toBe(rev0);
+      expect((await plan(o.planId)).itemRevisionId).toBe(rev0);
+      // Nothing left to repair: the usual answer again.
+      expect((await errorOf(saveOrder(o, staged))).message).toBe('Nothing changed to approve.');
+    } finally {
+      await db.update(approvalConfig).set({ docEditApproval: cfg.docEditApproval }).where(where);
+    }
+  }, 180_000);
+
+  it('only the plan lost its link: saving the order repairs the plan', async () => {
+    const o = await brokenOrder();
+    await db
+      .update(jobWorkOrderLines)
+      .set({ itemRevisionId: rev0 })
+      .where(eq(jobWorkOrderLines.id, o.lineId));
+    await saveOrder(o);
+    expect((await plan(o.planId)).itemRevisionId).toBe(rev0);
+  }, 180_000);
+
+  it('pieces already returned without a Rev: the line stays unlinked, its plan is repaired', async () => {
+    const o = await brokenOrder();
+    await db
+      .update(jobWorkOrderLines)
+      .set({ returnedQty: 1 })
+      .where(eq(jobWorkOrderLines.id, o.lineId));
+    await saveOrder(o);
+    expect((await line(o.lineId)).itemRevisionId).toBeNull();
+    expect((await plan(o.planId)).itemRevisionId).toBe(rev0);
+    expect((await makePro(o.planId, 2)).code).toBeTruthy();
+  }, 180_000);
+
+  it('an Obsolete Rev never blocks the save', async () => {
+    const o = await brokenOrder();
+    const setStatus = (releaseStatus: 'obsolete' | 'unverified') =>
+      db.update(itemRevisions).set({ releaseStatus }).where(eq(itemRevisions.id, rev0));
+    await setStatus('obsolete');
+    try {
+      await saveOrder(o);
+      expect((await line(o.lineId)).itemRevisionId).toBeNull();
+    } finally {
+      await setStatus('unverified');
     }
   }, 180_000);
 

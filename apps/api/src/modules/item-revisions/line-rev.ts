@@ -522,68 +522,6 @@ async function logRevReasonOnly(
   );
 }
 
-/**
- * ADR-359 — the line shows a Rev but has no link to the Drawing Register (0234
- * removed it from JWSO lines on Rev 0). A save that sends the same Rev puts the
- * link back, on the line and on its plans. Null = nothing to link: no Rev sent,
- * a Buy item, a finished line, or one with a Production Order / Job Card (that
- * work and its stock were booked without a Rev, so it is left as it is).
- */
-async function linkUnlinkedRev(
-  tx: DbTransaction,
-  user: AuthContext,
-  companyId: string,
-  input: LineRevInput,
-  st: StoredLineRev,
-): Promise<LineRevResult | null> {
-  if (st.itemRevisionId || !st.itemId || norm(input.rev) === null) return null;
-  const lineTable = sql.raw(input.kind === 'so' ? 'sales_order_lines' : 'job_work_order_lines');
-  const planCol = sql.raw(input.kind === 'so' ? 'so_line_id' : 'jw_line_id');
-  const jcCol = sql.raw(input.kind === 'so' ? 'source_so_line_id' : 'source_jw_line_id');
-  // Plans first (lock order above): a Production Order is raised under its
-  // plan's lock, so none can appear between this check and the link.
-  await tx.execute(sql`
-    SELECT id FROM public.plans
-     WHERE company_id = ${companyId}::uuid AND deleted_at IS NULL AND ${planCol} = ${st.id}::uuid
-     ORDER BY id FOR UPDATE`);
-  const open = (await tx.execute(sql`
-    SELECT 1 FROM public.${lineTable} l
-     WHERE l.id = ${st.id}::uuid AND l.status::text NOT IN ('closed', 'cancelled')
-       AND NOT EXISTS (SELECT 1 FROM public.job_cards jc
-                        WHERE jc.${jcCol} = l.id AND jc.item_id = l.item_id AND jc.deleted_at IS NULL)
-       AND NOT EXISTS (SELECT 1 FROM public.production_orders po
-                         JOIN public.plans p ON p.id = po.plan_id
-                        WHERE p.${planCol} = l.id AND p.item_id = l.item_id
-                          AND p.deleted_at IS NULL AND po.deleted_at IS NULL)`)) as unknown as unknown[];
-  if (open.length === 0) return null;
-  const r = await resolveItemRevision(tx, user, companyId, {
-    itemId: st.itemId,
-    rev: input.rev,
-    drawingNo: input.sentDrawingNo,
-    sourceType: input.kind === 'so' ? 'so_line' : 'jw_line',
-    sourceRef: `${input.docCode} ln ${input.lineNo}`,
-  });
-  if (!r) return null;
-  await applyLineRevChange(tx, user, companyId, {
-    kind: input.kind,
-    orderId: input.orderId,
-    docCode: input.docCode,
-    lineId: st.id,
-    lineNo: input.lineNo,
-    itemId: st.itemId,
-    fromId: null,
-    toId: r.id,
-    revTextChanged: false,
-  });
-  await fillRevDrawingNo(tx, companyId, r.id, input.sentDrawingNo);
-  return {
-    touched: true,
-    itemRevisionId: r.id,
-    drawingFilePath: r.drawingFilePath ?? norm(st.drawingFilePath),
-    registerDrawingNo: r.drawingNo,
-  };
-}
-
 export async function resolveLineRevision(
   tx: DbTransaction,
   user: AuthContext,
@@ -634,8 +572,6 @@ export async function resolveLineRevision(
     normalizeRevision(input.rev ?? '') !== normalizeRevision(st.revision ?? '');
   const storedFile = norm(st.drawingFilePath);
   if (!itemChanged && !revChanged) {
-    const linked = await linkUnlinkedRev(tx, user, companyId, input, st);
-    if (linked) return linked;
     await fillRevDrawingNo(tx, companyId, st.itemRevisionId, lineDrawingNo);
     return untouched;
   }

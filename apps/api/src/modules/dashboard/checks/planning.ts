@@ -127,7 +127,9 @@ export function soLinesUnplannedSql(c: CheckCtx): SQL {
 
 /** ADR-359 — open order lines of MAKE items that show a Drawing Rev with no link
  *  to the Drawing Register, or whose own plan lost the link. One row per line;
- *  should always be 0 (0286 refuses new ones). */
+ *  should always be 0 (0286 refuses new ones, saving the order repairs one). A
+ *  line whose work began without a Rev keeps no link (relink.ts), so it is left
+ *  out. */
 export function revLinkMissingSql(c: CheckCtx): SQL {
   const half = (kind: 'so' | 'jw'): SQL => {
     const so = kind === 'so';
@@ -136,6 +138,8 @@ export function revLinkMissingSql(c: CheckCtx): SQL {
     const fk = sql.raw(so ? 'sales_order_id' : 'job_work_order_id');
     const docDate = sql.raw(so ? 'so_date' : 'jw_date');
     const planCol = sql.raw(so ? 'so_line_id' : 'jw_line_id');
+    const jcCol = sql.raw(so ? 'source_so_line_id' : 'source_jw_line_id');
+    const outQty = sql.raw(so ? 'dispatched_qty' : 'returned_qty');
     return sql`
     SELECT l.id::text AS row_key, h.id, h.code, ${kind}::text AS kind,
            h.${docDate}::text AS doc_date, l.due_date::text AS due_date,
@@ -153,7 +157,17 @@ export function revLinkMissingSql(c: CheckCtx): SQL {
     WHERE h.company_id = ${c.cid}::uuid AND l.deleted_at IS NULL
       AND l.status::text NOT IN ('closed', 'cancelled')
       AND NULLIF(btrim(l.revision), '') IS NOT NULL
-      AND (l.item_revision_id IS NULL OR EXISTS (
+      AND ((l.item_revision_id IS NULL
+            AND l.${outQty} = 0
+            AND NOT EXISTS (SELECT 1 FROM public.job_cards jc
+                             WHERE jc.${jcCol} = l.id AND jc.item_id = l.item_id AND jc.deleted_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM public.production_orders po JOIN public.plans pp ON pp.id = po.plan_id
+                             WHERE pp.${planCol} = l.id AND pp.item_id = l.item_id
+                               AND pp.deleted_at IS NULL AND po.deleted_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM public.so_stock_reservations b
+                             WHERE b.so_line_id = l.id AND b.deleted_at IS NULL
+                               AND b.status IN ('active', 'partially_consumed')))
+        OR EXISTS (
         SELECT 1 FROM public.plans p
          WHERE p.${planCol} = l.id AND p.item_id = l.item_id AND p.deleted_at IS NULL
            AND p.plan_status = 'planned' AND p.item_revision_id IS NULL))`;
