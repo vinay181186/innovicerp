@@ -111,7 +111,8 @@ export function findQcDirectlyAfterOutsource(
 export function qcAfterOutsourceMessage(i: number, ops?: ReadonlyArray<SequencedOp>): string {
   const qcSeq = ops?.[i]?.opSeq ?? i + 1;
   const ospSeq = ops?.[i - 1]?.opSeq ?? i;
-  return `Op ${fmtOpSrNo(qcSeq)} (QC) cannot directly follow Op ${fmtOpSrNo(ospSeq)} (OSP). Only TPI may directly follow an outsource step — the vendor's work is inspected at Incoming QC when it comes back. Add a manufacturing operation between them, or make this a TPI step.`;
+  const qc = fmtOpSrNo(qcSeq);
+  return `Op ${qc} (QC) cannot directly follow Op ${fmtOpSrNo(ospSeq)} (OSP). Remove Op ${qc} — the vendor's work is inspected at Incoming QC when it comes back. Only TPI may directly follow an outsource step.`;
 }
 
 /** Convenience: the message for the first violation, or null when clean. */
