@@ -47,6 +47,7 @@ import { jwsoBalanceReport } from './definitions/jwso-balance';
 import { unplannedSoLinesReport } from './definitions/unplanned-so-lines';
 import { designHoursVsEstimateReport } from './definitions/design-hours-vs-estimate';
 import { wipByOperationReport } from './definitions/wip-by-operation';
+import { opQtyStatusReport } from './definitions/op-qty-status';
 import { machineUtilisationReport } from './definitions/machine-utilisation';
 import { machineProductionReport } from './definitions/machine-production';
 import { receivableAgeingReport } from './definitions/receivable-ageing';
@@ -110,6 +111,8 @@ export const REPORTS: Record<string, RegisteredReport> = {
   [unplannedSoLinesReport.definition.slug]: unplannedSoLinesReport,
   [designHoursVsEstimateReport.definition.slug]: designHoursVsEstimateReport,
   [wipByOperationReport.definition.slug]: wipByOperationReport,
+  // ADR-360 (owner 2026-12-26) — where every piece is, stage by stage.
+  [opQtyStatusReport.definition.slug]: opQtyStatusReport,
   [machineUtilisationReport.definition.slug]: machineUtilisationReport,
   // F4 (owner 2026-11-30) — Machine-wise Production.
   [machineProductionReport.definition.slug]: machineProductionReport,
