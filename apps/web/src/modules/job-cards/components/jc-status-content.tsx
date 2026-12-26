@@ -3,8 +3,8 @@
 // VIEW mode (the read-only status page, laid out to the owner-approved
 // jobcard-detail-mockup.html) lives in jc-status-view.tsx. EDIT mode below is
 // the SAME page — same header line, same banners, same fact block, same one
-// filling panel of operations — with the editable fields as inputs in their
-// cells (owner, 2026-10-06: "jobcard detail page mockup is ok — apply to JC
+// filling panel of operations — with the header's editable fields as inputs in
+// their cells (owner, 2026-10-06: "jobcard detail page mockup is ok — apply to JC
 // edit"; screen-layout rule 8: Create, Edit and View share one grid and one
 // sequence, only the controls differ). Precedent: production-orders/routes/
 // edit.tsx.
@@ -17,8 +17,8 @@
 //              Code, Due Date, Priority, Order Qty and Remarks as inputs
 //   notes      save error · outsource-balance result · op added · the
 //              "no QC directly after OSP" hint
-//   panel      Operations — jc-edit-ops-table.tsx, one editable row per op,
-//              the rest behind ▸
+//   panel      Operations — jc-edit-ops-table.tsx, one read-only row per op;
+//              the Operation name opens its fields (jc-edit-op-popup.tsx)
 //
 // The save is unchanged: buildJcWriteInput + useUpdateJobCard, the same
 // payload (source / date / drawing / raw material / QC docs carried through
@@ -71,7 +71,8 @@ import { useJcDrawing } from '../lib/jc-drawing';
 import { toastRouteCardWriteBack } from '../lib/jc-route-card-note';
 import { JcEditFactBlock, jcEditQtyRule } from './jc-edit-fact-block';
 import { JcFactStrip } from './jc-fact-strip';
-import type { JcOpEditValues } from './jc-edit-op-row';
+import { JcEditOpPopup } from './jc-edit-op-popup';
+import { addBelowBlockedReason, type JcOpEditValues, type JcOpKind } from './jc-edit-op-row';
 import { JcEditOpsTable } from './jc-edit-ops-table';
 import { OutsourceBalanceModal } from './outsource-balance-modal';
 import { RecoveryBanner } from './jc-recovery-banner';
@@ -551,18 +552,22 @@ function JcStatusEditForm({
   // hidden (owner 2026-12-26). Not remembered, and separate from the detail
   // page's own setting, so using it here never changes that page.
   const [factsCollapsed, setFactsCollapsed] = useState(true);
-  // Which op rows have their ▸ detail open (keyed by each op's stable rowKey,
-  // so it follows the op on Move up / down). A freshly added op opens, so its
-  // tool / cost fields are in view.
-  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
-  const toggleOpen = (key: string): void =>
-    setOpenKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  const [balanceOpIdx, setBalanceOpIdx] = useState<number | null>(null);
+  // The op whose pop-up is open, AS IT WAS when the pop-up opened on it (what
+  // Undo changes puts back); null = closed. The live op is found by its rowKey,
+  // never by position, so a move or a restored draft cannot switch the op under
+  // the pop-up.
+  const [openedOp, setOpenedOp] = useState<EditOp | null>(null);
+  const openedIdx = openedOp ? ops.findIndex((o) => o.rowKey === openedOp.rowKey) : -1;
+  const opened = ops[openedIdx];
+  // The op is gone (removed, or a draft came back over it): close for good, so
+  // the pop-up does not reopen by itself if the op returns.
+  useEffect(() => {
+    if (openedOp && !opened) setOpenedOp(null);
+  }, [openedOp, opened]);
+  // The op whose outsource-balance pop-up is open, by rowKey.
+  const [balanceKey, setBalanceKey] = useState<string | null>(null);
+  const balanceIdx = ops.findIndex((o) => o.rowKey === balanceKey);
+  const balanceOp = ops[balanceIdx];
   // Friendly "op line added — fill it in" feedback. addNote identifies the row
   // that was added (by its rowKey) and what it still needs. The banner names NO
   // Op number: a row added here has no stored op_seq, the Op No. cell shows an
@@ -617,18 +622,17 @@ function JcStatusEditForm({
     return m;
   }, [logs]);
 
-  const setOp = (i: number, patch: Partial<EditOp>): void => {
-    setOps((prev) => prev.map((o, idx) => (idx === i ? { ...o, ...patch } : o)));
+  const setOp = (key: string, patch: Partial<EditOp>): void => {
+    setOps((prev) => prev.map((o) => (o.rowKey === key ? { ...o, ...patch } : o)));
   };
 
   // Picking a machine seeds the row's group from that machine's master group
   // when the Group box is still empty (SO Planning / Route Card parity).
-  const onOpMachineChange = (i: number, code: string): void => {
+  const onOpMachineChange = (op: EditOp, code: string): void => {
     const match = machines.find((m) => m.code.toUpperCase() === code.trim().toUpperCase());
-    const current = ops[i];
-    setOp(i, {
+    setOp(op.rowKey, {
       machineCode: code,
-      ...(current && current.machineGroupId == null && match?.machineGroupId
+      ...(op.machineGroupId == null && match?.machineGroupId
         ? { machineGroupId: match.machineGroupId }
         : {}),
     });
@@ -636,13 +640,10 @@ function JcStatusEditForm({
 
   // Picking a group narrows the row's machine list; a machine already picked that
   // is NOT in the new group is cleared, only when the mismatch is PROVEN.
-  const onOpGroupChange = (i: number, groupId: string | null): void => {
-    const current = ops[i];
-    const machine = current?.machineCode
-      ? machines.find((m) => m.code === current.machineCode)
-      : undefined;
+  const onOpGroupChange = (op: EditOp, groupId: string | null): void => {
+    const machine = op.machineCode ? machines.find((m) => m.code === op.machineCode) : undefined;
     const mismatch = groupId != null && machine != null && machine.machineGroupId !== groupId;
-    setOp(i, {
+    setOp(op.rowKey, {
       machineGroupId: groupId,
       ...(mismatch ? { machineCode: '' } : {}),
     });
@@ -654,17 +655,17 @@ function JcStatusEditForm({
   // no group yet — exactly as Route Card does.
   useEffect(() => {
     if (!machines.length) return;
+    const fillGroup = (o: EditOp): EditOp => {
+      if (o.opType !== 'process' || o.machineGroupId != null || !o.machineCode) return o;
+      const m = machines.find((x) => x.code === o.machineCode);
+      return m?.machineGroupId ? { ...o, machineGroupId: m.machineGroupId } : o;
+    };
     setOps((prev) => {
-      let changed = false;
-      const next = prev.map((o) => {
-        if (o.opType !== 'process' || o.machineGroupId != null || !o.machineCode) return o;
-        const m = machines.find((x) => x.code === o.machineCode);
-        if (!m?.machineGroupId) return o;
-        changed = true;
-        return { ...o, machineGroupId: m.machineGroupId };
-      });
-      return changed ? next : prev;
+      const next = prev.map(fillGroup);
+      return next.some((o, i) => o !== prev[i]) ? next : prev;
     });
+    // Nobody typed this, so it must not count as a change to undo.
+    setOpenedOp((prev) => prev && fillGroup(prev));
   }, [machines]);
 
   // A swap must never displace a trailing system-added Final Inspection
@@ -725,7 +726,13 @@ function JcStatusEditForm({
     const last = list[list.length - 1];
     return endsWithPinnedFinalQc(list) && last && !last.hasStarted ? list.length - 1 : list.length;
   };
-  const addOp = (kind: 'process' | 'qc' | 'outsource' = 'process'): void => {
+  // `belowKey` (the ⋯ menu's Add … Below) puts the new op under that one instead.
+  const addOp = (kind: JcOpKind, belowKey?: string): void => {
+    if (belowKey !== undefined) {
+      // The rule the menu greys with, again at the source.
+      const at = ops.findIndex((o) => o.rowKey === belowKey);
+      if (at < 0 || addBelowBlockedReason(ops, at)) return;
+    }
     // ADR-227: a routing whose trailing Final Inspection has LOGGED WORK has
     // nowhere left to put a new operation — before it renumbers a started op
     // ("Cannot move Op N — it already has logged work.") and after it displaces
@@ -738,32 +745,30 @@ function JcStatusEditForm({
     const last = ops[ops.length - 1];
     if (endsWithPinnedFinalQc(ops) && last?.hasStarted) return;
     const rowKey = nextEditOpRowKey();
+    const newOp: EditOp = {
+      rowKey,
+      // OSP ops carry no machine (T32b); QC parks on the QC lane.
+      machineGroupId: null,
+      machineCode: '',
+      operation: '',
+      opType: kind,
+      cycleTimeMin: 0,
+      program: '',
+      toolNo: '',
+      toolDetails: '',
+      qcRequired: kind === 'qc',
+      outsourceVendorCode: '',
+      outsourceCost: 0,
+      hasStarted: false,
+      available: 0,
+    };
     setOps((prev) => {
-      const at = addOpInsertIndex(prev);
-      return [
-        ...prev.slice(0, at),
-        {
-          rowKey,
-          // OSP ops carry no machine (T32b); QC parks on the QC lane.
-          machineGroupId: null,
-          machineCode: '',
-          operation: '',
-          opType: kind,
-          cycleTimeMin: 0,
-          program: '',
-          toolNo: '',
-          toolDetails: '',
-          qcRequired: kind === 'qc',
-          outsourceVendorCode: '',
-          outsourceCost: 0,
-          hasStarted: false,
-          available: 0,
-        },
-        ...prev.slice(at),
-      ];
+      const below = prev.findIndex((o) => o.rowKey === belowKey);
+      const at = below < 0 ? addOpInsertIndex(prev) : below + 1;
+      return [...prev.slice(0, at), newOp, ...prev.slice(at)];
     });
-    // The new row opens, so nothing it needs is hidden behind ▸.
-    setOpenKeys((prev) => new Set(prev).add(rowKey));
+    // Its pop-up opens at once: the row itself has nothing to type in.
+    setOpenedOp(newOp);
     const kindLabel = kind === 'qc' ? 'QC' : kind === 'outsource' ? 'Outsource' : 'Machining';
     const need =
       kind === 'qc'
@@ -823,6 +828,8 @@ function JcStatusEditForm({
   });
 
   const onSave = async (): Promise<void> => {
+    // A refused save is explained on the page, so the pop-up must not cover it.
+    setOpenedOp(null);
     // Same gates as the Save button — Ctrl+S cannot slip past them: saving,
     // an edit already waiting (or that check / the Production Order lookup
     // still loading), a stopped order, a qty the server would refuse.
@@ -1130,48 +1137,66 @@ function JcStatusEditForm({
         ops={ops}
         enrichedById={enrichedById}
         flowOps={opFlow.data?.ops ?? []}
-        logsByOp={logsByOp}
-        shared={{
-          machines,
-          machineOptions,
-          machineGroupCodeById,
-          onMachineSearch: setMachineSearch,
-          vendorOptions,
-          onVendorSearch: setVendorSearch,
-          vendorsLoading: vendorsFetching,
-        }}
-        openKeys={openKeys}
+        machines={machines}
+        vendors={vendorOptions}
         flashKey={flashKey}
         newRowRef={newRowRef}
-        onToggle={toggleOpen}
+        onOpen={(key) => setOpenedOp(ops.find((o) => o.rowKey === key) ?? null)}
         onAdd={addOp}
-        onChange={setOp}
-        onMachineChange={onOpMachineChange}
-        onGroupChange={onOpGroupChange}
         onMove={moveOp}
         onRemove={removeOp}
-        onOutsourceBalance={(i) => setBalanceOpIdx(i)}
       />
 
-      {balanceOpIdx !== null && ops[balanceOpIdx]?.id ? (
+      {opened && openedOp ? (
+        <JcEditOpPopup
+          op={opened}
+          before={openedOp}
+          enriched={opened.id ? enrichedById.get(opened.id) : undefined}
+          flow={opFlow.data?.ops.find((f) => f.jcOpId === opened.id)}
+          logs={opened.id ? (logsByOp.get(opened.id) ?? []).slice(0, 3) : []}
+          pickers={{
+            machines,
+            machineOptions,
+            machineGroupCodeById,
+            onMachineSearch: setMachineSearch,
+            vendorOptions,
+            onVendorSearch: setVendorSearch,
+            vendorsLoading: vendorsFetching,
+          }}
+          isPinnedFinalQc={endsWithPinnedFinalQc(ops) && openedIdx === ops.length - 1}
+          isFirst={openedIdx === 0}
+          isLast={openedIdx === ops.length - 1}
+          onChange={(patch) => setOp(opened.rowKey, patch)}
+          onMachineChange={(code) => onOpMachineChange(opened, code)}
+          onGroupChange={(gid) => onOpGroupChange(opened, gid)}
+          onOutsourceBalance={() => {
+            setOpenedOp(null);
+            setBalanceKey(opened.rowKey);
+          }}
+          onStep={(dir) => setOpenedOp(ops[openedIdx + dir] ?? openedOp)}
+          onSave={() => void onSave()}
+          onClose={() => setOpenedOp(null)}
+        />
+      ) : null}
+
+      {balanceOp?.id ? (
         <OutsourceBalanceModal
           jcId={id}
           jcCode={model.code}
-          opId={ops[balanceOpIdx]!.id!}
-          opSeq={enrichedById.get(ops[balanceOpIdx]!.id!)?.opSeq ?? balanceOpIdx + 1}
-          operation={ops[balanceOpIdx]!.operation}
+          opId={balanceOp.id}
+          opSeq={enrichedById.get(balanceOp.id)?.opSeq ?? balanceIdx + 1}
+          operation={balanceOp.operation}
           itemCode={itemCode}
           itemRevision={docDrawingRev(jc)}
-          available={ops[balanceOpIdx]!.available}
-          defaultVendorCode={ops[balanceOpIdx]!.outsourceVendorCode}
-          onClose={() => setBalanceOpIdx(null)}
+          available={balanceOp.available}
+          defaultVendorCode={balanceOp.outsourceVendorCode}
+          onClose={() => setBalanceKey(null)}
           onDone={(qtyDone) => {
-            const idx = balanceOpIdx;
-            const op = ops[idx];
-            if (op) setOp(idx, { available: Math.max(0, op.available - qtyDone) });
-            const seq = (op?.id ? enrichedById.get(op.id)?.opSeq : undefined) ?? idx + 1;
+            setOp(balanceOp.rowKey, { available: Math.max(0, balanceOp.available - qtyDone) });
+            const seq =
+              (balanceOp.id ? enrichedById.get(balanceOp.id)?.opSeq : undefined) ?? balanceIdx + 1;
             toast.ok(`Outsource PR raised for ${qtyDone} pcs (Op ${fmtOpSrNo(seq)}).`);
-            setBalanceOpIdx(null);
+            setBalanceKey(null);
           }}
         />
       ) : null}
