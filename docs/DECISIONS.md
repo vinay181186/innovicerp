@@ -17934,3 +17934,37 @@ The owner wants the JWSO Line / Qty Status report (ADR-333, ADR-356) for Sales O
   matched with the same item on an ordinary SO line.
 - A bought SO line is not handled: with a plan it reads RC Pending and never reaches a Job Card stage; with only its
   own purchase request it reads Not Planned. No live SO line is a bought item today (checked 2026-12-25).
+
+## ADR-359: A Drawing Rev always carries its Drawing Register link (owner 2026-12-26)
+
+**Date:** 2026-12-26
+**Status:** Accepted
+
+### Context
+
+PLN-0093 and PLN-0096 (IN-JW-00016) had approved Rev 0 Route Cards but Create Production Order said
+"No Route Card for 01037968/0". Migration 0234 (31-Oct) had unlinked every JWSO line on Rev '0', and its
+plans, taking '0' for a server default. The screen kept showing 0 (the line's text) while the link
+(`item_revision_id`) that the Route Card is matched on was blank. Saving the line again changed nothing,
+because its Rev text had not changed. Live: 6 open JWSO lines and their 6 plans; no SO line.
+
+### Decision
+
+1. **Repair (0285).** The two lines whose Rev the owner confirmed, and their plans, get the link. The
+   other four open lines wait for the Rev the owner reads off the drawing. Closed and cancelled orders stay.
+2. **Every save links.** `linkUnlinkedRev` (item-revisions/line-rev.ts): a line saved with a Rev and no
+   link gets it, with its plans. Not on a finished line, nor one with a PRO / Job Card (that work and its
+   stock were booked without a Rev).
+3. **The database refuses a lost link (0286).** Order line of a MAKE item: a new or changed open line needs
+   the link, and an existing link cannot be removed while the Rev stays. A plan cannot be without the link
+   its own order line has. An unrelated edit of an old unlinked row still saves.
+4. **No automatic '0'.** A new JWSO line without a Rev is refused by the server, as the form already does.
+   A stored 0 means the drawing says 0.
+5. **Seen early.** Home › Planning check "Drawing Rev link missing" (should be 0), and Create Production
+   Order names the lost link instead of a missing Route Card.
+
+### Consequences
+
+- The strict match rule is unchanged: a Rev 3 plan still needs a Rev 3 Route Card.
+- A later migration that unlinks a line or a plan stops with an error instead of passing silently.
+- The API test harness is let through the guard (as in 0149); rev-link.test.ts turns it on.

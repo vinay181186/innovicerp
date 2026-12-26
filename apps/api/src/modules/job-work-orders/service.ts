@@ -1139,6 +1139,18 @@ export async function ensureJwRmItem(
   });
 }
 
+/** ADR-359 — a new JWSO line needs its Drawing Rev; the server never writes a
+ *  '0' of its own, so a stored 0 always means the drawing says 0. */
+function requireLineRev(lineNo: number, rev: string | undefined): string {
+  const v = normalizeRevision(rev ?? '');
+  if (v === '') {
+    throw new ValidationError(
+      `Ln ${lineNo}: enter the Drawing Rev — the revision printed on the customer's drawing.`,
+    );
+  }
+  return v;
+}
+
 export async function createJobWorkOrder(
   input: CreateJobWorkOrderInput,
   user: AuthContext,
@@ -1223,15 +1235,15 @@ export async function createJobWorkOrder(
       const lineValues: Array<typeof jobWorkOrderLines.$inferInsert> = [];
       for (const [i, l] of input.lines.entries()) {
         const rm = await resolveRm(l.itemId);
-        // Item + Drawing Rev register (0232). A line with no typed Rev (the
-        // '0' default below) registers nothing — item_revision_id stays null.
+        // Item + Drawing Rev register (0232) — links the line to ABC/<rev>.
+        const revision = requireLineRev(i + 1, l.revision);
         const lr = await resolveLineRevision(tx, user, companyId, {
           kind: 'jw',
           orderId: header.id,
           docCode: code,
           lineNo: i + 1,
           itemId: l.itemId,
-          rev: l.revision,
+          rev: revision,
           sentFile: l.drawingFilePath,
           sentDrawingNo: l.drawingNo,
           stored: null,
@@ -1246,11 +1258,9 @@ export async function createJobWorkOrder(
           partName: l.partName,
           material: l.material ?? null,
           drawingNo: l.drawingNo ?? null,
-          // The customer's drawing Rev, exactly as the user typed it (0120).
-          // OPTIONAL on the input, because the server paths that raise a JWSO
-          // line without asking a human have no Rev to give; those land on '0',
-          // the column's DB default. ADR-177: stored upper-cased.
-          revision: l.revision !== undefined ? normalizeRevision(l.revision) : '0',
+          // The customer's drawing Rev, exactly as the user typed it (0120),
+          // upper-cased (ADR-177). ADR-359: never filled in by the server.
+          revision,
           drawingFilePath: lr.drawingFilePath ?? null,
           itemRevisionId: lr.itemRevisionId,
           ...(l.drawingNo ? {} : lr.registerDrawingNo ? { drawingNo: lr.registerDrawingNo } : {}),
@@ -1970,7 +1980,7 @@ async function mergeLines(
           docCode: p.jwCode,
           lineNo: startFrom + i,
           itemId: l.itemId,
-          rev: l.revision,
+          rev: requireLineRev(startFrom + i, l.revision),
           sentFile: l.drawingFilePath,
           sentDrawingNo: l.drawingNo,
           stored: null,
@@ -1991,9 +2001,8 @@ async function mergeLines(
         partName: l.partName,
         material: l.material ?? null,
         drawingNo: l.drawingNo ?? null,
-        // Same as the create path: the Rev the user typed, or '0' when nobody
-        // was asked. ADR-177: stored upper-cased.
-        revision: l.revision !== undefined ? normalizeRevision(l.revision) : '0',
+        // Same as the create path: the Rev the user typed.
+        revision: requireLineRev(lineNo, l.revision),
         drawingFilePath: lr.drawingFilePath ?? null,
         itemRevisionId: lr.itemRevisionId,
         ...(l.drawingNo ? {} : lr.registerDrawingNo ? { drawingNo: lr.registerDrawingNo } : {}),

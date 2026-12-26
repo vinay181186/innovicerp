@@ -288,6 +288,7 @@ describe('phase 2 departments', () => {
     expect(plan).toEqual([
       'plan_so_unplanned',
       'plan_pgrn_received',
+      'plan_rev_link',
       'plan_rc_approval',
       'prod_rc_pending',
     ]);
