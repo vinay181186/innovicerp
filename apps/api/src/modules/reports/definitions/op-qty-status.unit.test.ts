@@ -23,11 +23,12 @@ const facts = (over: Partial<OpQtyFacts>): OpQtyFacts => ({
 });
 
 describe('JC Operation Qty Status', () => {
-  it("shows the owner's 17 columns in the owner's order", () => {
+  it("shows the owner's 18 columns in the owner's order", () => {
     expect(OP_QTY_COLUMNS.map((c) => c.label)).toEqual([
       'SO No.',
       'POL',
       'Item Code',
+      'Item Name',
       'JC No.',
       'JC Qty',
       'Op No.',

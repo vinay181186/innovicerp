@@ -18,11 +18,12 @@ export const OP_QTY_STAGES = [
 ] as const;
 export type OpQtyStageKey = (typeof OP_QTY_STAGES)[number]['key'];
 
-/** The owner's 17 columns, in the owner's order. */
+/** The owner's 18 columns, in the owner's order. */
 export const OP_QTY_COLUMNS: ReportColumn[] = [
   { key: 'so_code', label: 'SO No.', type: 'text' },
   { key: 'client_po_line_no', label: 'POL', type: 'text' },
   { key: 'item_code', label: 'Item Code', type: 'text' },
+  { key: 'item_name', label: 'Item Name', type: 'text' },
   { key: 'jc_code', label: 'JC No.', type: 'text' },
   // Repeats on every operation of the card, so it is never totalled.
   { key: 'jc_qty', label: 'JC Qty', type: 'number', sum: false },
