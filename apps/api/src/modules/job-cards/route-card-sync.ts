@@ -1,5 +1,6 @@
 // ADR-282 — a Job Card against its Route Card: its routing as route-card ops, the
-// live "does it differ" check for the detail read, and Send to Route Card.
+// live "does it differ" check for the detail read, Send to Route Card, and closing
+// the "Differs from Route Card" line (ADR-364).
 
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import {
@@ -155,7 +156,8 @@ async function sendBlockedReason(
 
 /** The Job Card detail's live check (ADR-282). Null when there is no card. A Job
  *  Card on an older Rev never reads as different unless it held a change back:
- *  the card has moved on, not the Job Card. */
+ *  the card has moved on, not the Job Card. `closed` (ADR-364) only says someone
+ *  closed the line: the other three mean the same either way. */
 export async function readRouteCardSync(
   tx: DbTransaction,
   companyId: string,
@@ -164,6 +166,7 @@ export async function readRouteCardSync(
     id: string;
     builtRevision: number | null;
     notSent: boolean;
+    noticeClosed: boolean;
     cancelled: boolean;
     itemRevisionId: string | null;
   },
@@ -174,9 +177,14 @@ export async function readRouteCardSync(
     approvalStatus: string;
     itemRevisionId: string | null;
   } | null,
-): Promise<{ differs: boolean; canSend: boolean; blockedReason: string | null } | null> {
+): Promise<{
+  differs: boolean;
+  canSend: boolean;
+  blockedReason: string | null;
+  closed: boolean;
+} | null> {
   if (!card) return null;
-  const same = { differs: false, canSend: false, blockedReason: null };
+  const same = { differs: false, canSend: false, blockedReason: null, closed: false };
   if (!jc.notSent && jc.builtRevision !== card.currentRevision) return same;
   // Compared on both paths: a flag set for a blank raw-material half, or a card
   // edited since to read the same, is not a different routing.
@@ -193,10 +201,16 @@ export async function readRouteCardSync(
       differs: true,
       canSend: false,
       blockedReason: waiting ? `Route Card ${card.code} has a change waiting for approval.` : null,
+      closed: jc.noticeClosed,
     };
   }
   const blockedReason = await sendBlockedReason(tx, companyId, user, jc, card);
-  return { differs: true, canSend: blockedReason === null, blockedReason };
+  return {
+    differs: true,
+    canSend: blockedReason === null,
+    blockedReason,
+    closed: jc.noticeClosed,
+  };
 }
 
 /**
@@ -297,4 +311,67 @@ export async function sendToRouteCardTx(
     user,
   );
   return writeBack;
+}
+
+/**
+ * Close the "Differs from Route Card" line for everyone (ADR-364), in the caller's
+ * transaction. Only job_cards is locked and written: the Route Card and
+ * route_card_not_sent stay as they are, so Send to Route Card is still possible. A
+ * second click, or a second user, finds it closed and writes nothing.
+ */
+export async function closeRouteCardNoticeTx(
+  tx: DbTransaction,
+  id: string,
+  companyId: string,
+  user: AuthContext,
+): Promise<void> {
+  const jc = (
+    await tx
+      .select({
+        code: jobCards.code,
+        routeCardId: jobCards.routeCardId,
+        noticeClosedAt: jobCards.routeCardNoticeClosedAt,
+        cancelledAt: jobCards.cancelledAt,
+        deletedAt: jobCards.deletedAt,
+      })
+      .from(jobCards)
+      .where(and(eq(jobCards.id, id), eq(jobCards.companyId, companyId)))
+      .limit(1)
+      .for('update')
+  )[0];
+  // A cancelled Job Card has deleted_at stamped too, so it is told apart first.
+  if (!jc || (jc.deletedAt && !jc.cancelledAt)) {
+    throw new NotFoundError('Job Card not found. It may have been moved to Trash.');
+  }
+  if (jc.cancelledAt) throw new ConflictError('This Job Card is cancelled.');
+  if (jc.noticeClosedAt) return;
+  if (!jc.routeCardId) throw new ConflictError(`${jc.code} has no Route Card.`);
+  const card = (
+    await tx
+      .select({ code: routeCards.code })
+      .from(routeCards)
+      .where(and(eq(routeCards.id, jc.routeCardId), eq(routeCards.companyId, companyId)))
+      .limit(1)
+  )[0];
+  if (!card) throw new ConflictError(`${jc.code} has no Route Card.`);
+  await tx
+    .update(jobCards)
+    .set({
+      routeCardNoticeClosedAt: new Date(),
+      routeCardNoticeClosedBy: user.id,
+      updatedBy: user.id,
+    })
+    .where(and(eq(jobCards.id, id), eq(jobCards.companyId, companyId)));
+  await emitActivityLog(
+    tx,
+    {
+      action: ActivityAction.Edit,
+      entity: 'JobCard',
+      entityId: id,
+      refId: jc.code,
+      detail: `Closed the Route Card line on ${jc.code} — Route Card ${card.code} not changed`,
+    },
+    companyId,
+    user,
+  );
 }

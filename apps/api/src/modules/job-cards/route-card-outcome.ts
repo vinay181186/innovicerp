@@ -30,6 +30,9 @@ export interface JcCardContext {
  *
  * "Rev unchanged" keeps what the Job Card already holds for THAT card; a Job Card
  * being created, or one on another card, takes the Rev the write-back names.
+ *
+ * Every outcome also opens a closed "Differs from Route Card" line again (ADR-364):
+ * it was closed for the routing before this one.
  */
 export async function recordRouteCardOutcome(
   tx: DbTransaction,
@@ -37,7 +40,8 @@ export async function recordRouteCardOutcome(
   writeBack: JcRouteCardWriteBack | null,
   ctx: JcCardContext,
   /** Approval of an earlier change: a change this Job Card held back after it
-   *  stays held back, so Send to Route Card is still offered. */
+   *  stays held back, so Send to Route Card is still offered, and a line closed
+   *  for that later change stays closed. */
   opts: { keepNotSent?: boolean } = {},
 ): Promise<void> {
   let cardId: string | null;
@@ -77,7 +81,13 @@ export async function recordRouteCardOutcome(
                     AND ${jobCards.routeCardRevision} IS NOT NULL
                    THEN ${jobCards.routeCardRevision} ELSE ${revision}::int END`
         : revision,
-      ...(opts.keepNotSent ? {} : { routeCardNotSent: heldBack }),
+      ...(opts.keepNotSent
+        ? {}
+        : {
+            routeCardNotSent: heldBack,
+            routeCardNoticeClosedAt: null,
+            routeCardNoticeClosedBy: null,
+          }),
       updatedBy: ctx.userId,
     })
     .where(
