@@ -245,12 +245,24 @@ export function movedOpDispatchedSinceRead<
  *     the card has more in-house ops of that name than the Job Card;
  *   - with no memory of the switch, so a LATER edit does not copy it either: the
  *     card has more in-house ops of a name AND the Job Card more Outsource ones.
+ * `alreadyHeld` = this Job Card's routing was held back before and not sent since:
+ * the same count over ALL names then holds, so renaming the op does not leak it.
  */
 export function hasJobOnlyOutsource(
   cardOps: readonly { operation: string; opType: string }[],
   jobOps: readonly { operation: string; opType: string }[],
   switchedNow: readonly string[],
+  alreadyHeld = false,
 ): boolean {
+  const total = (list: readonly { opType: string }[], opType: string): number =>
+    list.filter((o) => o.opType === opType).length;
+  if (
+    alreadyHeld &&
+    total(cardOps, 'process') > total(jobOps, 'process') &&
+    total(jobOps, 'outsource') > total(cardOps, 'outsource')
+  ) {
+    return true;
+  }
   const norm = (name: string): string => name.trim().toUpperCase();
   const count = (
     list: readonly { operation: string; opType: string }[],

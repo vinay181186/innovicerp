@@ -18052,5 +18052,5 @@ except cancelling three correct POs.
 ### Consequences
 
 - While such a switch exists, other routing edits on that Job Card also wait for Send to Route Card.
-- The Route Card comparison is by operation name; an op renamed after the switch is not recognised.
+- The hold is remembered on the Job Card (`route_card_not_sent`), so renaming the op does not leak it.
 - No migration.

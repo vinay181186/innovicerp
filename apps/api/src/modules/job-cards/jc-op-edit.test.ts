@@ -582,6 +582,14 @@ describe('hasJobOnlyOutsource — Outsource for one Job Card is not copied to th
     expect(hasJobOnlyOutsource(card, job, ['Drilling'])).toBe(true);
   });
 
+  it('keeps holding a renamed switch on a later save, only while it is still held', () => {
+    const job = [p('Turning'), o('Drilling at vendor'), o('Plating')];
+    expect(hasJobOnlyOutsource(card, job, [], true)).toBe(true);
+    expect(hasJobOnlyOutsource(card, job, [], false)).toBe(false);
+    // Held earlier for another reason: an ordinary added step still goes through.
+    expect(hasJobOnlyOutsource(card, [...card, p('Deburring')], [], true)).toBe(false);
+  });
+
   it('lets ordinary changes through: added, removed, or an OSP op brought in-house', () => {
     expect(hasJobOnlyOutsource(card, [...card, p('Deburring')], [])).toBe(false);
     expect(hasJobOnlyOutsource(card, [...card, o('Heat Treatment')], [])).toBe(false);

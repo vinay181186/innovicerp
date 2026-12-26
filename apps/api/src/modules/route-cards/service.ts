@@ -2923,8 +2923,9 @@ export async function saveRouteCardForItem(
   sourceJobCardId: string | null = null,
   /** Job Card EDIT only: hold the routing back when an op was put on Outsource for
    *  this Job Card alone (hasJobOnlyOutsource). `switchedToOutsource` = the stored
-   *  names of the ops this save switched. Absent → never held back for that. */
-  jobOnly: { switchedToOutsource: readonly string[] } | null = null,
+   *  names of the ops this save switched; `alreadyHeld` = held back before and not
+   *  sent since. Absent → never held back for that. */
+  jobOnly: { switchedToOutsource: readonly string[]; alreadyHeld: boolean } | null = null,
 ): Promise<JcRouteCardWriteBack | null> {
   // Returns what was written (null = the card was not touched) so the saving
   // screen can tell the user "Route Card IN-RC-… updated to Rev n" instead of
@@ -3042,7 +3043,7 @@ export async function saveRouteCardForItem(
     if (
       jobOnly &&
       !routingIdentical &&
-      hasJobOnlyOutsource(storedOps, cleanOps, jobOnly.switchedToOutsource)
+      hasJobOnlyOutsource(storedOps, cleanOps, jobOnly.switchedToOutsource, jobOnly.alreadyHeld)
     ) {
       return {
         routeCardId: card.id,

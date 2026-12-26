@@ -3191,6 +3191,7 @@ export async function updateJobCardTx(
       itemId: jobCards.itemId,
       // Drawing Rev register — kept while the item is unchanged.
       itemRevisionId: jobCards.itemRevisionId,
+      routeCardNotSent: jobCards.routeCardNotSent,
       orderQty: jobCards.orderQty,
       productionOrderId: jobCards.productionOrderId,
       // ADR-193 phase 3a — kept when the edit payload leaves them out.
@@ -3844,7 +3845,7 @@ export async function updateJobCardTx(
       // Drawing Rev register — write back to THIS Item + Rev's card.
       itemRevisionId,
       id,
-      { switchedToOutsource },
+      { switchedToOutsource, alreadyHeld: head.routeCardNotSent },
     );
     // ADR-282 — here, not in the callers: the ADR-220 approval replay runs through
     // this function and discards what it returns.
