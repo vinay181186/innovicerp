@@ -115,6 +115,7 @@ describe('job-work-orders routes', () => {
           {
             partName: 'Routed Part',
             clientPoLineNo: '1',
+            revision: '0',
             itemId: firstItemId,
             uom: 'NOS',
             orderQty: 5,
@@ -137,7 +138,14 @@ describe('job-work-orders routes', () => {
       payload: {
         header: { code: `${TEST_PREFIX}BAD`, jwDate: '2026-05-02', status: 'open' },
         lines: [
-          { partName: 'X', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+          {
+            partName: 'X',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
         ],
       },
     });
@@ -161,7 +169,14 @@ describe('job-work-orders routes', () => {
           status: 'open',
         },
         lines: [
-          { partName: 'X', clientPoLineNo: '1', itemId: firstItemId, uom: 'NOS', orderQty: 1 },
+          {
+            partName: 'X',
+            clientPoLineNo: '1',
+            revision: '0',
+            itemId: firstItemId,
+            uom: 'NOS',
+            orderQty: 1,
+          },
         ],
       },
     });
@@ -181,7 +196,9 @@ describe('job-work-orders routes', () => {
           jwDate: '2026-05-02',
           clientId: testClientId,
         },
-        lines: [{ partName: 'X', itemId: firstItemId, uom: 'NOS', orderQty: 1, ...line }],
+        lines: [
+          { partName: 'X', revision: '0', itemId: firstItemId, uom: 'NOS', orderQty: 1, ...line },
+        ],
       },
     });
 

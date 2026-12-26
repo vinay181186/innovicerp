@@ -1,5 +1,10 @@
 import { sql, type SQL } from 'drizzle-orm';
-import { itemRevLabel, type PlanType, type RouteCardApprovalStatus } from '@innovic/shared';
+import {
+  itemRevLabel,
+  type PlanType,
+  REV_LINK_MISSING_MESSAGE,
+  type RouteCardApprovalStatus,
+} from '@innovic/shared';
 import type { DbTransaction } from '../db/with-user-context';
 import { ValidationError } from './errors';
 
@@ -66,6 +71,18 @@ export async function readRouteCardForItemRev(
   return rows[0] ?? null;
 }
 
+/** ADR-359 — the plan has no Drawing Register link although its own order line
+ *  (same item) shows a Rev: a lost link, not a plan without a Rev. */
+async function planLineHasRev(tx: DbTransaction, planId: string): Promise<boolean> {
+  const rows = (await tx.execute(sql`
+    SELECT 1 FROM public.plans p
+      LEFT JOIN public.sales_order_lines s ON s.id = p.so_line_id AND s.item_id = p.item_id
+      LEFT JOIN public.job_work_order_lines j ON j.id = p.jw_line_id AND j.item_id = p.item_id
+     WHERE p.id = ${planId}::uuid
+       AND NULLIF(BTRIM(COALESCE(s.revision, j.revision)), '') IS NOT NULL`)) as unknown as unknown[];
+  return rows.length > 0;
+}
+
 /**
  * PRO create (owner 2026-10-31): the picked Route Card must be the card for the
  * PLAN's Item + Rev. Call it INSIDE the plan's row lock, after reading the card
@@ -82,6 +99,7 @@ export async function assertRouteCardMatchesPlanRev(
   args: {
     itemId: string;
     itemLabel: string;
+    planId: string;
     planItemRevisionId: string | null;
     card: { code: string; itemRevisionId: string | null };
   },
@@ -89,6 +107,9 @@ export async function assertRouteCardMatchesPlanRev(
   const want = args.planItemRevisionId;
   const have = args.card.itemRevisionId ?? null;
   if (want === have) return;
+  if (!want && (await planLineHasRev(tx, args.planId))) {
+    throw new ValidationError(REV_LINK_MISSING_MESSAGE);
+  }
   if (!want) {
     throw new ValidationError(
       `Route Card ${args.card.code} is for a Drawing Rev, but this plan has none — pick the item's Route Card with no Drawing Rev.`,

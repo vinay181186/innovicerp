@@ -20,6 +20,11 @@ export function normalizeRevision(raw: string): string {
   return raw.trim().toUpperCase();
 }
 
+/** ADR-359 — a plan whose order line shows a Drawing Rev but which has lost its
+ *  Drawing Register link. Saving the order puts the link back. */
+export const REV_LINK_MISSING_MESSAGE =
+  'Drawing Rev link is missing on this plan — open its SO / JWSO in Edit, check the Drawing Rev and save it, then try again.';
+
 type RevisionKind = 'letters' | 'number' | 'other';
 
 function kindOf(rev: string): RevisionKind {

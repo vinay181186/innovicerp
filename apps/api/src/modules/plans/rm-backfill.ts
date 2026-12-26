@@ -49,7 +49,7 @@
 // prefill is a UI default that triggers no server write of its own.
 
 import { ActivityAction, type ActivityChange } from '@innovic/shared';
-import { and, asc, desc, eq, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { bomMasterLines, bomMasters, items, plans, routeCards } from '../../db/schema';
 import { routeCardUsableSql } from '../../lib/route-card-usable';
@@ -382,6 +382,8 @@ export async function backfillPlansFromRouteCard(
   itemId: string,
   rc: RouteCardRawMaterial,
   user: AuthContext,
+  /** Only these plans (ADR-359: rows the caller already holds, so no wait). */
+  onlyPlanIds?: readonly string[],
 ): Promise<string[]> {
   const cardHasGradeOrSize = routeCardHasGradeOrSize(rc);
   const fillRmItem = routeCardHasRmItem(rc);
@@ -395,7 +397,10 @@ export async function backfillPlansFromRouteCard(
   // The ONE candidate predicate (see backfillCandidateGuard above), held as a
   // value so the SELECT, every UPDATE and lockBackfillCandidates() cannot drift
   // apart.
-  const guard = backfillCandidateGuard(companyId, itemId, rc.itemRevisionId);
+  const guard = and(
+    backfillCandidateGuard(companyId, itemId, rc.itemRevisionId),
+    onlyPlanIds ? inArray(plans.id, [...onlyPlanIds]) : undefined,
+  );
 
   // Locked read first: which HALF of each plan is still blank, which plans
   // already carry an RM item pair (that pair is the planner's and is left

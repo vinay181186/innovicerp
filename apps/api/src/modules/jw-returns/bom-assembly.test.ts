@@ -100,6 +100,7 @@ async function makeJw(tag: string, orderQty: number, bomId: string | undefined) 
         {
           partName: 'ASSEMBLY',
           clientPoLineNo: '1',
+          revision: '0',
           itemId: parentId,
           orderQty,
           uom: 'NOS',

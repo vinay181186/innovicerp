@@ -576,14 +576,8 @@ export async function resolveLineRevision(
     return untouched;
   }
 
-  // A JWSO line raised by a server path stores the DB default '0' — nobody
-  // typed it, so when this save does not send a Rev it is not registered.
-  const rev =
-    input.rev !== undefined
-      ? input.rev
-      : input.kind === 'jw' && normalizeRevision(st.revision ?? '') === '0'
-        ? null
-        : st.revision;
+  // ADR-359 — a stored '0' is a real Rev like any other.
+  const rev = input.rev !== undefined ? input.rev : st.revision;
 
   // ADR-352 — before the register is resolved: a Buy item or a line with no
   // register row resolves to null below, and those are the lines we buy.
