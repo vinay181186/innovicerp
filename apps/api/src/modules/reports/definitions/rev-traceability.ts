@@ -17,7 +17,7 @@ export const revTraceabilityReport: RegisteredReport = {
     dept: 'design',
     filters: [
       { key: 'item', label: 'Item', kind: 'text', placeholder: 'Item code or name' },
-      { key: 'so', label: 'SO No.', kind: 'text', placeholder: 'SO No.' },
+      { key: 'so', label: 'SO No.', kind: 'search', source: 'salesOrder' },
     ],
     columns: [
       { key: 'customer', label: 'Customer', type: 'text' },
@@ -35,7 +35,7 @@ export const revTraceabilityReport: RegisteredReport = {
   },
   async run({ tx, companyId, filters }) {
     const item = likeFilter(filters['item']);
-    const so = likeFilter(filters['so']);
+    const so = filters['so']?.trim();
     const result = await tx.execute(sql`
       SELECT COALESCE(c.name, h.customer_name) AS customer, h.code AS so_code, l.line_no,
              l.client_po_line_no, i.code AS item_code, lr.rev AS order_rev,
@@ -71,7 +71,7 @@ export const revTraceabilityReport: RegisteredReport = {
        WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL
          AND l.item_revision_id IS NOT NULL
          ${item ? sql`AND (i.code ILIKE ${item} OR i.name ILIKE ${item})` : sql``}
-         ${so ? sql`AND (h.code ILIKE ${so} OR COALESCE(h.internal_so_no, '') ILIKE ${so})` : sql``}
+         ${so ? sql`AND h.code = ${so}` : sql``}
        ORDER BY h.code, l.line_no, jc.code
        LIMIT ${REPORT_ROW_CAP}`);
     const rows = (result as unknown as SqlRow[]).map((r) => ({

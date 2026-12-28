@@ -18102,3 +18102,31 @@ only button sent the change to the Route Card, which is what the owner did not w
 
 - The Route Card, PR, PO, DC and quantities are not affected. A second Close does nothing.
 - Close is an edit of the Job Card row, so an Edit form already open on it is asked to reload.
+
+## ADR-365: Reports use the same search / filter row as the lists (owner 2026-12-28)
+
+**Date:** 2026-12-28
+**Status:** Accepted
+
+### Context
+
+The Reports page had its own filter bar: a caption above every box, no SO / JWSO dropdown, and a Clear
+that came and went. JC Operation Qty Status had five text boxes, and an item typed as shown (CODE/REV)
+found nothing, because only the code was searched.
+
+### Decision
+
+1. The row is one shared component, `ListFilterBar` (`ui/layout`). `ListHeader` and every report use it.
+2. On a report each text box has a × outside it that clears only that box. A dropdown names itself
+   ("Stage: All"). Clear is always there. Date boxes keep a caption, to tell From and To apart.
+3. JC Operation Qty Status has Search, SO / JWSO, OSP / In-house and Stage. Search covers SO No.,
+   internal SO No., POL, item code with Rev, item name, JC No., operation and vendor / machine; every
+   word typed must be in the row.
+4. Drawing Rev Traceability and Multi-Level Plan — To Raise pick the SO from the shared dropdown. An
+   order is matched on its exact code.
+
+### Consequences
+
+- No quantity, column or permission changes. No migration.
+- An old link to JC Operation Qty Status with `so`, `item`, `jc`, `operation` or `party` opens
+  unfiltered.

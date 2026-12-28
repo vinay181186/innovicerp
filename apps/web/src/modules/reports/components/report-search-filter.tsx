@@ -11,11 +11,14 @@
 import type { ReportFilterField } from '@innovic/shared';
 import { useMemo, useState } from 'react';
 import { SearchableSelect } from '@/ui/forms';
+import { OrderSelect } from '@/modules/order-options/components/order-select';
 import { useJobCardsList } from '@/modules/job-cards/api';
 import { useMachineGroupsList, useMachinesList } from '@/modules/machines/api';
 
 /** One page of matches for what was typed — server-side search, never the whole list. */
 const PICK_LIMIT = 50;
+/** The picker width the other lists' filter bars use. */
+const PICKER_STYLE = { minWidth: 170 };
 
 interface PickerProps {
   id: string;
@@ -37,6 +40,10 @@ export function ReportSearchFilter({
       return <MachineGroupPicker {...props} />;
     case 'jobCard':
       return <JobCardPicker {...props} />;
+    case 'order':
+      return <OrderPicker {...props} />;
+    case 'salesOrder':
+      return <OrderPicker {...props} kind="so" />;
     default:
       return null;
   }
@@ -45,6 +52,23 @@ export function ReportSearchFilter({
 function searchArg(term: string): { search?: string } {
   const t = term.trim();
   return t ? { search: t } : {};
+}
+
+/** The shared SO / JWSO dropdown; it brings its own ×. */
+function OrderPicker({
+  id,
+  value,
+  onChange,
+  kind,
+}: PickerProps & { kind?: 'so' }): React.JSX.Element {
+  return (
+    <OrderSelect
+      id={id}
+      kind={kind}
+      value={value || null}
+      onChange={(o) => onChange(o?.code ?? '')}
+    />
+  );
 }
 
 function MachinePicker({ id, label, value, onChange }: PickerProps): React.JSX.Element {
@@ -56,6 +80,7 @@ function MachinePicker({ id, label, value, onChange }: PickerProps): React.JSX.E
   );
   return (
     <SearchableSelect
+      style={PICKER_STYLE}
       id={id}
       ariaLabel={label}
       value={value || null}
@@ -82,6 +107,7 @@ function MachineGroupPicker({ id, label, value, onChange }: PickerProps): React.
   );
   return (
     <SearchableSelect
+      style={PICKER_STYLE}
       id={id}
       ariaLabel={label}
       value={value || null}
@@ -107,6 +133,7 @@ function JobCardPicker({ id, label, value, onChange }: PickerProps): React.JSX.E
   );
   return (
     <SearchableSelect
+      style={PICKER_STYLE}
       id={id}
       ariaLabel={label}
       value={value || null}

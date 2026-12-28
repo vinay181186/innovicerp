@@ -1,16 +1,20 @@
-// ERPNext-style filter bar: one wrapping row of compact controls, each with a
-// tiny caption. Filters apply on their own — a select on change, a date once
+// The report filter row: the lists' own ListFilterBar, filled from the report's
+// filter fields. Filters apply on their own — a select on change, a date once
 // it is a complete, sane date (and on blur), a text box after a ~400ms pause,
 // a 'search' picker (SearchableSelect) the moment a row is picked —
-// so there is no Apply button. "Clear filters" shows once any filter is set.
-// The caller keeps the URL = the filters.
+// so there is no Apply button. The caller keeps the URL = the filters.
 import type { ReportFilterField } from '@innovic/shared';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { statusText } from '@/lib/status-text';
-import { SearchInput } from '@/ui/forms/SearchInput';
+import { Icon } from '@/ui/core';
+import { SearchInput, Select } from '@/ui/forms';
+import { ListFilterBar } from '@/ui/layout';
 import { ReportSearchFilter } from './report-search-filter';
 
 const TEXT_DEBOUNCE_MS = 400;
+/** The whole-report search box: its placeholder lists every column it covers. */
+const SEARCH_KEY = 'search';
+const SEARCH_WIDTH = 370;
 /** A typed year below this is a half-typed year (0002, 0202), not a filter. */
 const MIN_YEAR = 1990;
 
@@ -30,69 +34,143 @@ export function ReportFilterBar({
   onClear,
   resetKey,
 }: ReportFilterBarProps): React.JSX.Element | null {
+  // Text sitting in a box but not applied yet, per filter. Read from the change
+  // event as it bubbles out of the box, so the shared inputs need no new prop.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   if (filters.length === 0) return null;
-  const anySet = filters.some((f) => (values[f.key] ?? '') !== '');
+
+  const noteTyped = (key: string, text: string): void => setTyped((t) => ({ ...t, [key]: text }));
+  const apply = (key: string, value: string): void => {
+    noteTyped(key, ''); // `values` carries it from here
+    onChange(key, value);
+  };
+  const isFilled = (key: string): boolean => Boolean(values[key] || typed[key]);
+
   return (
-    <div className="rpt-filters" role="search" aria-label="Report filters">
+    <ListFilterBar
+      aria-label="Report filters"
+      onClear={() => {
+        setTyped({});
+        onClear();
+      }}
+      clearDisabled={!filters.some((f) => isFilled(f.key))}
+    >
       {filters.map((filter) => {
-        const id = `filter-${filter.key}`;
-        const value = values[filter.key] ?? '';
+        const { key, label } = filter;
+        const id = `filter-${key}`;
+        const value = values[key] ?? '';
         return (
-          <div key={filter.key} className={`rpt-filter${filter.kind === 'text' ? ' is-wide' : ''}`}>
-            <label className="rpt-filter-label" htmlFor={id}>
-              {filter.label}
-            </label>
+          <Fragment key={key}>
             {filter.kind === 'date' ? (
-              <DateFilter
-                id={id}
-                value={value}
-                resetKey={resetKey}
-                onCommit={(v) => onChange(filter.key, v)}
-              />
+              <div className="rpt-date">
+                <label className="rpt-date-label" htmlFor={id}>
+                  {label}
+                </label>
+                <DateFilter
+                  id={id}
+                  value={value}
+                  resetKey={resetKey}
+                  onCommit={(v) => apply(key, v)}
+                />
+              </div>
             ) : filter.kind === 'text' ? (
-              <SearchInput
+              <TextFilter
                 id={id}
+                filter={filter}
                 value={value}
                 resetKey={resetKey}
-                debounceMs={TEXT_DEBOUNCE_MS}
-                width="full"
-                placeholder={filter.placeholder ?? filter.label}
-                aria-label={filter.label}
-                onChange={(v) => onChange(filter.key, v)}
+                filled={isFilled(key)}
+                onTyped={(text) => noteTyped(key, text)}
+                onCommit={(v) => apply(key, v)}
               />
             ) : filter.kind === 'search' ? (
-              <ReportSearchFilter
-                // Clear filters remounts the box, dropping a half-typed search.
-                key={resetKey}
-                filter={filter}
-                id={id}
-                label={filter.label}
-                value={value}
-                onChange={(v) => onChange(filter.key, v)}
-              />
-            ) : (
-              <select
-                id={id}
-                className="innovic-select"
-                value={value}
-                onChange={(e) => onChange(filter.key, e.target.value)}
+              <div
+                style={{ display: 'contents' }}
+                onChange={(e) => noteTyped(key, (e.target as HTMLInputElement).value)}
               >
-                <option value="">All</option>
-                {(filter.options ?? []).map((opt) => (
-                  <option key={opt} value={opt}>
-                    {statusText(opt)}
-                  </option>
-                ))}
-              </select>
+                <ReportSearchFilter
+                  // Clear remounts the box, dropping a half-typed search.
+                  key={resetKey}
+                  filter={filter}
+                  id={id}
+                  label={label}
+                  value={value}
+                  onChange={(v) => apply(key, v)}
+                />
+              </div>
+            ) : (
+              <Select
+                id={id}
+                aria-label={label}
+                title={label}
+                value={value}
+                options={[
+                  { value: '', label: `${label}: All` },
+                  ...(filter.options ?? []).map((o) => ({ value: o, label: statusText(o) })),
+                ]}
+                onChange={(e) => apply(key, e.target.value)}
+              />
             )}
-          </div>
+          </Fragment>
         );
       })}
-      {anySet ? (
-        <button type="button" className="rpt-clear" onClick={onClear}>
-          Clear filters
-        </button>
-      ) : null}
+    </ListFilterBar>
+  );
+}
+
+/** The bar has no captions, so the placeholder must say which field this is. */
+function textPlaceholder({ key, label, placeholder }: ReportFilterField): string {
+  if (!placeholder) return label;
+  const firstWord = (label.split(' ')[0] ?? '').toLowerCase();
+  if (key === SEARCH_KEY || placeholder.toLowerCase().includes(firstWord)) return placeholder;
+  return `${label}: ${placeholder}`;
+}
+
+/** A debounced text box with its own × outside it, as on OrderSelect. */
+function TextFilter(props: {
+  id: string;
+  filter: ReportFilterField;
+  value: string;
+  resetKey: number;
+  /** Text is applied or typed: the × has something to clear. */
+  filled: boolean;
+  onTyped: (text: string) => void;
+  onCommit: (v: string) => void;
+}): React.JSX.Element {
+  const { id, filter, value, resetKey, filled, onTyped, onCommit } = props;
+  const { label } = filter;
+  // Bumped by the ×: drops text still in the debounce (SearchInput's RESET SEMANTICS).
+  const [ownReset, setOwnReset] = useState(0);
+  return (
+    <div
+      className="rpt-text"
+      title={label}
+      onChange={(e) => onTyped((e.target as HTMLInputElement).value)}
+    >
+      <SearchInput
+        id={id}
+        value={value}
+        resetKey={`${resetKey}-${ownReset}`}
+        debounceMs={TEXT_DEBOUNCE_MS}
+        width={filter.key === SEARCH_KEY ? SEARCH_WIDTH : 'lg'}
+        style={{ flexShrink: 1, minWidth: 0 }}
+        placeholder={textPlaceholder(filter)}
+        aria-label={label}
+        onChange={onCommit}
+      />
+      <button
+        type="button"
+        className="order-filter-clear"
+        aria-label={`Clear ${label}`}
+        title={filled ? `Clear ${label}` : 'Nothing to clear'}
+        disabled={!filled}
+        onClick={() => {
+          setOwnReset((n) => n + 1);
+          onCommit('');
+        }}
+      >
+        <Icon name="x" size={12} />
+      </button>
     </div>
   );
 }

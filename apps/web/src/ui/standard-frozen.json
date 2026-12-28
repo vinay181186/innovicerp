@@ -132,7 +132,6 @@
     "modules/qc-processes/components/qc-process-form.tsx": 1,
     "modules/raw-material/components/material-row-modal.tsx": 1,
     "modules/report-types/components/report-types-panel.tsx": 3,
-    "modules/reports/components/report-filter-bar.tsx": 1,
     "modules/route-cards/components/route-card-form.tsx": 1,
     "modules/sales-orders/components/sales-order-form.tsx": 2,
     "modules/sales-orders/routes/list.tsx": 2,
