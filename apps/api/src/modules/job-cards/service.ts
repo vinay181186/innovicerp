@@ -2423,7 +2423,7 @@ export interface JcOpEditRow {
   toolDetails: string | null;
   qcRequired: boolean;
   outsourceCost: number;
-  /** any op_log row or a running session — the writer's "logged work". */
+  /** OP_STARTED_SQL or a running session — the writer's "logged work". */
   started: boolean;
   /** PR / PO / DC paperwork points at it (isJcOpCommitted). */
   committed: boolean;

@@ -17,7 +17,7 @@
 // Return to Vendor / Make Fresh and NCs on a rework / repair card: not yet.
 //
 // Lock order: the NC (caller), then — rework: the child card's ops + card,
-// then the NC's op; use_as_is: the NC's op and every later op (op_seq order,
+// then the NC's op; use_as_is: the NC's op and every later op (id order,
 // as reverse-op-log.ts); scrap: the NC's op. Every blocker is re-checked under
 // those locks before anything is written (§20.3).
 
