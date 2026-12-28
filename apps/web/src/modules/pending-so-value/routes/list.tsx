@@ -19,7 +19,7 @@ import type {
   PendingSoValueRow,
 } from '@innovic/shared';
 import { createRoute } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { normalizeSearchTerm } from '@/components/shared/search-match';
 import { todayIst } from '@/lib/date';
@@ -27,7 +27,8 @@ import { LIST_PAGE_SIZE, pageOffset, pageSearchParam, useClampPage } from '@/lib
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { OrderSfFilter } from '@/modules/order-options/components/order-sf-filter';
 import { DataTable, Panel, StatStrip } from '@/ui/data';
-import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
+import { ReportShell } from '@/ui/data/ReportShell';
+import { ClearableSearch, Select, useClearableSearch } from '@/ui/forms';
 import { ListFooter } from '@/ui/layout';
 import { useServerSortFilter } from '@/ui/data/sort-filter/server-state';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
@@ -47,13 +48,15 @@ const FILTERS: Array<{ key: PendingSoValueFilter; label: string }> = [
   { key: 'overdue', label: 'Overdue' },
   { key: 'completed', label: 'Closed' },
 ];
+const DEFAULT_FILTER: PendingSoValueFilter = 'open';
 
 const pct = (a: number, b: number): string => (b > 0 ? `${Math.round((a / b) * 100)}%` : '0%');
 
 function PendingSoValuePage(): React.JSX.Element {
-  const [filter, setFilter] = useState<PendingSoValueFilter>('open');
+  const [filter, setFilter] = useState<PendingSoValueFilter>(DEFAULT_FILTER);
   const [search, setSearch] = useState<string>('');
-  const [term, setTerm] = useState<string>('');
+  const term = normalizeSearchTerm(search);
+  const box = useClearableSearch();
   const navigate = pendingSoValueRoute.useNavigate();
   const { page } = pendingSoValueRoute.useSearch();
   const gotoPage = useCallback(
@@ -63,15 +66,10 @@ function PendingSoValuePage(): React.JSX.Element {
     [navigate],
   );
   // The search goes to the server 300 ms after typing stops → page 1.
-  useEffect(() => {
-    const next = normalizeSearchTerm(search);
-    if (next === term) return;
-    const id = window.setTimeout(() => {
-      setTerm(next);
-      gotoPage(1);
-    }, 300);
-    return () => window.clearTimeout(id);
-  }, [search, term, gotoPage]);
+  const applySearch = (text: string): void => {
+    setSearch(text);
+    if (normalizeSearchTerm(text) !== term) gotoPage(1);
+  };
   const sf = useServerSortFilter(TABLE_KEYS.pendingSoValue, () => gotoPage(1));
   const { data, isLoading, isError, error } = usePendingSoValue({
     filter,
@@ -105,44 +103,35 @@ function PendingSoValuePage(): React.JSX.Element {
       title="Pending SO Value"
       filters={
         <>
-          <ReportFilter label="SO Filter" htmlFor="psv-filter">
-            <select
-              id="psv-filter"
-              className="innovic-select"
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value as PendingSoValueFilter);
-                gotoPage(1);
-              }}
-            >
-              {FILTERS.map((f) => (
-                <option key={f.key} value={f.key}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </ReportFilter>
-          <ReportFilter label="SO No." size="lg">
-            <div>
-              <OrderSfFilter sf={sf} field="soCode" kind="so" />
-            </div>
-          </ReportFilter>
-          <ReportFilter label="Search" htmlFor="psv-search" size="lg">
-            <input
-              id="psv-search"
-              type="text"
-              className="innovic-input"
-              placeholder="Search SO No., customer…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </ReportFilter>
+          <ClearableSearch
+            {...box.props}
+            id="psv-search"
+            label="Search"
+            placeholder="Search SO No., customer…"
+            debounceMs={300}
+            value={search}
+            onChange={applySearch}
+          />
+          {/* Clear remounts the picker, dropping a half-typed order. */}
+          <OrderSfFilter key={box.props.resetKey} sf={sf} field="soCode" kind="so" />
+          <Select
+            id="psv-filter"
+            aria-label="SO Filter"
+            title="SO Filter"
+            value={filter}
+            options={FILTERS.map((f) => ({ value: f.key, label: `SO Filter: ${f.label}` }))}
+            onChange={(e) => {
+              setFilter(e.target.value as PendingSoValueFilter);
+              gotoPage(1);
+            }}
+          />
         </>
       }
+      clearDisabled={filter === DEFAULT_FILTER && !search && !box.typed && !sf.filtering}
       onClear={() => {
-        setFilter('open');
+        box.reset();
+        setFilter(DEFAULT_FILTER);
         setSearch('');
-        setTerm('');
         sf.clearFilters();
         gotoPage(1);
       }}

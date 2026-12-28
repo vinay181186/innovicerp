@@ -2287,6 +2287,35 @@ input[type='radio'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* A search box and its × (ui/forms/ClearableSearch.tsx). */
+.clearable-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+/* A date box and the small caption beside it: a date cannot name itself. */
+.filter-date {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.filter-date-label {
+  font-size: var(--fs-xs);
+  color: var(--text3);
+  white-space: nowrap;
+}
+/* Captions above the controls (ListFilterBar `captioned`): line up at the
+   bottom; a control fills its caption's column (.fw-*), not the 168px above. */
+.list-filterbar.is-captioned {
+  align-items: flex-end;
+}
+.list-filterbar.is-captioned .innovic-select,
+.list-filterbar.is-captioned .innovic-input:not(.gs-input) {
+  width: 100% !important;
+  flex: 0 1 auto;
+}
 
 /* ADR-212 — vertical separator between logical column groups (Op Qty Flow),
    and the optional group-label band DataTable draws above the headers. */

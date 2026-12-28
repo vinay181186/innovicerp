@@ -17,14 +17,14 @@ import { OrderSelect } from '@/modules/order-options/components/order-select';
 import { authenticatedRoute } from '@/routes/_authenticated';
 import { ListFooter } from '@/ui/layout';
 import { DataTable, StatStrip } from '@/ui/data';
-import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
+import { ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useMachinesList } from '../../machines/api';
 import { useMyCompany } from '../../settings/api';
 import { dailyGroupKey, fetchFullDailyReport, useDailyReport } from '../api';
 import { DAILY_REPORT_HIDDEN, dailyReportColumnsFor } from '../components/daily-report-columns';
 import { printDailyReport } from '../lib/print-daily-report';
-import { SearchableSelect } from '@/ui/forms';
+import { Input, SearchableSelect } from '@/ui/forms';
 import { useToast } from '@/ui/feedback';
 
 const searchSchema = z.object({
@@ -73,6 +73,8 @@ function DailyReportPage(): React.JSX.Element {
     [navigate],
   );
   useClampPage(search.page, total, setPage);
+
+  const [resetKey, setResetKey] = useState(0);
 
   // Prints read the WHOLE day, fetched page by page.
   const [printing, setPrinting] = useState(false);
@@ -168,40 +170,45 @@ function DailyReportPage(): React.JSX.Element {
       }
       filters={
         <>
-          <ReportFilter label="Report Date" htmlFor="dr-date">
-            <input
+          {/* Clear remounts both pickers, dropping a half-typed name. */}
+          <OrderSelect
+            key={`order-${resetKey}`}
+            id="dr-order"
+            value={orderCode ?? null}
+            onChange={setOrder}
+          />
+          <div className="filter-date">
+            <label className="filter-date-label" htmlFor="dr-date">
+              Report Date
+            </label>
+            <Input
               id="dr-date"
               type="date"
-              className="innovic-input"
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
-          </ReportFilter>
-          <ReportFilter label="Machine" htmlFor="dr-machine" size="lg">
-            <SearchableSelect
-              id="dr-machine"
-              clearable
-              placeholder="All Machines"
-              value={machineId || null}
-              valueLabel={machineId ? machineLabel : undefined}
-              options={(machinesData?.machines ?? []).map((m) => ({
-                id: m.id,
-                code: m.code,
-                name: m.name,
-              }))}
-              onChange={(id) => setMachine(id ?? '')}
-            />
-          </ReportFilter>
-          <ReportFilter label="SO / JWSO" htmlFor="dr-order" size="lg">
-            {/* The plain div: .order-filter's flex-basis would be a 352px HEIGHT as a
-                direct child of ReportFilter's flex column. */}
-            <div>
-              <OrderSelect id="dr-order" value={orderCode ?? null} onChange={setOrder} />
-            </div>
-          </ReportFilter>
+          </div>
+          <SearchableSelect
+            key={`machine-${resetKey}`}
+            id="dr-machine"
+            ariaLabel="Machine"
+            style={{ minWidth: 170 }}
+            clearable
+            placeholder="All Machines"
+            value={machineId || null}
+            valueLabel={machineId ? machineLabel : undefined}
+            options={(machinesData?.machines ?? []).map((m) => ({
+              id: m.id,
+              code: m.code,
+              name: m.name,
+            }))}
+            onChange={(id) => setMachine(id ?? '')}
+          />
         </>
       }
+      clearDisabled={date === todayIst() && !machineId && !orderCode}
       onClear={() => {
+        setResetKey((n) => n + 1);
         void navigate({
           search: (prev) => ({
             ...prev,

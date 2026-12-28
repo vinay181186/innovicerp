@@ -18124,6 +18124,12 @@ found nothing, because only the code was searched.
    word typed must be in the row.
 4. Drawing Rev Traceability and Multi-Level Plan — To Raise pick the SO from the shared dropdown. An
    order is matched on its exact code or internal SO No.; part of a number finds nothing.
+5. The 10 report pages outside `/reports/<name>` use the same row through `ReportShell`: Daily Production
+   Report, Pending SO Value, SO Cycle Time, Stock Valuation, SO / JWSO Status, the JWSO and SO Line / Qty
+   Status, Customer JWSO Status, the SO and JWSO Sales Report. The last six keep their captions and
+   button groups. The search box with its × is the shared `ClearableSearch`.
+6. Clear returns a page to its opening view. A one-day page keeps its date; Customer JWSO Status keeps
+   its View.
 
 ### Consequences
 

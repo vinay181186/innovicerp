@@ -17,13 +17,10 @@
   font-weight: 700;
 }
 
-/* Home view filter row (the Reports page puts it in ReportShell's band). */
-.sjs-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
+/* Home view: the filter row stands on its own above the table (the Reports page
+   puts it in ReportShell's band). */
+.dh-fillbody > .page-fill > .list-filterbar.is-captioned {
+  margin: 0 0 var(--sp-3);
 }
 
 /* A filter group: label above, control at the input's height (FilterGroup). */
@@ -44,8 +41,9 @@
 .sjs-ctl > .innovic-input {
   height: var(--control-h);
 }
-.sjs-ctl > .innovic-input {
-  width: var(--field-md);
+/* Beats the captioned row's 100%: this box shares its caption with buttons. */
+.list-filterbar.is-captioned .sjs-ctl > .innovic-input:not(.gs-input) {
+  width: var(--field-md) !important;
 }
 
 /* One-of-several buttons joined into one strip (SegButtons). */

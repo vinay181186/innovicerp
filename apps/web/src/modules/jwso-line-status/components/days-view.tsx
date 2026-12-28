@@ -18,7 +18,14 @@ import { DataTable, EmptyState, Panel } from '@/ui/data';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { useToast } from '@/ui/feedback';
 import { ActionMenu, PageState } from '@/ui/layout';
-import { type LineRange, TABLE_OPTIONS, headBand, headBlocks, rangeProblem } from '../lib/days';
+import {
+  type LineRange,
+  TABLE_OPTIONS,
+  headBand,
+  headBlocks,
+  rangeProblem,
+  resolveRange,
+} from '../lib/days';
 import { exportDaysExcel } from '../lib/excel';
 import { printDays } from '../lib/export';
 import type { LineDay, LineQuery, LineReport } from '../lib/line-report';
@@ -264,8 +271,23 @@ export function LineDaysView({
       </div>
     );
 
+  const opening = resolveRange({}, today);
+  const atOpening =
+    range.from === opening.from &&
+    range.to === opening.to &&
+    range.table === opening.table &&
+    range.summary === opening.summary;
+
   return (
-    <ReportShell title={report.title} icon="📅" actions={actions} filters={filters}>
+    <ReportShell
+      title={report.title}
+      icon="📅"
+      actions={actions}
+      filters={filters}
+      filtersCaptioned
+      onClear={() => onRange(opening)}
+      clearDisabled={atOpening}
+    >
       {body}
     </ReportShell>
   );
