@@ -255,7 +255,7 @@ export async function undoJobCardNcTx(
       SELECT 1 FROM public.jc_ops
        WHERE job_card_id = ${nc.jobCardId}::uuid AND company_id = ${companyId}::uuid
          AND op_seq >= ${nc.opSeq}
-       ORDER BY op_seq
+       ORDER BY id
        FOR UPDATE
     `);
     await recheckUnderLock(tx, companyId, nc);

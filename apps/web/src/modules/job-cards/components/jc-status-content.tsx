@@ -72,7 +72,12 @@ import { toastRouteCardWriteBack } from '../lib/jc-route-card-note';
 import { JcEditFactBlock, jcEditQtyRule } from './jc-edit-fact-block';
 import { JcFactStrip } from './jc-fact-strip';
 import { JcEditOpPopup } from './jc-edit-op-popup';
-import { addBelowBlockedReason, type JcOpEditValues, type JcOpKind } from './jc-edit-op-row';
+import {
+  addAtBlockedReason,
+  type JcAddSide,
+  type JcOpEditValues,
+  type JcOpKind,
+} from './jc-edit-op-row';
 import { JcEditOpsTable } from './jc-edit-ops-table';
 import { OutsourceBalanceModal } from './outsource-balance-modal';
 import { RecoveryBanner } from './jc-recovery-banner';
@@ -726,12 +731,14 @@ function JcStatusEditForm({
     const last = list[list.length - 1];
     return endsWithPinnedFinalQc(list) && last && !last.hasStarted ? list.length - 1 : list.length;
   };
-  // `belowKey` (the ⋯ menu's Add … Below) puts the new op under that one instead.
-  const addOp = (kind: JcOpKind, belowKey?: string): void => {
-    if (belowKey !== undefined) {
+  // `besideKey` + `side` (the ⋯ menu's Add … Above / Below) put the new op right
+  // above or below that one instead.
+  const addOp = (kind: JcOpKind, besideKey?: string, side: JcAddSide = 'below'): void => {
+    const offset = side === 'above' ? 0 : 1;
+    if (besideKey !== undefined) {
       // The rule the menu greys with, again at the source.
-      const at = ops.findIndex((o) => o.rowKey === belowKey);
-      if (at < 0 || addBelowBlockedReason(ops, at, opFlow.data?.ops ?? [])) return;
+      const row = ops.findIndex((o) => o.rowKey === besideKey);
+      if (row < 0 || addAtBlockedReason(ops, row + offset, opFlow.data?.ops ?? [], row)) return;
     }
     // ADR-227: a routing whose trailing Final Inspection has LOGGED WORK has
     // nowhere left to put a new operation — before it renumbers a started op
@@ -763,8 +770,8 @@ function JcStatusEditForm({
       available: 0,
     };
     setOps((prev) => {
-      const below = prev.findIndex((o) => o.rowKey === belowKey);
-      const at = below < 0 ? addOpInsertIndex(prev) : below + 1;
+      const row = prev.findIndex((o) => o.rowKey === besideKey);
+      const at = row < 0 ? addOpInsertIndex(prev) : row + offset;
       return [...prev.slice(0, at), newOp, ...prev.slice(at)];
     });
     // Its pop-up opens at once: the row itself has nothing to type in.

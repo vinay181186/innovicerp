@@ -72,23 +72,29 @@ export const EDIT_COLS = 12;
  *  cannot be renamed / removed here." */
 export const PINNED_FINAL_QC_REASON = 'Final Inspection is added by the system';
 
-/** Why nothing can be added below `ops[i]`; undefined = it can. The ⋯ menu
- *  greys with it and addOp (jc-status-content.tsx) refuses with it. */
-export function addBelowBlockedReason(
+/** Which side of the ⋯ menu's row a new op goes. */
+export type JcAddSide = 'above' | 'below';
+
+/** Why no op can be added at index `at` (above row i = i, below it = i + 1);
+ *  undefined = it can. Every op from `at` on would be renumbered. `row` is the
+ *  ⋯ menu's own row, so the reason can say "This" or "A later". The menu greys
+ *  with it and addOp (jc-status-content.tsx) refuses with it. */
+export function addAtBlockedReason(
   ops: readonly JcOpEditValues[],
-  i: number,
+  at: number,
   flowOps: readonly OpFlowRow[],
+  row: number,
 ): string | undefined {
-  if (i === ops.length - 1 && endsWithPinnedFinalQc(ops)) return 'Final Inspection stays last';
-  const below = ops.slice(i + 1);
-  if (below.some((o) => o.hasStarted)) return 'A later operation has started';
+  if (at === ops.length && endsWithPinnedFinalQc(ops)) return 'Final Inspection stays last';
+  const who = (i: number): string => (i === row ? 'This operation' : 'A later operation');
+  const started = ops.findIndex((o, i) => i >= at && o.hasStarted);
+  if (started >= 0) return `${who(started)} has started`;
   // The server never renumbers an op whose pieces went out (jcOpMoveRefusal).
   const sent = new Set(
     flowOps.filter((f) => f.sentToVendorQty > 0 || f.returnedToVendorQty > 0).map((f) => f.jcOpId),
   );
-  if (below.some((o) => o.id && sent.has(o.id)))
-    return 'A later operation is on a Delivery Challan';
-  return undefined;
+  const onDc = ops.findIndex((o, i) => i >= at && o.id && sent.has(o.id));
+  return onDc >= 0 ? `${who(onDc)} is on a Delivery Challan` : undefined;
 }
 
 /** The first required field still blank: the per-op checks Save makes
@@ -189,12 +195,13 @@ export interface JcEditOpRowProps {
   /** ADR-227: the row directly BELOW this one is that Final Inspection — so Move
    *  down would push this operation past the inspection. */
   isAbovePinnedFinalQc: boolean;
-  /** Why "Add … Below" is off on this row (addBelowBlockedReason). */
+  /** Why "Add … Above" / "Add … Below" is off on this row (addAtBlockedReason). */
+  addAboveReason: string | undefined;
   addBelowReason: string | undefined;
   flash: boolean;
   rowRef: ((el: HTMLTableRowElement | null) => void) | undefined;
   onOpen: () => void;
-  onAddBelow: (kind: JcOpKind) => void;
+  onAddBeside: (kind: JcOpKind, side: JcAddSide) => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
 }
@@ -210,11 +217,12 @@ export function JcEditOpRow({
   isLast,
   isPinnedFinalQc,
   isAbovePinnedFinalQc,
+  addAboveReason,
   addBelowReason,
   flash,
   rowRef,
   onOpen,
-  onAddBelow,
+  onAddBeside,
   onMove,
   onRemove,
 }: JcEditOpRowProps): React.JSX.Element {
@@ -225,11 +233,11 @@ export function JcEditOpRow({
   const machineOrVendor = isOut
     ? codeAndName(op.outsourceVendorCode, vendorName)
     : codeAndName(op.machineCode, machineName);
-  const addBelow = (kind: JcOpKind, label: string) => ({
-    key: `add-${kind}`,
+  const addBeside = (side: JcAddSide, kind: JcOpKind, label: string) => ({
+    key: `add-${side}-${kind}`,
     label,
-    disabledReason: addBelowReason,
-    onSelect: () => onAddBelow(kind),
+    disabledReason: side === 'above' ? addAboveReason : addBelowReason,
+    onSelect: () => onAddBeside(kind, side),
   });
 
   return (
@@ -300,9 +308,12 @@ export function JcEditOpRow({
         <RowMenu
           label={seqLabel == null ? 'New operation actions' : `Op ${opNo} actions`}
           items={[
-            addBelow('process', 'Add Op Below'),
-            addBelow('qc', 'Add QC Op Below'),
-            addBelow('outsource', 'Add Outsource Op Below'),
+            addBeside('above', 'process', 'Add Op Above'),
+            addBeside('above', 'qc', 'Add QC Op Above'),
+            addBeside('above', 'outsource', 'Add Outsource Op Above'),
+            addBeside('below', 'process', 'Add Op Below'),
+            addBeside('below', 'qc', 'Add QC Op Below'),
+            addBeside('below', 'outsource', 'Add Outsource Op Below'),
             {
               key: 'up',
               label: 'Move up',

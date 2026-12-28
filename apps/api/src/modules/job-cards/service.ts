@@ -12,7 +12,7 @@
 // Filters live as conditional `sql\`\`` fragments. machineId / operatorId use
 // EXISTS sub-selects on jc_ops / op_log so we don't blow up the row set.
 
-import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, like, ne, or, sql } from 'drizzle-orm';
 import {
   deliveryChallanLines,
   deliveryChallans,
@@ -83,7 +83,6 @@ import {
   JC_OP_EDIT_ATTRS,
   jcLockedOpSubject,
   jcOpMoveRefusal,
-  movedOpDispatchedSinceRead,
   jcOpAttrApplies,
   jcOpAttrSnapshot,
   JC_FINISHED_OPS_FROZEN_MESSAGE,
@@ -139,6 +138,7 @@ import type {
 import { jcEffectiveQtySql } from '../../lib/jc-effective-qty';
 import { readSf, sfOrderBy } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
+import { liveOspPrForOpSql } from '../../lib/osp-pr';
 import { polSql } from '../../lib/pol';
 import { displayRouteCardIdSql } from '../../lib/route-card-for-rev';
 import { assertSoAcceptsWork } from '../../lib/so-accepts-work';
@@ -1073,10 +1073,7 @@ export async function getJobCardEditModel(
         o.qc_required AS "qcRequired",
         COALESCE(v.code, o.outsource_vendor_text) AS "outsourceVendorCode",
         o.outsource_cost AS "outsourceCost",
-        (
-          EXISTS (SELECT 1 FROM public.op_log ol WHERE ol.jc_op_id = o.id)
-          OR EXISTS (SELECT 1 FROM public.running_ops ro WHERE ro.jc_op_id = o.id AND ro.status = 'running')
-        ) AS "hasStarted",
+        ${OP_STARTED_SQL} AS "hasStarted",
         -- Qty cleared but not yet consumed downstream (drives the JC form's
         -- "Outsource balance" action). 0 when the op has no status-view row.
         COALESCE(vos.available, 0)::int AS "available",
@@ -2367,18 +2364,28 @@ async function assertItemIsJwLineItem(
   }
 }
 
-/** ids of this JC's active ops that have started (any op_log row OR a running
- *  session) — legacy `_hasOpStarted`. Such ops can't be removed or retyped. */
+/** True when op `o` has started: a running session, or logged qty that does not
+ *  net to zero. Counting any op_log row kept an op locked for ever after its
+ *  entries were reversed, because a reversal is itself a row (IN-JC-26-00122). */
+const OP_STARTED_SQL = sql`(
+  EXISTS (SELECT 1 FROM public.running_ops ro WHERE ro.jc_op_id = o.id AND ro.status = 'running')
+  OR EXISTS (
+    SELECT 1 FROM public.op_log ol
+    WHERE ol.jc_op_id = o.id AND ol.log_type <> 'start'
+    GROUP BY ol.log_type
+    HAVING SUM(ol.qty) <> 0 OR SUM(ol.reject_qty) <> 0
+  )
+)`;
+
+/** ids of this JC's active ops that have started (OP_STARTED_SQL). Such ops
+ *  can't be removed or retyped. */
 async function startedOpIds(tx: DbTransaction, jobCardId: string): Promise<Set<string>> {
   const rows = (await tx.execute(sql`
     SELECT o.id::text AS id
     FROM public.jc_ops o
     WHERE o.job_card_id = ${jobCardId}::uuid
       AND o.deleted_at IS NULL
-      AND (
-        EXISTS (SELECT 1 FROM public.op_log ol WHERE ol.jc_op_id = o.id)
-        OR EXISTS (SELECT 1 FROM public.running_ops ro WHERE ro.jc_op_id = o.id AND ro.status = 'running')
-      )
+      AND ${OP_STARTED_SQL}
   `)) as unknown as Array<{ id: string }>;
   return new Set(rows.map((r) => r.id));
 }
@@ -2432,6 +2439,31 @@ export const jcOpEditable = (o: Pick<JcOpEditRow, 'started' | 'committed'>): boo
 /** Eligible for removal = editable AND no non-conformance against it. */
 export const jcOpRemovable = (o: JcOpEditRow): boolean => jcOpEditable(o) && !o.hasNc;
 
+/** ids of this JC's active ops with a live outsource PR raised for them. One op
+ *  can have several; outsource_pr_id holds only the newest, and is blanked when
+ *  that one is cancelled while an older one still stands. */
+async function livePrOpIds(tx: DbTransaction, jobCardId: string): Promise<Set<string>> {
+  const rows = (await tx.execute(sql`
+    SELECT o.id::text AS id
+    FROM public.jc_ops o
+    WHERE o.job_card_id = ${jobCardId}::uuid
+      AND o.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM public.purchase_requests WHERE ${liveOspPrForOpSql(sql`o.id`)})
+  `)) as unknown as Array<{ id: string }>;
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Locks the card's live operations, ascending id: the order every other writer
+ *  of a card's operations uses (LOCK ORDER, lib/jc-op-hold.ts). */
+async function lockJcOps(tx: DbTransaction, jobCardId: string): Promise<void> {
+  await tx.execute(sql`
+    SELECT 1 FROM public.jc_ops
+    WHERE job_card_id = ${jobCardId}::uuid AND deleted_at IS NULL
+    ORDER BY id
+    FOR UPDATE
+  `);
+}
+
 /**
  * The Job Card's live operations with their eligibility, in op_seq order.
  * ADR-220: ONE loader for the staging pre-check (updateJobCardOrStage) and the
@@ -2447,7 +2479,8 @@ export async function loadJcOpsForEdit(
   jobCardId: string,
   opts: { lock?: boolean } = {},
 ): Promise<JcOpEditRow[]> {
-  const base = tx
+  if (opts.lock) await lockJcOps(tx, jobCardId);
+  const rows = await tx
     .select({
       id: jcOps.id,
       opSeq: jcOps.opSeq,
@@ -2475,9 +2508,9 @@ export async function loadJcOpsForEdit(
       and(eq(jcOps.jobCardId, jobCardId), eq(jcOps.companyId, companyId), isNull(jcOps.deletedAt)),
     )
     .orderBy(asc(jcOps.opSeq));
-  const rows = opts.lock ? await base.for('update', { of: jcOps }) : await base;
   if (rows.length === 0) return [];
   const started = await startedOpIds(tx, jobCardId);
+  const withLivePr = await livePrOpIds(tx, jobCardId);
   const ncRows = await tx
     .select({ jcOpId: ncRegister.jcOpId })
     .from(ncRegister)
@@ -2489,6 +2522,7 @@ export async function loadJcOpsForEdit(
           rows.map((r) => r.id),
         ),
         isNull(ncRegister.deletedAt),
+        ne(ncRegister.status, 'cancelled'),
       ),
     );
   const withNc = new Set(ncRows.map((r) => r.jcOpId));
@@ -2506,7 +2540,7 @@ export async function loadJcOpsForEdit(
     qcRequired: Boolean(r.qcRequired),
     outsourceCost: Number(r.outsourceCost ?? 0),
     started: started.has(r.id),
-    committed: isJcOpCommitted(r),
+    committed: isJcOpCommitted(r) || withLivePr.has(r.id),
     dispatched: isJcOpDispatched(r),
     hasNc: withNc.has(r.id),
   }));
@@ -3265,6 +3299,10 @@ export async function updateJobCardTx(
   // save, the approval replay included) AND by the staging pre-check in
   // updateJobCardOrStage, so an edit the writer would refuse never stages.
   const item = await assertJcHeaderEditAllowed(tx, companyId, id, head, input);
+  // §20.3 — lock the ops before reading what locks them: a machine start, log
+  // entry or Delivery Challan that committed first is seen below, a later one
+  // waits. Only jc_ops, never job_cards (LOCK ORDER note above).
+  await lockJcOps(tx, id);
   // The generated terminal QC op comes back on edit with an id. If the person
   // has since retyped an op to OSP, that op is stale (Rule B never gates an
   // outsource JC with a terminal QC) — drop it before anything else looks at
@@ -3276,8 +3314,8 @@ export async function updateJobCardTx(
     isStarted: (o) => !!o.id && started.has(o.id),
   });
 
-  // Existing ops + which are locked. An op is locked when it has started (any
-  // op_log/running session) OR — for an outsource op — it is already committed
+  // Existing ops + which are locked. An op is locked when it has started
+  // (OP_STARTED_SQL) OR — for an outsource op — it is already committed
   // to a PR/PO/DC. A locked op can't be removed or retyped; whether its number
   // may change is jcOpMoveRefusal's answer.
   // Read HERE, before the ADR-227 check below, because that check needs the SAME
@@ -3426,15 +3464,11 @@ export async function updateJobCardTx(
   // status past PO issue (material has physically moved to the vendor).
   // ADR-220 — the ONE definition of "committed" lives in jc-op-edit.ts (shared
   // with the edit-approval entry's eligibility test).
-  const committed = new Set(existing.filter((o) => isJcOpCommitted(o)).map((o) => o.id));
+  const committed = await livePrOpIds(tx, id);
+  for (const o of existing) if (isJcOpCommitted(o)) committed.add(o.id);
   // `ops` may carry an appended Final Inspection QC op (no id) — harmless for payloadIds
   // (id-filtered) but the upsert loop below must iterate `ops` so it lands.
   const payloadIds = new Set(ops.map((o) => o.id).filter((x): x is string => Boolean(x)));
-  // Each kept op's NEW op_seq = its 1-based position in the payload.
-  const newSeqById = new Map<string, number>();
-  ops.forEach((o, i) => {
-    if (o.id) newSeqById.set(o.id, i + 1);
-  });
 
   // Freeze guard: once the JC is complete/closed, its routing is frozen — no
   // add / remove / reorder / retype (mirrors the PO/JWSO status-immutable rule).
@@ -3614,6 +3648,7 @@ export async function updateJobCardTx(
           eq(ncRegister.companyId, companyId),
           inArray(ncRegister.jcOpId, removedIds),
           isNull(ncRegister.deletedAt),
+          ne(ncRegister.status, 'cancelled'),
         ),
       )
       .limit(1);
@@ -3635,24 +3670,10 @@ export async function updateJobCardTx(
     .map((o) => o.id)
     .filter((x): x is string => Boolean(x) && existingById.has(x!));
   if (keptIds.length > 0) {
-    const locked = await tx
+    await tx
       .update(jcOps)
       .set({ opSeq: sql`${jcOps.opSeq} + 100000` })
-      .where(inArray(jcOps.id, keptIds))
-      .returning({
-        id: jcOps.id,
-        outsourceStatus: jcOps.outsourceStatus,
-        outsourceSentQty: jcOps.outsourceSentQty,
-        outsourceReturnedQty: jcOps.outsourceReturnedQty,
-      });
-    // §20.3 — this update holds the row locks, so these are the values that count:
-    // a Delivery Challan may have been issued since `existing` was read.
-    const sentMeanwhile = movedOpDispatchedSinceRead(existing, locked, newSeqById);
-    if (sentMeanwhile) {
-      throw new ConflictError(
-        `Cannot move Op ${opSrNo(sentMeanwhile.opSeq)} — a Delivery Challan was just made for it. Reload the Job Card and try again.`,
-      );
-    }
+      .where(inArray(jcOps.id, keptIds));
   }
   // 3. Upsert ops in payload order (final op_seq = index + 1). Iterates `ops`
   //    (not input.ops) so an appended Final Inspection QC op is inserted as the last op.

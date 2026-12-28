@@ -12,9 +12,10 @@ import type { OpFlowRow } from '@/modules/flow-views/types';
 import { Panel } from '@/ui/data';
 import { endsWithPinnedFinalQc } from '../lib/jc-pinned-final-qc';
 import {
-  addBelowBlockedReason,
+  addAtBlockedReason,
   EDIT_COLS,
   JcEditOpRow,
+  type JcAddSide,
   type JcOpEditValues,
   type JcOpKind,
 } from './jc-edit-op-row';
@@ -52,8 +53,8 @@ export function JcEditOpsTable({
   newRowRef: (el: HTMLTableRowElement | null) => void;
   /** The op's rowKey. */
   onOpen: (key: string) => void;
-  /** `belowKey` = insert under that op; without it, at the end. */
-  onAdd: (kind: JcOpKind, belowKey?: string) => void;
+  /** `besideKey` = insert above / below that op; without it, at the end. */
+  onAdd: (kind: JcOpKind, besideKey?: string, side?: JcAddSide) => void;
   onMove: (i: number, dir: -1 | 1) => void;
   onRemove: (i: number) => void;
 }): React.JSX.Element {
@@ -218,11 +219,12 @@ export function JcEditOpsTable({
                     isLast={i === lastIdx}
                     isPinnedFinalQc={pinnedFinalQcLast && i === lastIdx}
                     isAbovePinnedFinalQc={pinnedFinalQcLast && i === lastIdx - 1}
-                    addBelowReason={addBelowBlockedReason(ops, i, flowOps)}
+                    addAboveReason={addAtBlockedReason(ops, i, flowOps, i)}
+                    addBelowReason={addAtBlockedReason(ops, i + 1, flowOps, i)}
                     flash={flashKey === key}
                     rowRef={flashKey === key ? newRowRef : undefined}
                     onOpen={() => onOpen(key)}
-                    onAddBelow={(kind) => onAdd(kind, key)}
+                    onAddBeside={(kind, side) => onAdd(kind, key, side)}
                     onMove={(dir) => onMove(i, dir)}
                     onRemove={() => onRemove(i)}
                   />

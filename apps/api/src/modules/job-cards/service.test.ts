@@ -667,6 +667,27 @@ describe('job-cards service — writes (ADR-051)', () => {
     );
     expect(e).toBeInstanceOf(ValidationError);
     expect(e.message).toMatch(/^Cannot remove Op .+ its PR \/ PO exists\. Cancel it first\.$/);
+
+    // Its newest PR cancelled blanks the stamp; the older live PR still blocks.
+    await db
+      .update(jcOps)
+      .set({ opType: 'process', outsourceStatus: null, outsourcePrId: null })
+      .where(eq(jcOps.id, opA.id));
+    const e2 = await refusal(
+      service.updateJobCard(
+        jc.id,
+        {
+          jcDate: '2026-06-13',
+          itemCode,
+          orderQty: 5,
+          priority: 'normal',
+          ops: [{ id: opB.id, ...proc('Op B', machineCode) }, fi],
+          qcDocs: [],
+        },
+        admin,
+      ),
+    );
+    expect(e2.message).toMatch(/PR \/ PO exists/);
   });
 
   // ADR-101 — the bug this fixes: cancelling the PR left the op frozen, so the
@@ -794,12 +815,12 @@ describe('job-cards service — writes (ADR-051)', () => {
 
   /** A JC with one started process op ('Op A', one op_log row) plus the
    *  system's Final Inspection. Returns the op and that Final Inspection. */
-  async function jcWithStartedOpA(logNo: string) {
+  async function jcWithStartedOpA(logNo: string, orderQty = 5, qty = 1) {
     const jc = await service.createJobCard(
       {
         jcDate: '2026-06-13',
         itemCode: itemCode!,
-        orderQty: 5,
+        orderQty,
         priority: 'normal',
         sourceJwLineId: jwLineId!,
         ops: [proc('Op A', machineCode!)],
@@ -810,7 +831,7 @@ describe('job-cards service — writes (ADR-051)', () => {
     createdIds.push(jc.id);
     const ops = await opsOf(jc.id);
     const opA = ops.find((o) => o.operation === 'Op A')!;
-    // One completed log → the op counts as "started" (startedOpIds reads op_log).
+    // One completed log → the op counts as "started" (startedOpIds nets op_log).
     await db.insert(opLog).values({
       companyId: admin.companyId!,
       jcOpId: opA.id,
@@ -818,7 +839,7 @@ describe('job-cards service — writes (ADR-051)', () => {
       logType: 'complete',
       logDate: '2026-06-13',
       shift: 'day',
-      qty: 1,
+      qty,
       createdBy: admin.id,
     });
     return { jcId: jc.id, opA, fi: await finalQcOpOf(jc.id) };
@@ -899,6 +920,142 @@ describe('job-cards service — writes (ADR-051)', () => {
     expect(e.message).toBe('Stop Operation first, then change the machine.');
     // And nothing moved.
     expect(await machineCodeOf(opA.id)).toBe(machineCode);
+  });
+
+  // ===================================================================
+  // A REVERSED ENTRY NO LONGER LOCKS THE OP — a reversal is its own op_log row
+  // with the negative qty, so the op is free again only when they net to zero.
+  // ===================================================================
+
+  /** Reverse entry `logNo` of an op the way reverseOpLog writes it. */
+  async function reverseEntry(opId: string, logNo: string) {
+    const row = (
+      await db
+        .select({ id: opLog.id, logType: opLog.logType, qty: opLog.qty })
+        .from(opLog)
+        .where(and(eq(opLog.jcOpId, opId), eq(opLog.logNo, logNo)))
+        .limit(1)
+    )[0]!;
+    await db.insert(opLog).values({
+      companyId: admin.companyId!,
+      jcOpId: opId,
+      logNo: `REV-${logNo}`,
+      logType: row.logType,
+      logDate: '2026-06-13',
+      shift: 'day',
+      qty: -row.qty,
+      reversalOfId: row.id,
+      reversalReason: 'JC write-test',
+      createdBy: admin.id,
+    });
+  }
+
+  it('updateJobCard adds an op before one whose entry is reversed', async () => {
+    if (!itemCode || !machineCode || !jwLineId) return;
+    const { jcId, opA, fi } = await jcWithStartedOpA('L3');
+    await reverseEntry(opA.id, 'L3');
+    await service.updateJobCard(
+      jcId,
+      {
+        jcDate: '2026-06-13',
+        itemCode,
+        orderQty: 5,
+        priority: 'normal',
+        ops: [proc('Op New', machineCode), { id: opA.id, ...proc('Op A', machineCode) }, fi],
+        qcDocs: [],
+      },
+      admin,
+    );
+    const after = await opsOf(jcId);
+    expect(after.map((o) => o.operation)).toEqual(['Op New', 'Op A', DEFAULT_FINAL_QC_OP]);
+    expect(after[1]!.id).toBe(opA.id);
+  });
+
+  it('updateJobCard removes an op whose entry is reversed', async () => {
+    if (!itemCode || !machineCode || !jwLineId) return;
+    const { jcId, opA, fi } = await jcWithStartedOpA('L4');
+    await reverseEntry(opA.id, 'L4');
+    await service.updateJobCard(
+      jcId,
+      {
+        jcDate: '2026-06-13',
+        itemCode,
+        orderQty: 5,
+        priority: 'normal',
+        ops: [proc('Op B', machineCode), fi],
+        qcDocs: [],
+      },
+      admin,
+    );
+    const after = await opsOf(jcId);
+    expect(after.map((o) => o.operation)).toEqual(['Op B', DEFAULT_FINAL_QC_OP]);
+    expect(after.map((o) => o.id)).not.toContain(opA.id);
+  });
+
+  it('updateJobCard retypes an op whose entry is reversed', async () => {
+    if (!itemCode || !machineCode || !jwLineId) return;
+    const { jcId, opA, fi } = await jcWithStartedOpA('L5');
+    await reverseEntry(opA.id, 'L5');
+    // Op B keeps a production operation on the card, which every save needs.
+    await service.updateJobCard(
+      jcId,
+      {
+        jcDate: '2026-06-13',
+        itemCode,
+        orderQty: 5,
+        priority: 'normal',
+        ops: [
+          {
+            id: opA.id,
+            operation: 'Op A',
+            opType: 'qc',
+            cycleTimeMin: 0,
+            qcRequired: true,
+            outsourceCost: 0,
+          },
+          proc('Op B', machineCode),
+          fi,
+        ],
+        qcDocs: [],
+      },
+      admin,
+    );
+    const after = await opsOf(jcId);
+    expect(after.find((o) => o.id === opA.id)?.opType).toBe('qc');
+  });
+
+  it('updateJobCard still REFUSES when only one of two entries is reversed', async () => {
+    if (!itemCode || !machineCode || !jwLineId) return;
+    // 5 and 3 logged, the 3 reversed → 5 pieces still stand.
+    const { jcId, opA, fi } = await jcWithStartedOpA('L6', 8, 5);
+    await db.insert(opLog).values({
+      companyId: admin.companyId!,
+      jcOpId: opA.id,
+      logNo: 'L7',
+      logType: 'complete',
+      logDate: '2026-06-13',
+      shift: 'day',
+      qty: 3,
+      createdBy: admin.id,
+    });
+    await reverseEntry(opA.id, 'L7');
+    const e = await refusal(
+      service.updateJobCard(
+        jcId,
+        {
+          jcDate: '2026-06-13',
+          itemCode,
+          orderQty: 8,
+          priority: 'normal',
+          ops: [proc('Op New', machineCode), { id: opA.id, ...proc('Op A', machineCode) }, fi],
+          qcDocs: [],
+        },
+        admin,
+      ),
+    );
+    expect(e).toBeInstanceOf(ValidationError);
+    expect(e.message).toMatch(/^Cannot move Op .+ it already has logged work\.$/);
+    expect((await opsOf(jcId)).map((o) => o.id)).toEqual([opA.id, fi.id]);
   });
 
   it('updateJobCard keeps the JC source immutable — a different or omitted source is ignored', async () => {
