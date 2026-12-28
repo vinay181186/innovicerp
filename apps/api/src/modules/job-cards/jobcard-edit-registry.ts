@@ -13,7 +13,7 @@
 // un-approvable change never becomes a box.
 //
 // LOCK ORDER (ADR-220; ADR-215 had a real 40P01 deadlock from getting this wrong):
-//   1. jc_ops rows    FOR UPDATE   (loadForDiff, in op_seq order)
+//   1. jc_ops rows    FOR UPDATE   (loadForDiff, in id order)
 //   2. job_cards row  FOR UPDATE   (loadForDiff)
 //   3. everything updateJobCardTx writes - purchase_requests (autoRaiseOspPrs) etc.
 // jc_ops FIRST, then job_cards — the order every other writer of the pair uses:

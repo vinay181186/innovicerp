@@ -219,24 +219,6 @@ export function jcOpMoveRefusal(
   return orderChanged ? `Cannot move ${jcLockedOpSubject(op.opSeq, false)}.` : null;
 }
 
-/** The op that is changing number and was sent out AFTER this save read it, or
- *  undefined. `locked` holds the same rows as they stand under the row lock. */
-export function movedOpDispatchedSinceRead<
-  T extends JcOpDispatchRow & { id: string; opSeq: number },
->(
-  read: readonly T[],
-  locked: readonly (JcOpDispatchRow & { id: string })[],
-  newSeqById: ReadonlyMap<string, number>,
-): T | undefined {
-  const lockedById = new Map(locked.map((l) => [l.id, l]));
-  return read.find((r) => {
-    const now = lockedById.get(r.id);
-    const newSeq = newSeqById.get(r.id);
-    if (!now || newSeq === undefined || newSeq === r.opSeq) return false;
-    return !isJcOpDispatched(r) && isJcOpDispatched(now);
-  });
-}
-
 /**
  * True when the Job Card has an operation on Outsource that the Route Card holds
  * in-house — a decision for this Job Card only, so its routing must not be

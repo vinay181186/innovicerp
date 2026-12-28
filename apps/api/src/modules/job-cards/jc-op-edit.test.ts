@@ -19,7 +19,6 @@ import {
   JC_OP_ADD_UNRESOLVED_MESSAGE,
   jcOpMoveRefusal,
   type JcOpMoveRow,
-  movedOpDispatchedSinceRead,
   proposedOpsForStagedKeys,
   stagedTerminalQcOpId,
   terminalQcOp,
@@ -535,30 +534,6 @@ describe('jcOpMoveRefusal', () => {
     expect(jcOpMoveRefusal('a', rows, ids('a', 'c', 'b'))).toBeNull();
     expect(jcOpMoveRefusal('b', rows, ids('a', 'c', 'b'))).toBeNull();
     expect(jcOpMoveRefusal('a', rows, ids('b'))).toBeNull();
-  });
-});
-
-describe('movedOpDispatchedSinceRead — a challan issued while the save was running', () => {
-  const row = (outsourceSentQty: number, outsourceStatus = 'po_created') => ({
-    id: 'c',
-    opSeq: 3,
-    outsourceStatus,
-    outsourceSentQty,
-    outsourceReturnedQty: 0,
-  });
-
-  it('finds an op that is changing number and has gone out since', () => {
-    const hit = movedOpDispatchedSinceRead([row(0)], [row(5, 'sent')], new Map([['c', 2]]));
-    expect(hit?.opSeq).toBe(3);
-  });
-
-  it('ignores an op that keeps its number, was already sent, or is still not sent', () => {
-    const moved = new Map([['c', 2]]);
-    expect(
-      movedOpDispatchedSinceRead([row(0)], [row(5, 'sent')], new Map([['c', 3]])),
-    ).toBeUndefined();
-    expect(movedOpDispatchedSinceRead([row(5)], [row(5)], moved)).toBeUndefined();
-    expect(movedOpDispatchedSinceRead([row(0)], [row(0)], moved)).toBeUndefined();
   });
 });
 

@@ -17,7 +17,7 @@
 // Return to Vendor / Make Fresh and NCs on a rework / repair card: not yet.
 //
 // Lock order: the NC (caller), then — rework: the child card's ops + card,
-// then the NC's op; use_as_is: the NC's op and every later op (op_seq order,
+// then the NC's op; use_as_is: the NC's op and every later op (id order,
 // as reverse-op-log.ts); scrap: the NC's op. Every blocker is re-checked under
 // those locks before anything is written (§20.3).
 
@@ -255,7 +255,7 @@ export async function undoJobCardNcTx(
       SELECT 1 FROM public.jc_ops
        WHERE job_card_id = ${nc.jobCardId}::uuid AND company_id = ${companyId}::uuid
          AND op_seq >= ${nc.opSeq}
-       ORDER BY op_seq
+       ORDER BY id
        FOR UPDATE
     `);
     await recheckUnderLock(tx, companyId, nc);

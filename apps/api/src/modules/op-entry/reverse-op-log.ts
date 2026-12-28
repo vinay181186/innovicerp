@@ -234,7 +234,7 @@ export async function reverseOpLog(
     await tx.execute(sql`
       SELECT 1 FROM public.jc_ops
       WHERE job_card_id = ${op.jobCardId}::uuid AND op_seq >= ${op.opSeq}
-      ORDER BY op_seq
+      ORDER BY id
       FOR UPDATE
     `);
 
