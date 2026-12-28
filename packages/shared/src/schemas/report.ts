@@ -48,8 +48,10 @@ export const reportFilterFieldSchema = z.object({
   options: z.array(z.string()).optional(),
   /** Required only for kind='search': the master/document list the
    *  type-to-search box (SearchableSelect) picks from. The filter value is the
-   *  picked row's CODE (machine code, machine group code, Job Card No.). */
-  source: z.enum(['machine', 'machineGroup', 'jobCard']).optional(),
+   *  picked row's CODE (machine code, machine group code, Job Card No.,
+   *  IN-SO-##### / IN-JW-#####). 'order' = SO and JWSO, 'salesOrder' = SO only;
+   *  an order is matched on its exact code. */
+  source: z.enum(['machine', 'machineGroup', 'jobCard', 'order', 'salesOrder']).optional(),
   /** Default value pre-filled into the form. */
   defaultValue: z.string().optional(),
   /** Optional placeholder for kind='text'. */
