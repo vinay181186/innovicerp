@@ -4,45 +4,29 @@
    components/report-grid.tsx. */
 
 /* ─── Report view: filter bar ──────────────────────────────────────── */
-.rpt-filters {
+/* The row itself is the shared ListFilterBar (.list-filterbar). The page's own
+   gap already spaces it from the title. */
+.rpt-page > .list-filterbar {
+  margin-top: 0;
+}
+/* A text box and its ×. */
+.rpt-text {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--sp-2) var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  background: var(--bg2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius2);
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
 }
-.rpt-filter {
+/* A date box and its caption: From and To look the same without it. */
+.rpt-date {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 160px;
+  align-items: center;
+  gap: var(--sp-1);
 }
-.rpt-filter.is-wide {
-  width: 220px;
-}
-.rpt-filter-label {
+.rpt-date-label {
   font-size: var(--fs-xs);
-  font-weight: 500;
   color: var(--text3);
-}
-.rpt-filter .innovic-input,
-.rpt-filter .innovic-select {
-  width: 100%;
-}
-.rpt-clear {
-  height: var(--control-h);
-  padding: 0 var(--sp-1);
-  border: 0;
-  background: none;
-  font-size: var(--fs-sm);
-  color: var(--text-link);
-  cursor: pointer;
-}
-.rpt-clear:hover {
-  text-decoration: underline;
+  white-space: nowrap;
 }
 
 /* ─── Report view: status line ─────────────────────────────────────── */
@@ -197,10 +181,6 @@
 
 /* ─── Mobile ───────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .rpt-filter,
-  .rpt-filter.is-wide {
-    width: 100%;
-  }
   .rpt-status-right {
     margin-left: 0;
   }

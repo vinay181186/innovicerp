@@ -29,6 +29,7 @@ import { useSfSnapshot, useSfStore } from '../data/sort-filter/scope';
 import { HeldFiltersClear } from '../data/sort-filter/HeldFiltersClear';
 import { type AnyListExportSpec, ListExportButton } from '../data/list-export';
 import { HeaderBand } from './header-band';
+import { ListFilterBar } from './ListFilterBar';
 
 export interface ListHeaderProps {
   /** Page title, named after the paper document: "SO Master", "GRN (Goods Receipt)". */
@@ -152,22 +153,12 @@ export function ListHeader({
       }
     >
       {hasBar ? (
-        <div className="list-filterbar" role="search">
+        <ListFilterBar onClear={onClearFilters} clearDisabled={!filtersActive}>
           <HeldFiltersClear />
           {searchBox}
           {orderFilter}
           {filters}
-          {onClearFilters ? (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onClearFilters}
-              disabled={!filtersActive}
-            >
-              Clear
-            </button>
-          ) : null}
-        </div>
+        </ListFilterBar>
       ) : null}
       {children}
     </HeaderBand>

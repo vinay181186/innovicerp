@@ -3,6 +3,8 @@ import {
   buildOpQtyRows,
   OP_QTY_COLUMNS,
   type OpQtyFacts,
+  opQtyMatchesSearch,
+  type OpQtySearchCells,
   opQtyStageKey,
 } from './op-qty-status-rows';
 
@@ -92,5 +94,64 @@ describe('JC Operation Qty Status', () => {
     expect(opQtyStageKey('Incoming QC')).toBe('incoming_qc_qty');
     expect(opQtyStageKey('nope')).toBeNull();
     expect(opQtyStageKey(undefined)).toBeNull();
+  });
+});
+
+describe('JC Operation Qty Status search', () => {
+  const cells: OpQtySearchCells = {
+    so_code: 'IN-SO-00012',
+    client_po_line_no: '20',
+    item_code: 'FLG-100/B',
+    item_name: 'Flange 50% cut',
+    jc_code: 'IN-JC-26-00081',
+    operation: 'CNC Turning',
+    vendor_machine: 'VMC_01',
+  };
+  const hit = (
+    search: string,
+    over: Partial<OpQtySearchCells> = {},
+    internal: string | null = null,
+  ) => opQtyMatchesSearch({ ...cells, ...over }, internal, search);
+
+  it('finds an item typed exactly as shown, CODE/REV', () => {
+    expect(hit('FLG-100/B')).toBe(true);
+    expect(hit('FLG-100/C')).toBe(false);
+  });
+
+  it('needs every word, each from any column', () => {
+    expect(hit('turning 00081')).toBe(true);
+    expect(hit('00081   vmc_01')).toBe(true);
+    expect(hit('turning 00082')).toBe(false);
+  });
+
+  it('ignores case, and spaces around the text', () => {
+    expect(hit('  fLaNgE ')).toBe(true);
+  });
+
+  it('keeps every row when blank', () => {
+    expect(hit('')).toBe(true);
+    expect(hit('   ')).toBe(true);
+  });
+
+  it('reads % and _ as plain characters', () => {
+    expect(hit('50%')).toBe(true);
+    expect(hit('F%100')).toBe(false);
+    expect(hit('VMC_01')).toBe(true);
+    expect(hit('VMC_01', { vendor_machine: 'VMC-01' })).toBe(false);
+  });
+
+  it('has no match for text in no column', () => {
+    expect(hit('grinding')).toBe(false);
+  });
+
+  it('treats an empty cell as no text', () => {
+    const blank = { so_code: null, client_po_line_no: null, item_code: null, item_name: null };
+    expect(hit('turning', blank)).toBe(true);
+    expect(hit('null', blank)).toBe(false);
+  });
+
+  it('finds the internal SO No.', () => {
+    expect(hit('SO-4567', {}, 'SO-4567')).toBe(true);
+    expect(hit('SO-4567')).toBe(false);
   });
 });

@@ -54,7 +54,7 @@ export const mlPlanToRaiseReport: RegisteredReport = {
     showsMoney: false,
     filters: [
       { key: 'mlpNo', label: 'MLP No.', kind: 'text', placeholder: 'IN-MLP-00001' },
-      { key: 'soNo', label: 'SO No.', kind: 'text', placeholder: 'SO No.' },
+      { key: 'soNo', label: 'SO No.', kind: 'search', source: 'salesOrder' },
       {
         key: 'lineType',
         label: 'Line Type',
@@ -67,7 +67,7 @@ export const mlPlanToRaiseReport: RegisteredReport = {
   },
   async run({ tx, companyId, filters }) {
     const mlp = likeFilter(filters['mlpNo']);
-    const so = likeFilter(filters['soNo']);
+    const so = filters['soNo']?.trim();
     const lineType = LINE_TYPE_BY_LABEL.get((filters['lineType'] ?? '').trim()) ?? null;
 
     // One statement: the matching rows, their Raised (raisedByNodeSql over
@@ -91,7 +91,7 @@ export const mlPlanToRaiseReport: RegisteredReport = {
           AND mp.status IN ('draft', 'released')
           AND n.net_need_qty > 0
           ${mlp ? sql`AND mp.code ILIKE ${mlp}` : sql``}
-          ${so ? sql`AND (so.code ILIKE ${so} OR so.internal_so_no ILIKE ${so})` : sql``}
+          ${so ? sql`AND (so.code = ${so} OR so.internal_so_no = ${so})` : sql``}
           ${lineType ? sql`AND n.bom_type = ${lineType}` : sql``}
       ),
       raised AS (${raisedByNodeSql(companyId, sql`SELECT node_id FROM pick`)})

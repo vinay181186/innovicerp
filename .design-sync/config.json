@@ -40,6 +40,7 @@
     "DocIdent": "src/ui/forms/ClusterGrid.tsx",
     "FormActions": "src/ui/layout/FormActions.tsx",
     "PageHeader": "src/ui/layout/PageHeader.tsx",
+    "ListFilterBar": "src/ui/layout/ListFilterBar.tsx",
     "ListHeader": "src/ui/layout/ListHeader.tsx",
     "ListFooter": "src/ui/layout/ListFooter.tsx",
     "RowActions": "src/ui/layout/RowActions.tsx",

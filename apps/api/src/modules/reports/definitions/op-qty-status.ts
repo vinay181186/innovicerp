@@ -18,17 +18,11 @@ import {
   OP_QTY_COLUMNS,
   OP_QTY_STAGES,
   type OpQtyFacts,
+  opQtyMatchesSearch,
   opQtyStageKey,
   WORK_PLACES,
 } from './op-qty-status-rows';
-import {
-  enumFilter,
-  likeFilter,
-  numCell,
-  REPORT_ROW_CAP,
-  textCell,
-  type SqlRow,
-} from './report-helpers';
+import { enumFilter, numCell, REPORT_ROW_CAP, textCell, type SqlRow } from './report-helpers';
 
 export const opQtyStatusReport: RegisteredReport = {
   definition: {
@@ -40,28 +34,22 @@ export const opQtyStatusReport: RegisteredReport = {
     dept: 'production',
     rowLink: { column: 'jc_code', route: '/job-cards/$id', idKey: 'jc_id' },
     filters: [
-      { key: 'so', label: 'SO No.', kind: 'text', placeholder: 'SO or JWSO No.' },
-      { key: 'item', label: 'Item', kind: 'text', placeholder: 'Item code or name' },
-      { key: 'jc', label: 'JC No.', kind: 'text', placeholder: 'Job Card No.' },
-      { key: 'operation', label: 'Operation', kind: 'text', placeholder: 'Operation' },
-      { key: 'place', label: 'OSP / In-house', kind: 'enum', options: [...WORK_PLACES] },
       {
-        key: 'party',
-        label: 'Vendor / Machine',
+        key: 'search',
+        label: 'Search',
         kind: 'text',
-        placeholder: 'Vendor or machine',
+        placeholder: 'Search SO, POL, item, JC, operation, vendor, machine…',
       },
+      { key: 'order', label: 'SO / JWSO', kind: 'search', source: 'order' },
+      { key: 'place', label: 'OSP / In-house', kind: 'enum', options: [...WORK_PLACES] },
       { key: 'stage', label: 'Stage', kind: 'enum', options: OP_QTY_STAGES.map((s) => s.label) },
     ],
     columns: OP_QTY_COLUMNS,
   },
   async run({ tx, companyId, filters }) {
-    const so = likeFilter(filters['so']);
-    const item = likeFilter(filters['item']);
-    const jc = likeFilter(filters['jc']);
-    const operation = likeFilter(filters['operation']);
+    const search = filters['search'] ?? '';
+    const order = filters['order']?.trim();
     const place = enumFilter(filters['place'], WORK_PLACES);
-    const party = filters['party']?.trim().toLowerCase() ?? '';
     const stage = opQtyStageKey(filters['stage']);
 
     const result = await tx.execute(sql`
@@ -130,6 +118,7 @@ export const opQtyStatusReport: RegisteredReport = {
         jc.code                                      AS jc_code,
         jc.order_qty                                 AS jc_qty,
         COALESCE(so.code, jwo.code)                  AS so_code,
+        so.internal_so_no                            AS so_internal_no,
         ${polSql('sol', 'jwl')}                      AS client_po_line_no,
         (it.code
           || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
@@ -169,10 +158,7 @@ export const opQtyStatusReport: RegisteredReport = {
       LEFT JOIN public.job_work_orders jwo
         ON jwo.id = jwl.job_work_order_id AND jwo.deleted_at IS NULL
       WHERE (v.input_avail > 0 OR v.at_vendor_qty > 0 OR op_nc.qty > 0)
-        ${so ? sql`AND COALESCE(so.code, jwo.code, '') ILIKE ${so}` : sql``}
-        ${item ? sql`AND (COALESCE(it.code, '') ILIKE ${item} OR COALESCE(it.name, sol.part_name, jwl.part_name, '') ILIKE ${item})` : sql``}
-        ${jc ? sql`AND jc.code ILIKE ${jc}` : sql``}
-        ${operation ? sql`AND o.operation ILIKE ${operation}` : sql``}
+        ${order ? sql`AND (COALESCE(so.code, jwo.code) = ${order} OR so.internal_so_no = ${order})` : sql``}
       ORDER BY jc.created_at DESC, jc.id, o.op_seq
     `);
     const raw = result as unknown as SqlRow[];
@@ -195,7 +181,7 @@ export const opQtyStatusReport: RegisteredReport = {
         grnHold: numCell(r['grn_hold']),
         ncOpen: numCell(r['nc_open']),
       };
-      return buildOpQtyRows(facts).map((q) => ({
+      const opRows = buildOpQtyRows(facts).map((q) => ({
         so_code: textCell(r['so_code']),
         client_po_line_no: textCell(r['client_po_line_no']),
         item_code: textCell(r['item_code']),
@@ -207,6 +193,9 @@ export const opQtyStatusReport: RegisteredReport = {
         operation: textCell(r['operation']),
         ...q,
       }));
+      // The internal SO No. is searched, never returned.
+      const soInternalNo = textCell(r['so_internal_no']);
+      return opRows.filter((row) => opQtyMatchesSearch(row, soInternalNo, search));
     });
 
     // Capped after the filters (open Job Cards bound the read), so a filter never
@@ -214,12 +203,7 @@ export const opQtyStatusReport: RegisteredReport = {
     return {
       columns: opQtyStatusReport.definition.columns,
       rows: rows
-        .filter(
-          (r) =>
-            (!place || r.osp_in_house === place) &&
-            (!party || r.vendor_machine.toLowerCase().includes(party)) &&
-            (!stage || r[stage] > 0),
-        )
+        .filter((r) => (!place || r.osp_in_house === place) && (!stage || r[stage] > 0))
         .slice(0, REPORT_ROW_CAP),
     };
   },

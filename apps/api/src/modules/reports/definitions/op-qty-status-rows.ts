@@ -55,6 +55,43 @@ export function opQtyStageKey(label: string | undefined): OpQtyStageKey | null {
   return OP_QTY_STAGES.find((s) => s.label === label)?.key ?? null;
 }
 
+/** The columns the Search box looks at, as the grid shows them. */
+export interface OpQtySearchCells {
+  so_code: string | null;
+  client_po_line_no: string | null;
+  item_code: string | null;
+  item_name: string | null;
+  jc_code: string | null;
+  operation: string | null;
+  vendor_machine: string | null;
+}
+
+/** Every word typed must appear somewhere in the row (any column, any case);
+ *  blank = every row. The internal SO No. is searched too, as on other lists. */
+export function opQtyMatchesSearch(
+  r: OpQtySearchCells,
+  soInternalNo: string | null,
+  search: string,
+): boolean {
+  const text = [
+    r.so_code,
+    soInternalNo,
+    r.client_po_line_no,
+    r.item_code,
+    r.item_name,
+    r.jc_code,
+    r.operation,
+    r.vendor_machine,
+  ]
+    .map((cell) => cell ?? '')
+    .join(' ')
+    .toLowerCase();
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
 export interface OpQtyFacts {
   opType: string;
   vendor: string | null;
