@@ -32,7 +32,12 @@ import { exportLook, lookSheet } from '@/ui/data/excel-look';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
-import { SearchInput, SearchableSelect } from '@/ui/forms';
+import {
+  ClearableSearch,
+  type ClearableSearchControl,
+  SearchableSelect,
+  useClearableSearch,
+} from '@/ui/forms';
 import { ActionMenu, PageState } from '@/ui/layout';
 import { useCustomerJwsoLines } from '../api';
 import { type CjsDrill, GROUP_SORT, groupBand, groupColumns } from '../components/group-columns';
@@ -98,7 +103,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
     Array.isArray,
   );
   const [exporting, setExporting] = useState(false);
-  const [resetKey, setResetKey] = useState(0);
+  const box = useClearableSearch();
   const shown = useTableView<CjsGroup>();
   const readLayout = useTableLayoutReader();
 
@@ -149,7 +154,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
   };
   const clearAll = (): void => {
     setOpen([]);
-    setResetKey((n) => n + 1);
+    box.reset();
     set({
       customer: undefined,
       item: undefined,
@@ -275,11 +280,16 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
           onChange={(v) => set({ pending: v })}
         />
       </FilterGroup>
-      <button type="button" className="btn btn-ghost" onClick={clearAll}>
-        Clear filters
-      </button>
     </>
   );
+  const nothingSet =
+    !filter.customer &&
+    !filter.item &&
+    filter.status === 'all' &&
+    filter.pending === 'all' &&
+    !filter.search &&
+    !box.typed &&
+    open.length === 0;
 
   return (
     <ReportShell
@@ -288,6 +298,9 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
       icon="🏢"
       actions={actions}
       filters={filters}
+      filtersCaptioned
+      onClear={clearAll}
+      clearDisabled={nothingSet}
     >
       {q.isError && (!q.data || hardError(q)) ? (
         <PageState
@@ -300,8 +313,9 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
         <>
           <RefreshFailedNote show={q.isError} />
           <GroupTable
-            // Each view has its own saved columns and starts unsorted; so does Clear filters.
-            key={`${view}-${resetKey}`}
+            // Each view has its own saved columns and starts unsorted; so does Clear.
+            key={`${view}-${box.props.resetKey}`}
+            searchBox={box.props}
             view={view}
             viewRef={shown}
             lines={lines}
@@ -330,7 +344,9 @@ function GroupTable({
   onDrill,
   search,
   onSearch,
+  searchBox,
 }: {
+  searchBox: ClearableSearchControl['props'];
   view: CjsView;
   viewRef: TableViewRef<CjsGroup>;
   lines: CustomerJwsoLine[];
@@ -374,14 +390,15 @@ function GroupTable({
                 {allOpen ? 'Collapse All' : 'Expand All'}
               </button>
             ) : null}
-            <SearchInput
+            <ClearableSearch
+              {...searchBox}
               value={search}
               onChange={onSearch}
               debounceMs={250}
               width={320}
               maxLength={200}
               placeholder="Search JWSO, customer, PO, item, plan, RC, PRO, JC no.…"
-              aria-label="Search JWSO lines"
+              label="Search JWSO lines"
             />
           </>
         }

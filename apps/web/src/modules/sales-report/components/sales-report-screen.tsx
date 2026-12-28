@@ -39,10 +39,10 @@ import { Icon } from '@/ui/core';
 import { DataTable, Panel, useTableView } from '@/ui/data';
 import { exportLook, lookSheet } from '@/ui/data/excel-look';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
-import { useSfStore } from '@/ui/data/sort-filter/scope';
+import { useSfSnapshot, useSfStore } from '@/ui/data/sort-filter/scope';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
-import { Input, SearchInput, SearchableSelect, Select } from '@/ui/forms';
+import { ClearableSearch, Input, SearchableSelect, Select, useClearableSearch } from '@/ui/forms';
 import { ActionMenu, PageState } from '@/ui/layout';
 import { useSalesReport } from '../api';
 import {
@@ -101,7 +101,8 @@ export function SalesReportScreen({
   const shown = useTableView<SalesReportRow>();
   const readLayout = useTableLayoutReader();
   const [exporting, setExporting] = useState(false);
-  const [resetKey, setResetKey] = useState(0);
+  const box = useClearableSearch();
+  useSfSnapshot(columnFilters);
 
   // Read at every render: a page left open past midnight moves on with its next refresh.
   const today = todayIst();
@@ -156,7 +157,7 @@ export function SalesReportScreen({
     });
   };
   const clearAll = (): void => {
-    setResetKey((n) => n + 1);
+    box.reset();
     columnFilters?.clearAll();
     setParams({});
   };
@@ -304,11 +305,12 @@ export function SalesReportScreen({
           options={SALES_PRO_CHOICES.map((v) => ({ value: v, label: SALES_PRO_CHOICE_LABEL[v] }))}
         />
       </ReportFilter>
-      <button type="button" className="btn btn-ghost" onClick={clearAll}>
-        Clear
-      </button>
     </>
   );
+  // `set` leaves every default out of the address, so an empty one = nothing set.
+  // The table's ▾ filters are not in it: `useSfSnapshot` re-reads them on change.
+  const nothingSet =
+    Object.values(s).every((v) => v === undefined) && !box.typed && !shown.current?.filtered;
 
   const emptyText = badRange
     ? 'End Date must be on or after Start Date.'
@@ -317,7 +319,16 @@ export function SalesReportScreen({
       : 'No lines match.';
 
   return (
-    <ReportShell fill title={title} icon="📈" actions={actions} filters={filters}>
+    <ReportShell
+      fill
+      title={title}
+      icon="📈"
+      actions={actions}
+      filters={filters}
+      filtersCaptioned
+      onClear={clearAll}
+      clearDisabled={nothingSet}
+    >
       {q.isError && (!q.data || hardError(q)) ? (
         <PageState
           state="error"
@@ -339,15 +350,15 @@ export function SalesReportScreen({
                   <span className="cjs-title">
                     Lines<span className="sjs-count">{linesText(n)}</span>
                   </span>
-                  <SearchInput
+                  <ClearableSearch
+                    {...box.props}
                     value={filter.search ?? ''}
                     onChange={(v) => set({ search: v })}
-                    resetKey={resetKey}
                     debounceMs={250}
                     width={320}
                     maxLength={200}
                     placeholder={`Search customer, ${kind} No., POL, item, PRO No.…`}
-                    aria-label="Search lines"
+                    label="Search lines"
                   />
                 </>
               )}

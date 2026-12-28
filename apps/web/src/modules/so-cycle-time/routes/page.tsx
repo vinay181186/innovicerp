@@ -29,7 +29,8 @@ import { OrderSfFilter } from '@/modules/order-options/components/order-sf-filte
 import { DataTable, Panel, ROW_TINT, StatStrip } from '@/ui/data';
 import { useServerSortFilter } from '@/ui/data/sort-filter/server-state';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
-import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
+import { ReportShell } from '@/ui/data/ReportShell';
+import { ClearableSearch, Select, useClearableSearch } from '@/ui/forms';
 import { ListFooter } from '@/ui/layout';
 import { fetchAllSoCycleTime, useSoCycleTime, type SoCycleTimeParams } from '../api';
 import { soCycleTimeColumns } from '../lib/columns';
@@ -85,13 +86,12 @@ function SoCycleTimePage(): React.JSX.Element {
       normalizeSearchTerm(prev) === (urlSearch.q ?? '') ? prev : (urlSearch.q ?? ''),
     );
   }, [urlSearch.q]);
-  useEffect(() => {
-    const t = normalizeSearchTerm(search);
-    const next = t === '' ? undefined : t;
-    if (next === urlSearch.q) return;
-    const id = window.setTimeout(() => go({ q: next }), 300);
-    return () => window.clearTimeout(id);
-  }, [search, urlSearch.q, go]);
+  const box = useClearableSearch();
+  const applySearch = (text: string): void => {
+    setSearch(text);
+    const q = normalizeSearchTerm(text) || undefined;
+    if (q !== urlSearch.q) go({ q });
+  };
 
   const sf = useServerSortFilter(TABLE_KEYS.soCycleTime, () => go({}));
   const params: SoCycleTimeParams = useMemo(
@@ -151,37 +151,30 @@ function SoCycleTimePage(): React.JSX.Element {
       title={title}
       filters={
         <>
-          <ReportFilter label="Search" htmlFor="sct-search" size="lg">
-            <input
-              id="sct-search"
-              className="innovic-input"
-              placeholder="Search SO No., customer…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </ReportFilter>
-          <ReportFilter label="SO No." size="lg">
-            <div>
-              <OrderSfFilter sf={sf} field="soNo" kind="so" />
-            </div>
-          </ReportFilter>
-          <ReportFilter label="Show" htmlFor="sct-filter">
-            <select
-              id="sct-filter"
-              className="innovic-select"
-              value={filter}
-              onChange={(e) => go({ show: e.target.value as SoCycleTimeShow })}
-            >
-              {FILTERS.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </ReportFilter>
+          <ClearableSearch
+            {...box.props}
+            id="sct-search"
+            label="Search"
+            placeholder="Search SO No., customer…"
+            debounceMs={300}
+            value={search}
+            onChange={applySearch}
+          />
+          {/* Clear remounts the picker, dropping a half-typed order. */}
+          <OrderSfFilter key={box.props.resetKey} sf={sf} field="soNo" kind="so" />
+          <Select
+            id="sct-filter"
+            aria-label="Show"
+            title="Show"
+            value={filter}
+            options={FILTERS}
+            onChange={(e) => go({ show: e.target.value as SoCycleTimeShow })}
+          />
         </>
       }
+      clearDisabled={filter === 'all' && !search && !box.typed && !sf.filtering}
       onClear={() => {
+        box.reset();
         sf.clearFilters();
         setSearch('');
         void routeNavigate({ search: { page: 1 }, replace: true });

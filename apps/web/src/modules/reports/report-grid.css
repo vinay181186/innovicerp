@@ -9,25 +9,6 @@
 .rpt-page > .list-filterbar {
   margin-top: 0;
 }
-/* A text box and its ×. */
-.rpt-text {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-width: 0;
-  max-width: 100%;
-}
-/* A date box and its caption: From and To look the same without it. */
-.rpt-date {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-.rpt-date-label {
-  font-size: var(--fs-xs);
-  color: var(--text3);
-  white-space: nowrap;
-}
 
 /* ─── Report view: status line ─────────────────────────────────────── */
 .rpt-status {

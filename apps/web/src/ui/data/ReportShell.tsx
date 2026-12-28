@@ -9,7 +9,7 @@
 //   📊 Report title                                   [extra]  [Export ▾]
 //   one quiet subtitle line
 //   ───────────────────────────────────────────────────────────── (sticky)
-//   [Field][Field][Field][Field]                    [Apply] [Clear]
+//   [Search ×][Filter][Filter] [Clear]                 (the shared ListFilterBar)
 //   ┌ KPI strip (optional) ┐
 //   ┌ table — sticky header, centred qty, right-aligned money, bold totals row ┐
 //   Showing all N rows                                  (or the page's footer)
@@ -21,8 +21,9 @@
 // Not re-exported from ui/data/index.ts on purpose (that file is frozen for
 // this change); import it by path: `@/ui/data/ReportShell`.
 
-import type { FormEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ActionMenu } from '../layout/ActionMenu';
+import { ListFilterBar } from '../layout/ListFilterBar';
 import { ListFooter } from '../layout/ListFooter';
 import { PageHeader } from '../layout/PageHeader';
 
@@ -41,14 +42,14 @@ export interface ReportShellProps {
   /** "Back to Reports" — name where you return, never just "Back". */
   backLabel?: string | undefined;
   onBack?: (() => void) | undefined;
-  /** Filter fields (use <ReportFilter>) — laid out in ONE wrapping row. */
+  /** The controls of the shared ListFilterBar row. They apply on their own. */
   filters?: ReactNode | undefined;
-  /** Given → the filter row is a form: Enter / Apply submits. Omit when the
-   *  fields apply instantly (client-side filters). */
-  onApply?: (() => void) | undefined;
+  /** The controls have captions above them (<ReportFilter>, FilterGroup). */
+  filtersCaptioned?: boolean | undefined;
+  /** Shows "Clear" at the end of the row: back to the page's opening view. */
   onClear?: (() => void) | undefined;
-  /** Apply is busy (the report is re-running). */
-  applying?: boolean | undefined;
+  /** The page is at its opening view already. */
+  clearDisabled?: boolean | undefined;
   /** ONE "Export ▾" menu with CSV / Excel — never separate buttons. */
   onExport?: ReportExport | undefined;
   /** Nothing to export yet (no rows) — the menu items are disabled. */
@@ -77,9 +78,9 @@ export function ReportShell({
   backLabel,
   onBack,
   filters,
-  onApply,
+  filtersCaptioned = false,
   onClear,
-  applying = false,
+  clearDisabled = false,
   onExport,
   exportDisabled = false,
   actions,
@@ -118,49 +119,6 @@ export function ReportShell({
       </>
     ) : undefined;
 
-  const rowStyle: React.CSSProperties = {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'flex-end',
-    gap: 'var(--sp-2)',
-  };
-
-  const buttons =
-    onApply || onClear ? (
-      <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'flex-end' }}>
-        {onApply ? (
-          <button type="submit" className="btn btn-primary" disabled={applying}>
-            {applying ? 'Applying…' : 'Apply'}
-          </button>
-        ) : null}
-        {onClear ? (
-          <button type="button" className="btn btn-ghost" onClick={onClear}>
-            Clear
-          </button>
-        ) : null}
-      </div>
-    ) : null;
-
-  const filterRow = filters ? (
-    onApply ? (
-      <form
-        style={rowStyle}
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          onApply();
-        }}
-      >
-        {filters}
-        {buttons}
-      </form>
-    ) : (
-      <div style={rowStyle}>
-        {filters}
-        {buttons}
-      </div>
-    )
-  ) : null;
-
   return (
     <div className={fill ? 'page-fill' : undefined}>
       <PageHeader
@@ -172,7 +130,15 @@ export function ReportShell({
         onBack={onBack}
         actions={headerActions}
       >
-        {filterRow}
+        {filters ? (
+          <ListFilterBar
+            captioned={filtersCaptioned}
+            onClear={onClear}
+            clearDisabled={clearDisabled}
+          >
+            {filters}
+          </ListFilterBar>
+        ) : null}
       </PageHeader>
       {kpis ? <div style={{ marginBottom: 'var(--sp-2)' }}>{kpis}</div> : null}
       {children}
@@ -191,7 +157,7 @@ export interface ReportFilterProps {
   children: ReactNode;
 }
 
-/** One labelled field in the report filter row. The control inside keeps its
+/** One field captioned above, in a `filtersCaptioned` row. The control inside keeps its
  *  own `.innovic-input` / `.innovic-select` class (28px, --control-h). */
 export function ReportFilter({
   label,

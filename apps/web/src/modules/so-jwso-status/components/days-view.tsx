@@ -15,7 +15,7 @@ import { DataTable, Panel } from '@/ui/data';
 import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
-import { ActionMenu, ListFooter, PageState } from '@/ui/layout';
+import { ActionMenu, ListFilterBar, ListFooter, PageState } from '@/ui/layout';
 import { ViewHead } from '@/modules/dashboard/components/view-head';
 import { useSoJwsoDays } from '../api';
 import {
@@ -31,6 +31,7 @@ import {
   fetchFrom,
   quickRange,
   rangeProblem,
+  resolveRange,
 } from '../lib/days';
 import { exportDaysExcel } from '../lib/excel';
 import { printDays, REPORT_TITLE } from '../lib/export';
@@ -48,12 +49,15 @@ export interface SoJwsoDaysViewProps {
   onRange: (next: DaysRange) => void;
   /** Home view: a date opens the day with from=home, so Back returns to Home. */
   home?: boolean | undefined;
+  /** What Clear returns to, when not the Reports page's own default. */
+  openingRange?: DaysRange | undefined;
 }
 
 export function SoJwsoDaysView({
   range,
   onRange,
   home = false,
+  openingRange,
 }: SoJwsoDaysViewProps): React.JSX.Element {
   const navigate = useNavigate();
   const toast = useToast();
@@ -193,6 +197,12 @@ export function SoJwsoDaysView({
     </Panel>
   );
   const shownDays = problem || q.isError || q.isLoading ? undefined : dayCount;
+  const opening = openingRange ?? resolveRange({}, today);
+  const atOpening =
+    range.from === opening.from &&
+    range.to === opening.to &&
+    range.mode === opening.mode &&
+    range.show === opening.show;
 
   // Home menu view (ADR-331): the white Home title band like every other Home
   // view, the filters and table 12px / 16px in under it.
@@ -218,7 +228,9 @@ export function SoJwsoDaysView({
         </ViewHead>
         <div className="dh-fillbody">
           <div className="page-fill">
-            <div className="sjs-filters">{filters}</div>
+            <ListFilterBar captioned onClear={() => onRange(opening)} clearDisabled={atOpening}>
+              {filters}
+            </ListFilterBar>
             {body}
             {shownDays != null ? <ListFooter total={shownDays} noun="day" /> : null}
           </div>
@@ -236,6 +248,9 @@ export function SoJwsoDaysView({
       onExport={{ excel: () => void onExcel(), busy: exporting }}
       exportDisabled={rows.length === 0}
       filters={filters}
+      filtersCaptioned
+      onClear={() => onRange(opening)}
+      clearDisabled={atOpening}
       rowCount={shownDays}
       rowNoun="day"
     >
@@ -247,15 +262,23 @@ export function SoJwsoDaysView({
 /** The Home menu view: the same list, its range kept on the page (This week
  *  when Home opens); Show is kept for the browser tab, so Back from a day keeps it. */
 export function SoJwsoDaysHome(): React.JSX.Element {
-  const [show, setShow] = usePersistentState<ShowKind>(HOME_SHOW_KEY, 'all', oneOf(SHOW_KINDS));
-  const [range, setRange] = useState<Omit<DaysRange, 'show'>>(() => {
-    const t = todayIst();
-    return { ...quickRange('thisWeek', t), mode: 'all' };
-  });
+  const opening: DaysRange = {
+    ...quickRange('thisWeek', todayIst()),
+    mode: 'all',
+    show: 'all',
+  };
+  const [show, setShow] = usePersistentState<ShowKind>(
+    HOME_SHOW_KEY,
+    opening.show,
+    oneOf(SHOW_KINDS),
+  );
+  const [range, setRange] = useState<Omit<DaysRange, 'show'>>(opening);
   const onRange = (next: DaysRange): void => {
     const { show: nextShow, ...rest } = next;
     setRange(rest);
     setShow(nextShow);
   };
-  return <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home />;
+  return (
+    <SoJwsoDaysView range={{ ...range, show }} onRange={onRange} home openingRange={opening} />
+  );
 }

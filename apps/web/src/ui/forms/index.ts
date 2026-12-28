@@ -21,6 +21,9 @@ export type { SelectProps, SelectOption } from './Select';
 export { SearchInput } from './SearchInput';
 export type { SearchInputProps } from './SearchInput';
 
+export { ClearableSearch, useClearableSearch } from './ClearableSearch';
+export type { ClearableSearchProps, ClearableSearchControl } from './ClearableSearch';
+
 export { CheckField } from './CheckField';
 export type { CheckFieldProps } from './CheckField';
 

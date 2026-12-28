@@ -6,8 +6,7 @@
 import type { ReportFilterField } from '@innovic/shared';
 import { Fragment, useEffect, useState } from 'react';
 import { statusText } from '@/lib/status-text';
-import { Icon } from '@/ui/core';
-import { SearchInput, Select } from '@/ui/forms';
+import { ClearableSearch, Select } from '@/ui/forms';
 import { ListFilterBar } from '@/ui/layout';
 import { ReportSearchFilter } from './report-search-filter';
 
@@ -34,8 +33,7 @@ export function ReportFilterBar({
   onClear,
   resetKey,
 }: ReportFilterBarProps): React.JSX.Element | null {
-  // Text sitting in a box but not applied yet, per filter. Read from the change
-  // event as it bubbles out of the box, so the shared inputs need no new prop.
+  // Text sitting in a box but not applied yet, per filter.
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   if (filters.length === 0) return null;
 
@@ -62,8 +60,8 @@ export function ReportFilterBar({
         return (
           <Fragment key={key}>
             {filter.kind === 'date' ? (
-              <div className="rpt-date">
-                <label className="rpt-date-label" htmlFor={id}>
+              <div className="filter-date">
+                <label className="filter-date-label" htmlFor={id}>
                   {label}
                 </label>
                 <DateFilter
@@ -74,14 +72,16 @@ export function ReportFilterBar({
                 />
               </div>
             ) : filter.kind === 'text' ? (
-              <TextFilter
+              <ClearableSearch
                 id={id}
-                filter={filter}
+                label={label}
                 value={value}
                 resetKey={resetKey}
-                filled={isFilled(key)}
+                debounceMs={TEXT_DEBOUNCE_MS}
+                width={key === SEARCH_KEY ? SEARCH_WIDTH : 'lg'}
+                placeholder={textPlaceholder(filter)}
                 onTyped={(text) => noteTyped(key, text)}
-                onCommit={(v) => apply(key, v)}
+                onChange={(v) => apply(key, v)}
               />
             ) : filter.kind === 'search' ? (
               <div
@@ -124,55 +124,6 @@ function textPlaceholder({ key, label, placeholder }: ReportFilterField): string
   const firstWord = (label.split(' ')[0] ?? '').toLowerCase();
   if (key === SEARCH_KEY || placeholder.toLowerCase().includes(firstWord)) return placeholder;
   return `${label}: ${placeholder}`;
-}
-
-/** A debounced text box with its own × outside it, as on OrderSelect. */
-function TextFilter(props: {
-  id: string;
-  filter: ReportFilterField;
-  value: string;
-  resetKey: number;
-  /** Text is applied or typed: the × has something to clear. */
-  filled: boolean;
-  onTyped: (text: string) => void;
-  onCommit: (v: string) => void;
-}): React.JSX.Element {
-  const { id, filter, value, resetKey, filled, onTyped, onCommit } = props;
-  const { label } = filter;
-  // Bumped by the ×: drops text still in the debounce (SearchInput's RESET SEMANTICS).
-  const [ownReset, setOwnReset] = useState(0);
-  return (
-    <div
-      className="rpt-text"
-      title={label}
-      onChange={(e) => onTyped((e.target as HTMLInputElement).value)}
-    >
-      <SearchInput
-        id={id}
-        value={value}
-        resetKey={`${resetKey}-${ownReset}`}
-        debounceMs={TEXT_DEBOUNCE_MS}
-        width={filter.key === SEARCH_KEY ? SEARCH_WIDTH : 'lg'}
-        style={{ flexShrink: 1, minWidth: 0 }}
-        placeholder={textPlaceholder(filter)}
-        aria-label={label}
-        onChange={onCommit}
-      />
-      <button
-        type="button"
-        className="order-filter-clear"
-        aria-label={`Clear ${label}`}
-        title={filled ? `Clear ${label}` : 'Nothing to clear'}
-        disabled={!filled}
-        onClick={() => {
-          setOwnReset((n) => n + 1);
-          onCommit('');
-        }}
-      >
-        <Icon name="x" size={12} />
-      </button>
-    </div>
-  );
 }
 
 /** `YYYY-MM-DD`, a real calendar day, year ≥ MIN_YEAR. */

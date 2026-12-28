@@ -22,7 +22,8 @@ import { DataTable, Panel, StatStrip, type DataTableColumn } from '@/ui/data';
 import { srNoColumn } from '@/ui/data/lead-columns';
 import { useServerSortFilter } from '@/ui/data/sort-filter/server-state';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
-import { ReportFilter, ReportShell } from '@/ui/data/ReportShell';
+import { ReportShell } from '@/ui/data/ReportShell';
+import { CheckField, ClearableSearch, useClearableSearch } from '@/ui/forms';
 import { ListFooter } from '@/ui/layout';
 import { fetchAllStockValuation, useStockValuation, type StockValuationParams } from '../api';
 import { categoryLabel, exportStockValuation } from '../lib/export';
@@ -72,13 +73,12 @@ function StockValuationPage(): React.JSX.Element {
       normalizeSearchTerm(prev) === (urlSearch.q ?? '') ? prev : (urlSearch.q ?? ''),
     );
   }, [urlSearch.q]);
-  useEffect(() => {
-    const t = normalizeSearchTerm(search);
-    const next = t === '' ? undefined : t;
-    if (next === urlSearch.q) return;
-    const id = window.setTimeout(() => go({ q: next }), 300);
-    return () => window.clearTimeout(id);
-  }, [search, urlSearch.q, go]);
+  const box = useClearableSearch();
+  const applySearch = (text: string): void => {
+    setSearch(text);
+    const q = normalizeSearchTerm(text) || undefined;
+    if (q !== urlSearch.q) go({ q });
+  };
 
   const sf = useServerSortFilter(TABLE_KEYS.stockValuation, () => go({}));
   const params: StockValuationParams = useMemo(
@@ -244,36 +244,23 @@ function StockValuationPage(): React.JSX.Element {
           {/* Category is filtered by the tiles above the table (one strip:
               category value + count, click to filter) — no second dropdown. */}
           {/* Legacy L21029 — searchBox('svSearch','svTable','Search item code or name...'). */}
-          <ReportFilter label="Search" htmlFor="sv-search" size="lg">
-            <input
-              id="sv-search"
-              className="innovic-input"
-              placeholder="Search item code, item name…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </ReportFilter>
+          <ClearableSearch
+            {...box.props}
+            id="sv-search"
+            label="Search"
+            placeholder="Search item code, item name…"
+            debounceMs={300}
+            value={search}
+            onChange={applySearch}
+          />
           {/* Legacy L20980 — the zero-stock toggle. */}
-          <label
-            className="form-label"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--sp-1)',
-              height: 'var(--control-h)',
-              cursor: 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={showZero}
-              onChange={(e) => setShowZero(e.target.checked)}
-            />{' '}
-            Show zero-stock items
-          </label>
+          <CheckField label="Show zero-stock items" checked={showZero} onChange={setShowZero} />
         </>
       }
+      clearDisabled={filter === 'all' && !showZero && !search && !box.typed && !sf.filtering}
       onClear={() => {
+        box.reset();
+        sf.clearFilters();
         setSearch('');
         void navigate({ search: { page: 1 }, replace: true });
       }}

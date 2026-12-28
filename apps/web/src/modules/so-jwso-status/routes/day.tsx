@@ -244,6 +244,10 @@ function SoJwsoDayPage(): React.JSX.Element {
         }
         onExport={{ excel: () => void onExcel(), busy: exporting }}
         exportDisabled={!hasRows}
+        filtersCaptioned
+        // Clear keeps the date: it is the page, not a filter.
+        onClear={() => setShow('all')}
+        clearDisabled={show === 'all'}
         filters={
           <>
             <FilterGroup label="Date">
