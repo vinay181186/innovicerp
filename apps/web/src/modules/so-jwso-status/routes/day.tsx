@@ -16,6 +16,7 @@ import { authenticatedRoute } from '@/routes/_authenticated';
 import { Icon } from '@/ui/core';
 import { DataTable, EmptyState, Panel, useTableView } from '@/ui/data';
 import { ReportShell } from '@/ui/data/ReportShell';
+import { useSfSnapshot, useSfStore } from '@/ui/data/sort-filter/scope';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { useToast } from '@/ui/feedback';
 import { PageState } from '@/ui/layout';
@@ -97,6 +98,9 @@ function SoJwsoDayPage(): React.JSX.Element {
   const jwsoColumns = useMemo(() => orderColumns('JWSO No.'), []);
   const soView = useTableView<OrderStatusRow>();
   const jwsoView = useTableView<OrderStatusRow>();
+  // Re-reads the tables' ▾ filters on change, for Clear.
+  const columnFilters = useSfStore();
+  useSfSnapshot(columnFilters);
 
   const d = q.data;
   const today = d?.today ?? todayIst();
@@ -246,8 +250,11 @@ function SoJwsoDayPage(): React.JSX.Element {
         exportDisabled={!hasRows}
         filtersCaptioned
         // Clear keeps the date: it is the page, not a filter.
-        onClear={() => setShow('all')}
-        clearDisabled={show === 'all'}
+        onClear={() => {
+          columnFilters?.clearAll();
+          setShow('all');
+        }}
+        clearDisabled={show === 'all' && !soView.current?.filtered && !jwsoView.current?.filtered}
         filters={
           <>
             <FilterGroup label="Date">

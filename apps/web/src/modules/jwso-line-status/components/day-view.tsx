@@ -23,6 +23,7 @@ import '@/modules/so-jwso-status/so-jwso-status.css';
 import { Icon } from '@/ui/core';
 import { DataTable, EmptyState, Panel, useTableView } from '@/ui/data';
 import { ReportShell } from '@/ui/data/ReportShell';
+import { useSfSnapshot, useSfStore } from '@/ui/data/sort-filter/scope';
 import { useToast } from '@/ui/feedback';
 import { ClearableSearch, useClearableSearch } from '@/ui/forms';
 import { ActionMenu, PageState } from '@/ui/layout';
@@ -96,6 +97,9 @@ export function LineDayView({
   const [exporting, setExporting] = useState(false);
   const view = useTableView<JwsoLineRow>();
   const box = useClearableSearch();
+  // Re-reads the table's ▾ filters on change, for Clear.
+  const columnFilters = useSfStore();
+  useSfSnapshot(columnFilters);
   const readLayout = useTableLayoutReader();
   const rc = useMemo(() => rcPendingLines(q.data?.rows ?? []), [q.data]);
   const columns = useMemo(() => lineColumns(rc, report), [rc, report]);
@@ -345,9 +349,16 @@ export function LineDayView({
       // Clear keeps the date: it is the page, not a filter.
       onClear={() => {
         box.reset();
+        columnFilters?.clearAll();
         setSearch({ stage: 'all', rc: 'all', search: '' });
       }}
-      clearDisabled={stage === 'all' && rcChoice === 'all' && !search.search && !box.typed}
+      clearDisabled={
+        stage === 'all' &&
+        rcChoice === 'all' &&
+        !search.search &&
+        !box.typed &&
+        !view.current?.filtered
+      }
     >
       {body}
     </ReportShell>

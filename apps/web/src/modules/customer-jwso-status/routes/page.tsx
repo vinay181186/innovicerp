@@ -16,7 +16,7 @@ import {
   summariseCustomerJwso,
 } from '@innovic/shared';
 import { createRoute } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 import { postExportLog } from '@/lib/excel-export';
@@ -104,6 +104,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
   );
   const [exporting, setExporting] = useState(false);
   const box = useClearableSearch();
+  const [sorted, setSorted] = useState(false);
   const shown = useTableView<CjsGroup>();
   const readLayout = useTableLayoutReader();
 
@@ -289,7 +290,8 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
     filter.pending === 'all' &&
     !filter.search &&
     !box.typed &&
-    open.length === 0;
+    open.length === 0 &&
+    !sorted;
 
   return (
     <ReportShell
@@ -316,6 +318,7 @@ function CustomerJwsoStatusPage(): React.JSX.Element {
             // Each view has its own saved columns and starts unsorted; so does Clear.
             key={`${view}-${box.props.resetKey}`}
             searchBox={box.props}
+            onSorted={setSorted}
             view={view}
             viewRef={shown}
             lines={lines}
@@ -345,8 +348,11 @@ function GroupTable({
   search,
   onSearch,
   searchBox,
+  onSorted,
 }: {
   searchBox: ClearableSearchControl['props'];
+  /** Tells the page a column sort is on, for its Clear. */
+  onSorted: (on: boolean) => void;
   view: CjsView;
   viewRef: TableViewRef<CjsGroup>;
   lines: CustomerJwsoLine[];
@@ -361,6 +367,11 @@ function GroupTable({
   const groups = useMemo(() => groupLines(view, lines), [view, lines]);
   const total = useMemo(() => summariseCustomerJwso(lines), [lines]);
   const { rows, ...sort } = useClientSort(groups, { accessors: GROUP_SORT });
+  const isSorted = Boolean(sort.sortBy);
+  useEffect(() => {
+    onSorted(isSorted);
+    return () => onSorted(false);
+  }, [isSorted, onSorted]);
   const columns = groupColumns(view, total, onDrill);
   const band = useMemo(() => groupBand(view), [view]);
   const isOpen = useMemo(() => new Set(open), [open]);
