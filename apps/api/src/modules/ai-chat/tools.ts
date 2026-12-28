@@ -201,7 +201,7 @@ export const AI_TOOLS = {
     spec: {
       name: 'list_reports',
       description:
-        'The ERP reports you may run: slug, title, description, filter keys (kind, options) and column keys/labels.',
+        'The ERP reports you may run: slug, title, description, filter keys (kind, options, source) and column keys/labels. A filter of kind search needs the full code or number of its source.',
       parameters: { type: 'object', properties: {} },
     },
     label: () => 'Reports catalogue',
@@ -211,7 +211,12 @@ export const AI_TOOLS = {
         slug: r.slug,
         title: r.title,
         description: r.description,
-        filters: r.filters.map((f) => ({ key: f.key, kind: f.kind, options: f.options })),
+        filters: r.filters.map((f) => ({
+          key: f.key,
+          kind: f.kind,
+          options: f.options,
+          source: f.source,
+        })),
         columns: r.columns.map((c) => ({ key: c.key, label: c.label })),
       }));
     },

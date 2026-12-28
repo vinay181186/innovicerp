@@ -158,7 +158,7 @@ export const opQtyStatusReport: RegisteredReport = {
       LEFT JOIN public.job_work_orders jwo
         ON jwo.id = jwl.job_work_order_id AND jwo.deleted_at IS NULL
       WHERE (v.input_avail > 0 OR v.at_vendor_qty > 0 OR op_nc.qty > 0)
-        ${order ? sql`AND COALESCE(so.code, jwo.code) = ${order}` : sql``}
+        ${order ? sql`AND (COALESCE(so.code, jwo.code) = ${order} OR so.internal_so_no = ${order})` : sql``}
       ORDER BY jc.created_at DESC, jc.id, o.op_seq
     `);
     const raw = result as unknown as SqlRow[];

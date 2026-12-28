@@ -71,7 +71,7 @@ export const revTraceabilityReport: RegisteredReport = {
        WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL
          AND l.item_revision_id IS NOT NULL
          ${item ? sql`AND (i.code ILIKE ${item} OR i.name ILIKE ${item})` : sql``}
-         ${so ? sql`AND h.code = ${so}` : sql``}
+         ${so ? sql`AND (h.code = ${so} OR h.internal_so_no = ${so})` : sql``}
        ORDER BY h.code, l.line_no, jc.code
        LIMIT ${REPORT_ROW_CAP}`);
     const rows = (result as unknown as SqlRow[]).map((r) => ({

@@ -91,7 +91,7 @@ export const mlPlanToRaiseReport: RegisteredReport = {
           AND mp.status IN ('draft', 'released')
           AND n.net_need_qty > 0
           ${mlp ? sql`AND mp.code ILIKE ${mlp}` : sql``}
-          ${so ? sql`AND so.code = ${so}` : sql``}
+          ${so ? sql`AND (so.code = ${so} OR so.internal_so_no = ${so})` : sql``}
           ${lineType ? sql`AND n.bom_type = ${lineType}` : sql``}
       ),
       raised AS (${raisedByNodeSql(companyId, sql`SELECT node_id FROM pick`)})

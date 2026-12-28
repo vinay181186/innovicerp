@@ -18123,7 +18123,7 @@ found nothing, because only the code was searched.
    internal SO No., POL, item code with Rev, item name, JC No., operation and vendor / machine; every
    word typed must be in the row.
 4. Drawing Rev Traceability and Multi-Level Plan — To Raise pick the SO from the shared dropdown. An
-   order is matched on its exact code.
+   order is matched on its exact code or internal SO No.; part of a number finds nothing.
 
 ### Consequences
 
