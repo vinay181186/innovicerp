@@ -36,7 +36,7 @@ export const mlBomExplodedReport: RegisteredReport = {
     showsMoney: false,
     filters: [
       { key: 'bomNo', label: 'BOM No.', kind: 'text', placeholder: 'IN-MLB-00001 (required)' },
-      { key: 'qty', label: 'Qty', kind: 'text', defaultValue: '1', placeholder: 'Sets' },
+      { key: 'qty', label: 'Qty', kind: 'text', defaultValue: '1', placeholder: 'Qty (sets)' },
     ],
     columns,
     rowLink: { column: 'item_code', route: '/items/$id', idKey: 'item_id' },

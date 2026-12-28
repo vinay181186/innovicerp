@@ -15,6 +15,9 @@ export type { PageHeaderProps } from './PageHeader';
 export { ListHeader } from './ListHeader';
 export type { ListHeaderProps } from './ListHeader';
 
+export { ListFilterBar } from './ListFilterBar';
+export type { ListFilterBarProps } from './ListFilterBar';
+
 export { ListFooter } from './ListFooter';
 export type { ListFooterProps } from './ListFooter';
 
