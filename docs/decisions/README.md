@@ -18,9 +18,8 @@ One file per decision (ADR). Nothing here is deleted. **Never take a rule from t
 ## When a rule changes
 
 1. Add `ADR-<next free number>-<short-name>.md` with the header below. Status is Proposed while the work is only on TEST.
-2. After the release to the main site, set it to Latest. In the old file set the status and `replaced_by` or `partly_replaced_by`, and correct the note under its header. Do not change the old text below that.
-3. Write a change note in `docs/changes/` with the new rule text. After the release to the main site, the script corrects `docs/DECISIONS.md` and the feature file, raises the Rev, sets this decision to Latest and marks the old one.
-4. Run `node scripts/decisions.mjs`. It writes `INDEX.md` and stops when the files do not agree. `--check` only checks.
+2. Write a change note in `docs/changes/` with the new rule text. After the release to the main site, the script corrects `docs/DECISIONS.md` and the feature file, raises the Rev, sets this decision to Latest and marks the old one.
+3. Run `node scripts/decisions.mjs`. It writes `INDEX.md` and stops when the files do not agree. `--check` only checks.
 
 ```
 ---

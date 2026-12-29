@@ -31,6 +31,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" edit",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SubagentStart": [
@@ -75,6 +85,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Read|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" read",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
@@ -94,6 +114,18 @@
           {
             "type": "command",
             "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" end",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" reset",
             "timeout": 10
           }
         ]
