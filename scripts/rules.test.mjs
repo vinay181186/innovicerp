@@ -1,5 +1,6 @@
 // node --test scripts/rules.test.mjs    (works on a throwaway clone; changes nothing here)
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
@@ -66,6 +67,33 @@ test('changed code without a note is named; --block stops', () => {
   assert.equal(w.code, 0);
   assert.match(w.out, /WARNING: the code of "purchase-order" changed/);
   assert.equal(run('check', '--base', base, '--block').code, 1);
+});
+
+test('--reads asks for the reading record of this folder, this version and this work', () => {
+  const log = join(dir, 'reads.tsv');
+  process.env.RULES_READ_LOG = log;
+  const go = () => run('check', '--base', base, '--reads').out;
+  const print = (f) =>
+    createHash('sha1')
+      .update(read(`docs/${f}`))
+      .digest('hex')
+      .slice(0, 16);
+  const files = ['DECISIONS.md', 'features/purchase-order.md'];
+  const line = (f, o = {}) =>
+    [o.at ?? new Date().toISOString(), o.root ?? repo, f, o.hash ?? print(f), 's'].join('\t') +
+    '\n';
+  assert.match(go(), /no record that today's docs\/DECISIONS\.md/, 'no log at all');
+  for (const o of [
+    { root: 'C:/other' },
+    { hash: '0'.repeat(16) },
+    { at: '2020-01-01T00:00:00.000Z' },
+  ]) {
+    writeFileSync(log, files.map((f) => line(f, o)).join(''));
+    assert.match(go(), /purchase-order\.md was read/, JSON.stringify(o));
+  }
+  writeFileSync(log, files.map((f) => line(f)).join(''));
+  assert.doesNotMatch(go(), /no record/);
+  assert.doesNotMatch(run('check', '--base', base).out, /no record/);
 });
 
 test('a wrong rule number is caught before the push', () => {

@@ -1,14 +1,16 @@
 // Keeps the rule files in step with the code. How to write a change note: docs/changes/README.md.
 //
-//   node scripts/rules.mjs check --base origin/test [--block]
+//   node scripts/rules.mjs check --base origin/test [--block] [--reads]
 //        Which feature files the code changes since <base> belong to, and whether a change note
-//        names them. Also tries the notes on a copy of docs/ and runs the decisions check on it.
+//        names them. With --reads also whether the rules gate recorded, for this work folder, that
+//        today's DECISIONS.md and those feature files were read (~/.claude/rules-read.tsv). Also tries the notes on a copy of docs/ and runs the decisions check on it.
 //   node scripts/rules.mjs release --from <old main> --to <released commit> --version <sha> --live "dd-mm-yyyy hh:mm AM"
 //        After a release: adds the next Rev to every feature file the release changed, applies the
 //        rule lines of the notes, sets their decisions to Latest, and removes the used notes.
 //        A changed feature without a note still gets its Rev, from the commit titles.
 //        Running it twice for one version changes nothing the second time.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -18,7 +20,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -328,6 +330,40 @@ function apply(notes, touched, version, live) {
   return report;
 }
 
+/** Rules files of the changed features that nobody read in this work folder for this work. */
+function unread(features, base) {
+  const log = process.env.RULES_READ_LOG || join(homedir(), '.claude', 'rules-read.tsv');
+  const same = (p) => p.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
+  const here = same(root);
+  const print = (t) =>
+    createHash('sha1').update(t.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+  // "For this work": from 3 days before its first commit, so an old job's reading does not count.
+  const first = Math.min(
+    ...git('log', '--no-merges', '--format=%at', `${base}..HEAD`).split('\n').map(Number),
+  );
+  const since = new Date((first - 3 * 86400) * 1000).toISOString();
+  const lines = (existsSync(log) ? readFileSync(log, 'utf8') : '')
+    .split('\n')
+    .map((l) => l.split('\t'))
+    .filter((l) => l.length > 3 && l[0] >= since && same(l[1]) === here);
+  return ['DECISIONS.md', ...features.map((f) => `features/${f}.md`)]
+    .filter((f) => existsSync(join(docs, f)))
+    .filter((f) => {
+      // The version of today, here or on the base (this work may correct the file itself).
+      const ok = [print(readFileSync(join(docs, f), 'utf8'))];
+      try {
+        ok.push(print(git('show', `${base}:docs/${f}`) + '\n'));
+      } catch {
+        /* a new file */
+      }
+      return !lines.some((l) => l[2] === f && ok.includes(l[3]));
+    })
+    .map(
+      (f) =>
+        `no record that today's docs/${f} was read in this work folder: read it in full (Read tool), check the change against it, then push again`,
+    );
+}
+
 function check() {
   const base = opt('base') || 'origin/test';
   const touched = changed(git('merge-base', base, 'HEAD'), 'HEAD');
@@ -354,6 +390,7 @@ function check() {
       problems.push(
         `the code of "${f}" changed, but no new note in docs/changes names it (rules: docs/features/${f}.md)`,
       );
+  if (rest.includes('--reads') && touched.size) problems.push(...unread([...touched.keys()], base));
   if (!problems.length && notes.length) {
     const tmp = mkdtempSync(join(tmpdir(), 'rules-'));
     try {

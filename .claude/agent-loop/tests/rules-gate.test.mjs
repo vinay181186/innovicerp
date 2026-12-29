@@ -13,7 +13,7 @@ const mk = (p, t) => { fs.mkdirSync(path.dirname(`${dir}/${p}`), { recursive: tr
 mk('.git', 'x'); mk('docs/DECISIONS.md', 'common'); mk('docs/features/plan.md', 'plan rules'); mk('docs/features/job-card.md', 'jc rules');
 mk('docs/features/map.json', JSON.stringify({ plan: ['apps/api/src/modules/plans/'], 'job-card': ['apps/api/src/modules/job-cards/'] }));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
-const env = { ...process.env, RULES_GATE_STATE: `${dir}/state`, RULES_GATE_LOG: `${dir}/log.tsv`, RULES_GATE_MODE_FILE: `${dir}/mode` };
+const env = { ...process.env, RULES_GATE_STATE: `${dir}/state`, RULES_GATE_LOG: `${dir}/log.tsv`, RULES_READ_LOG: `${dir}/reads.tsv`, RULES_GATE_MODE_FILE: `${dir}/mode` };
 const call = (kind, o) => {
   const r = spawnSync(process.execPath, [hook, kind], { input: typeof o === 'string' ? o : JSON.stringify({ session_id: 's1', cwd: dir, ...o }), encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
@@ -40,9 +40,9 @@ test('another document, another agent, a changed rule file and a compaction each
   assert.equal(edit(PLAN, { agent_id: 'a1' }).permissionDecision, 'deny');
   fs.writeFileSync(`${dir}/docs/features/plan.md`, 'plan rules, new Rev');
   assert.equal(edit(PLAN).permissionDecision, 'deny');
-  call('read', { tool_name: 'Bash', tool_input: { command: 'grep x docs/features/plan.md; head -3 docs/features/plan.md; cat docs/features/plan.md | head' } });
+  call('edit', { tool_name: 'Bash', tool_input: { command: 'grep x docs/features/plan.md; head -3 docs/features/plan.md; cat docs/features/plan.md | head' } });
   assert.equal(edit(PLAN).permissionDecision, 'deny', 'a part is not the file');
-  call('read', { tool_name: 'Bash', cwd: '/', tool_input: { command: `cd ${dir} && cat docs/features/plan.md` } });
+  call('edit', { tool_name: 'Bash', cwd: '/', tool_input: { command: `cd ${dir} && cat docs/features/plan.md` } });
   assert.equal(edit(PLAN), null);
   call('reset', { source: 'compact' });
   assert.equal(edit(PLAN).permissionDecision, 'deny');
@@ -53,7 +53,7 @@ test('warn mode only tells, off is silent, other files and errors are free', () 
   assert.equal(w.permissionDecision, undefined);
   assert.match(w.additionalContext, /Rules gate/);
   fs.rmSync(`${dir}/mode`);
-  assert.match(edit(PLAN).additionalContext, /Rules gate/, 'no switch file = warn');
+  assert.equal(edit(PLAN).permissionDecision, 'deny', 'no switch file = block');
   mode('off');
   assert.equal(edit(PLAN), null);
   mode('block');
@@ -109,4 +109,33 @@ test('a folder with older rules than test is told to merge first', () => {
 test('a folder without the rules files is named', () => {
   mk('old/.git', 'x'); mk('old/apps/api/src/modules/plans/service.ts', '');
   assert.match(edit(`${dir}/old/apps/api/src/modules/plans/service.ts`).permissionDecisionReason, /before the rules files/);
+});
+
+test('the reading record names the folder, the file and the version, once per version', () => {
+  const lines = fs.readFileSync(`${dir}/reads.tsv`, 'utf8').trim().split('\n').map((l) => l.split('\t'));
+  assert.ok(lines.some((l) => l[1] === dir && l[2] === 'features/plan.md' && l[3].length === 16));
+  const keys = lines.filter((l) => l[4] === 'sh').map((l) => l.slice(1).join());
+  assert.equal(new Set(keys).size, keys.length);
+});
+test('a rules file too long for one answer does not count as read by cat', () => {
+  mode('block');
+  mk('docs/features/plan.md', 'x'.repeat(30000));
+  call('edit', { session_id: 'big', tool_name: 'Bash', tool_input: { command: 'cat docs/DECISIONS.md docs/features/plan.md' } });
+  assert.match(edit(PLAN, { session_id: 'big' }).permissionDecisionReason, /plan\.md/);
+});
+test('a broken gate refuses ERP code, leaves other files free, and the self-test tells', () => {
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-broken-'));
+  const go = (kind, tool_input) => spawnSync(process.execPath, [path.join(b, 'rules-gate.mjs'), kind], { input: JSON.stringify({ cwd: dir, tool_input }), encoding: 'utf8', env });
+  fs.copyFileSync(hook, path.join(b, 'rules-gate.mjs'));
+  fs.writeFileSync(path.join(b, 'rules-gate-core.mjs'), 'this is not code');
+  assert.match(go('edit', { file_path: PLAN }).stdout, /deny.*has an error/);
+  assert.match(go('edit', { command: 'sed -i s/a/b/ apps/api/x.ts' }).stdout, /deny/);
+  assert.equal(go('edit', { file_path: `${dir}/docs/x.md` }).stdout, '');
+  assert.equal(go('edit', { command: 'git status' }).stdout, '');
+  assert.notEqual(go('selftest').status, 0);
+  mode('off');
+  assert.equal(go('edit', { file_path: PLAN }).stdout, '');
+  mode('block');
+  assert.equal(spawnSync(process.execPath, [hook, 'selftest'], { env }).status, 0);
+  fs.rmSync(b, { recursive: true, force: true });
 });
