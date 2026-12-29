@@ -9,7 +9,7 @@ This folder is the **git copy** of the agent-loop locks. The PC runs its own cop
 | `hooks/check-loop-block.mjs` | `~/.claude/hooks/check-loop-block.mjs`                       |
 | `hooks/work-savepoint.mjs`   | `~/.claude/hooks/work-savepoint.mjs` (WIP save-points)       |
 | `tools/folder-report.mjs`    | `~/.claude/hooks/folder-report.mjs` (task "Innovic ERP Folder Report", 7:15 PM) |
-| `hooks/rules-gate.mjs`       | `~/.claude/hooks/rules-gate.mjs` (rules read before an edit; switch: `release/rules-mode.txt`) |
+| `hooks/rules-gate.mjs`       | `~/.claude/hooks/rules-gate.mjs` (rules read before an edit or a typed command that changes code; switch: `release/rules-mode.txt`) |
 | `settings-hooks.json`        | the `"hooks"` part of `~/.claude/settings.json`              |
 | `CLAUDE-owner-rule.md`       | the task-card / LOOP part of `~/.claude/CLAUDE.md`           |
 | `tests/guardtest.mjs`        | — (144 checks)                                               |

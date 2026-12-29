@@ -61,6 +61,39 @@ test('warn mode only tells, off is silent, other files and errors are free', () 
   assert.equal(edit('C:/somewhere/else.ts'), null);
   assert.equal(call('edit', 'not json'), null);
 });
+test('a typed command that changes code is refused, one that only reads, tests or releases is free', () => {
+  mode('block');
+  const F = 'apps/api/src/modules/plans/service.ts';
+  const run = (command, tool_name = 'Bash', cwd = dir) => call('edit', { session_id: 'sh', cwd, tool_name, tool_input: { command } });
+  mk('tmp/keep.txt', ''); mk('p.patch', `--- a/${F}\n+++ b/${F}\n`);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-out-')).replace(/\\/g, '/');
+  fs.writeFileSync(`${out}/fix.py`, `p = '${dir}/${F}'\ns = open(p).read()\nopen(p, 'w').write(s)\n`);
+  const refused = [
+    `sed -i 's/a/b/' ${F}`, `sed -i.bak -e 's/a/b/' "${dir}/${F}"`, `perl -pi -e 's/a/b/' ${F}`,
+    `echo x > ${F}`, `echo x >>${F}`, `cat a.txt | tee ${F}`, `cp a.ts ${F}`, `mv ${F} old.ts`, `rm -rf apps/api/src/modules/plans`,
+    `cd ${dir}/apps/api && sed -i s/a/b/ src/modules/plans/service.ts`, `F=${F}; sed -i s/a/b/ $F`, `for f in ${F}; do sed -i s/a/b/ "$f"; done`,
+    `grep -rl a apps/api/src/modules/plans | xargs sed -i s/a/b/`, `find apps/api/src/modules/plans -name '*.ts' -exec sed -i s/a/b/ {} +`,
+    `cat > ${F} <<'EOF'\nx\nEOF`, 'git apply p.patch',
+    `node -e "require('fs').writeFileSync('${F}','x')"`, `python - <<'EOF'\nimport pathlib\npathlib.Path('${F}').write_text('x')\nEOF`, `python ${out}/fix.py`,
+  ];
+  for (const c of refused) assert.match(run(c)?.permissionDecisionReason || 'ALLOWED', /plan\.md/, c);
+  for (const c of [`Set-Content -Path ${F} -Value x`, `(Get-Content ${F}) -replace 'a','b' | Set-Content ${F}`, `'x' | Out-File ${F.replace(/\//g, '\\')}`, `$p = "${F}"; Remove-Item $p`, `[IO.File]::WriteAllText("${F}", "x")`])
+    assert.match(run(c, 'PowerShell')?.permissionDecisionReason || 'ALLOWED', /plan\.md/, c);
+  const free = [
+    `cat ${F}`, `grep -n "a > b" ${F}`, `sed -n 1,20p ${F}`, `git diff -- ${F} > ${out}/d.txt`, `grep x ${F} 2>/dev/null`, `node x.mjs ${F} 2>&1 | tail -5`,
+    `git add ${F} && git commit -m "fix: sed -i > ${F}"`, `git commit -m "$(cat <<'EOF'\nrm ${F}\necho x > ${F}\nEOF\n)"`, 'git merge origin/test', `git checkout -- ${F}`, 'git apply --check p.patch',
+    `cp ${F} ${out}/copy.ts`, `pnpm exec prettier --write ${F}`, 'pnpm --filter web test > out.txt', 'rm -rf apps/web/dist',
+    `cat ${F}; echo x > "$TEMP/q.sql"`, `(cd apps/api && ls); rm out.txt`, `cd apps/web && sed -i s/a/b/ ${out}/a.txt`, `S=$(mktemp -d); cp ${F} $S/x.ts`, 'node C:/Innovic_projects/innovic-erp/.ai-coord/ai-coord.mjs list',
+    `python - <<'EOF'\nopen('README.md','w').write('see ${F} for more')\nEOF`,
+    `node -e "console.log(require('fs').readFileSync('${F}','utf8'))"`, `node -e "const t=require('fs').readFileSync('${F}');require('fs').writeFileSync('out.txt',t)"`,
+    `python -c "print(open('${F}', 'r').read())"`, 'sh "C:/Innovic_projects/innovic-erp/release/release-prod.sh"', 'sh C:/Innovic_projects/innovic-erp/release/deploy-test.sh --push',
+  ];
+  for (const c of free) assert.equal(run(c), null, c);
+  readFile(`${dir}/docs/DECISIONS.md`, {}, { session_id: 'sh' }); readFile(`${dir}/docs/features/plan.md`, {}, { session_id: 'sh' });
+  for (const c of refused) assert.equal(run(c), null, `after reading: ${c}`);
+  assert.match(run(`sed -i s/a/b/ ${F} apps/api/src/modules/job-cards/x.ts`).permissionDecisionReason, /job-card\.md/, 'every document in the command');
+  fs.rmSync(out, { recursive: true, force: true });
+});
 test('a folder with older rules than test is told to merge first', () => {
   const g = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
   fs.rmSync(`${dir}/.git`);
