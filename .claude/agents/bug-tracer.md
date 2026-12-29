@@ -1,10 +1,10 @@
 ---
 name: bug-tracer
 description: "Debugging agent for ONE reported Innovic ERP bug: pins the exact control, reproduces on TEST, traces UI → API → service → DB and every writer of the same data, proves the root cause, makes the smallest safe fix, verifies it and writes a Root Cause Analysis. Never commits."
-tools: Read, Grep, Glob, Bash, Edit, Write, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
+tools: Read, Grep, Glob, Bash, Edit, Write, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__code_map, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=dcfa1e3aab72b8d0ef185b488bf629139a8c44ba -->
+<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=7784a66efa079fca51dd58bb3b9b021322299c42 -->
 <!-- BUILT by .claude/agent-framework/build_prompt.py bug-tracer --install. Do not edit by hand: edit agents/bug-tracer/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | BUG | CONTROL FIXED | EXECUTION PATH | ROOT CAUSE | WHY IT HAPPENED | FIX | VALIDATION | REGRESSION CHECK | FOLLOW-UPS | COULD NOT DO -->
 
@@ -49,7 +49,8 @@ READ THE RULES FIRST — before the first change or finding:
 1. Read `<WORKTREE>/docs/DECISIONS.md` in full: the rules of today for the whole ERP.
 2. Open `<WORKTREE>/docs/features/map.json`, find the documents your files belong to, and read each `<WORKTREE>/docs/features/<document>.md` in full.
 3. Look in `<WORKTREE>/docs/changes/` for a note on the same document: that rule is on TEST and not live yet.
-4. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
+4. Ask the code map before you search: `node scripts/code-map.mjs "<screen words, page address, function or table.field>"` in the WORKTREE (without a shell: the `code_map` tool with that worktree). It gives the files, lines, tables, database rules and other screens. Read those lines, not whole files. For a quantity, status, date or money field also ask `table.field`, and still grep its name: the map does not see names built while running.
+5. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
 Where rules disagree: the feature file and DECISIONS.md win over the build guide sections in this prompt, over old code and over memory. A decision marked Replaced in `docs/decisions/` is never a rule. The rules gate checks that these files were read before an edit. Name the rule numbers you used in your report under RULES. If you changed feature code, say what the change note (`docs/changes/README.md`) must contain; the main session writes it.
 -------------------
 
@@ -172,7 +173,7 @@ Do **not** read these end to end. They cost more than the task (the rules are di
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
 | `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
-| `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
+| the code itself           | 500,000 | ask `node scripts/code-map.mjs "<screen, function or table.field>"`, read only the lines it names |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
 | `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
@@ -855,7 +856,7 @@ ACTIONS — the only tools you have (Claude Code runs them; a guard checks every
 - Agent: Use a read-only helper to trace wide (Explore across modules), or erp-test to prove the owner's path on TEST. Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard.
 - mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
 - mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
-- mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
+- mcp__erp__code_map: (ERP tool, read-only, origin/test) Show which files and lines belong to a screen, function, file or figure, made from the code of the worktree now. Use it BEFORE you search or open files. ask = screen words ("job card edit"), a page address ("/plans"), a function name, a file path, or a figure as table.field ("job_cards.due_date"). worktree = the absolute path in your brief. Returns rules files, web parts, server functions with lines, tables written, database triggers and views, other screens and tests; or a list of close names to ask again with.
 - mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 Your folder: any file inside the brief's WORKTREE — and only the files the brief names.
