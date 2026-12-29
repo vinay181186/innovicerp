@@ -6,7 +6,7 @@ This file holds **only the latest rules** that are common to the whole ERP. Foll
 - **History, and why a rule was made:** `docs/decisions/`, one file per decision. The list is `docs/decisions/INDEX.md`. Never take a rule from a decision marked Replaced.
 - To open one decision: `docs/decisions/ADR-230-*.md`.
 
-**When a rule changes:** add a decision file, mark the old one replaced, correct the line here or in the feature file, raise its Rev, then run `node scripts/decisions.mjs`. How to: `docs/decisions/README.md`.
+**When a rule changes:** add a decision file (status Proposed) and a change note (`docs/changes/README.md`). Do not edit the rule here or its Rev by hand: the release to the main site does both.
 
 A rule with no ADR number was a standing rule of the project with no decision written for it.
 Every rule was checked against the main site, version 28f13d72, on 29-12-2026.

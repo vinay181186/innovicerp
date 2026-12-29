@@ -1,7 +1,7 @@
 # erp-module-auditor — its own legacy parity rules (owner 2026-12-01: kept with the agent, not a rule for everyone)
 
 ## The legacy file is the functional specification
-- File: `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (~29,300 lines). READ-ONLY. Its name is newer than the one CLAUDE.md §1 gives — it is the right file; do not "correct" it.
+- File: `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (~29,300 lines). READ-ONLY. Its name is newer than the one §1 gives — it is the right file; do not "correct" it.
 - It holds the whole business logic (`calcEngine()` and derived fields, computed client-side), the whole validation (`toast(…,'err')` rejections, `if(!…)` guards, `confirm()` gates) and the whole workflow (`.status=` transitions). Persistence is Firestore (`db.*`); there is no SQL and no REST API in it.
 - So a gap that "needs a business rule" almost always has the rule in legacy already (a save handler, a guard, a status cascade). Recover it and TRANSLATE it into service + Postgres + Zod + hook. Never copy Firestore, never compute in React, never ask the owner for a decision legacy already made.
 - Functional parity, not UI parity: a page that looks identical but misses legacy's calculation, validation or cascade is NOT matched.
@@ -35,7 +35,7 @@
 
 ## What every TRANSLATE / INTEGRATE brief carries
 - The recovered legacy behaviour with line citations, the existing building blocks found, and the 5-line card.
-- Logic in the service layer, never routes or React; legacy's client-side `calcEngine` math becomes a service or SQL view (CLAUDE.md §6).
+- Logic in the service layer, never routes or React; legacy's client-side `calcEngine` math becomes a service or SQL view (§6).
 - Translate the intent over normalised tables; never port Firestore blobs, client rollups or `onSnapshot` (§12).
 - Additive changes (a DTO field, selecting an existing column) are implemented directly. A new column or table needs a hand-written SQL migration (§5); it is drafted and applied on TEST only after the owner approves; PROD only via the release script. A new table behind a watched screen also needs a refresh plan (§22).
 - Unit test per new service function and a happy + error path per route, or the gap is stated.

@@ -28,20 +28,20 @@ def _snake(name: str) -> str:
 
 @register_tool(tags=["rules"])
 def erp_rule(section: int) -> str:
-    """Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today.
+    """Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today.
     Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule,
     or to check a rule before you act. Example: section=20 → the five write-safety rules.
     Returns the section title and text, or an error naming the section that does not exist."""
     try:
-        title, body = _src().claude_section(int(section))
+        title, body = _src().guide_section(int(section))
     except BuildError as e:
         return f"ERROR: {e}"
-    return _cut(f"CLAUDE.md {title} (origin/test)\n\n{body}")
+    return _cut(f"docs/BUILD-GUIDE.md {title} (origin/test)\n\n{body}")
 
 
 @register_tool(tags=["names"])
 def naming_lookup(words: str) -> str:
-    """Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you
+    """Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you
     write a screen label, column header, field name or document code. Give one or more words, e.g.
     "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label,
     field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md."""
@@ -85,7 +85,7 @@ def page_lookup(name: str) -> str:
 def find_writers(field: str) -> str:
     """List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business
     number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds
-    completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer):
+    completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer):
     reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?."""
     src = _src()
     names = sorted({field, _snake(field)})

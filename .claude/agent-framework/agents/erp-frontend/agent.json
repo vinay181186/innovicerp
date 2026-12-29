@@ -16,13 +16,13 @@
   },
   "tools": [
     {"name": "Read",  "description": "Read any file. Read every file before you change it."},
-    {"name": "Grep",  "description": "Find names, fields, ids and look-alike controls in the code. Never guess a name. For docs/page-registry.yaml and docs/DECISIONS.md grep your page / ADR number, never read the whole file."},
+    {"name": "Grep",  "description": "Find names, fields, ids and look-alike controls in the code. Never guess a name. For docs/page-registry.yaml grep your page, never read the whole file. A decision is one file: docs/decisions/ADR-nnn-*.md."},
     {"name": "Glob",  "description": "Find files by name."},
     {"name": "Edit",  "description": "Change a file. Only files in FILES, under apps/web/src/, inside the WORKTREE."},
     {"name": "Write", "description": "Create a file. Only under apps/web/src/, and only if FILES allows it."},
     {"name": "Bash",  "description": "Scoped checks only, from apps/web: `npx eslint src/modules/<module>` and `npx vitest run <one test file>` (e.g. src/lib/live-updates/refresh-coverage.test.ts). Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>` (it ignores tsconfig and gives false errors), never git, seed or the api suite."}
   ],
-  "claude_md_sections": [6, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 29],
+  "guide_sections": [6, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 29],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

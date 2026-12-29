@@ -1,5 +1,6 @@
 // Rules gate (owner 2026-12-29): no ERP code is changed before the rules of that document were read.
 //   edit   PreToolUse  Edit|Write|MultiEdit  -> were docs/DECISIONS.md and the feature file read?
+//               It also tells when test has newer rules than this folder (merge first).
 //   read   PostToolUse Read|Bash|PowerShell  -> remember what was read (by content, so a rule file
 //                                               that changed must be read again)
 //   reset  SessionStart after a compaction   -> the text is gone from memory: read again
@@ -7,6 +8,7 @@
 // Switch: C:/Innovic_projects/innovic-erp/release/rules-mode.txt = off | warn | block (missing = warn).
 // Any internal error -> allow (a broken gate must never stop real work).
 // Log: ~/.claude/rules-gate-log.tsv. Master copy: .claude/agent-loop/hooks/ in the repo.
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -80,11 +82,16 @@ try {
       const need = ['DECISIONS.md', ...features.map((f) => `features/${f}.md`)].map((f) => `${root}/docs/${f}`);
       const read = new Set(load());
       const missing = need.filter((p) => fs.existsSync(p) && !read.has(hash(p)));
-      if (missing.length) {
-        const text = `Rules gate: read ${missing.join(' and ')} in full first, then make this change. ` +
+      let behind = '';
+      try {
+        behind = execFileSync('git', ['-C', root, 'log', '--oneline', '-1', 'HEAD..origin/test', '--', ...need], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      } catch { /* no git, no opinion */ }
+      if (missing.length || behind) {
+        const old = behind ? 'Rules gate: the rules in this folder are older than on test. Merge origin/test first, then read them. ' : '';
+        const text = old + `Rules gate: read ${(missing.length ? missing : need).join(' and ')} in full first, then make this change. ` +
           'They hold the rules of today. If the job goes against a rule, or no rule covers it, stop and ask the owner. ' +
           'Do not rely on memory or on old code. Every feature change also needs a change note (docs/changes/README.md).';
-        try { fs.appendFileSync(LOG, [new Date().toISOString(), mode, input.agent_type || 'main', rel, missing.map((m) => path.basename(m)).join(','), who].join('\t') + '\n'); } catch { /* no log */ }
+        try { fs.appendFileSync(LOG, [new Date().toISOString(), mode, input.agent_type || 'main', rel, (behind ? 'OLD-FOLDER ' : '') + missing.map((m) => path.basename(m)).join(','), who].join('\t') + '\n'); } catch { /* no log */ }
         const out = { hookEventName: 'PreToolUse' };
         if (mode === 'block') { out.permissionDecision = 'deny'; out.permissionDecisionReason = text; } else out.additionalContext = text;
         process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));

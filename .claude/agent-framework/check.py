@@ -35,8 +35,8 @@ def check_agent(name):
 
     env = bp.RulesSource()
     goals_text = open(os.path.join(HERE, "agents", name, "goals.md"), encoding="utf8").read()
-    copied = [l for l in goals_text.splitlines() if len(l.strip()) >= 60 and l.strip() in env.claude_md]
-    ok("goals.md copies no CLAUDE.md text", not copied, "; ".join(copied)[:200])
+    copied = [l for l in goals_text.splitlines() if len(l.strip()) >= 60 and l.strip() in env.guide]
+    ok("goals.md copies no the build guide text", not copied, "; ".join(copied)[:200])
 
     # line map covers every line of the agent's current .md exactly once
     lm = os.path.join(HERE, "agents", name, "line-map.md")
@@ -66,8 +66,8 @@ def check_built(name):
        open(built, encoding="utf8", newline="").read() == fresh, "rebuild with --install")
     ok("two builds give the same text", bp.agent_file(name) == fresh)
     env = bp.RulesSource()
-    ok("stamp = CLAUDE.md + _house-rules.md on origin/test",
-       f"RULES-STAMP: claude={env.claude_blob} house={env.house_blob}" in fresh)
+    ok("stamp = the build guide + _house-rules.md on origin/test",
+       f"RULES-STAMP: guide={env.guide_blob} house={env.house_blob}" in fresh)
     ok("frontmatter first (Claude Code can load it)", fresh.startswith("---\nname: " + name + "\n"))
     ok("no task card inside (it comes from the brief)", "TASK CARD:" not in fresh)
     cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
@@ -97,7 +97,7 @@ def check_built(name):
     ok("guard starts the fresh built file", guard_says(os.path.dirname(built)) == "ALLOW")
     tmp = tempfile.mkdtemp(dir=HERE)     # inside the repo, so git sees origin/test
     try:
-        old = fresh.replace(f"claude={env.claude_blob}", "claude=" + "0" * 40)
+        old = fresh.replace(f"guide={env.guide_blob}", "guide=" + "0" * 40)
         open(os.path.join(tmp, f"{name}.md"), "w", encoding="utf8").write(old)
         ok("guard refuses a stale stamp (RULES STALE)", guard_says(tmp) == "BLOCK")
     finally:
@@ -137,14 +137,14 @@ def check_refusals():
     print("--- refusals (never build with half the rules)")
     env = bp.RulesSource()
     try:
-        env.claude_section(99); ok("missing CLAUDE.md section refused", False, "built anyway")
+        env.guide_section(99); ok("missing the build guide section refused", False, "built anyway")
     except bp.BuildError as e:
-        ok("missing CLAUDE.md section refused", "Section 99" in str(e))
-    env.claude_md = env.claude_md.replace("## Section 24 —", "## Section 24 renamed")
+        ok("missing the build guide section refused", "Section 99" in str(e))
+    env.guide = env.guide.replace("## Section 24 —", "## Section 24 renamed")
     try:
-        env.claude_section(24); ok("renamed CLAUDE.md heading refused", False, "built anyway")
+        env.guide_section(24); ok("renamed the build guide heading refused", False, "built anyway")
     except bp.BuildError:
-        ok("renamed CLAUDE.md heading refused", True)
+        ok("renamed the build guide heading refused", True)
     try:
         env.house_section("NO SUCH RULE"); ok("missing house-rules section refused", False, "built anyway")
     except bp.BuildError:

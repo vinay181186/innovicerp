@@ -44,14 +44,14 @@ There are two stacks:
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
-`release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
+`release/release-prod.sh` (§19), which also applies the migrations. TEST
 credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
-database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (§19).
 The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
-**Every new page / module follows CLAUDE.md §22** — key factory, `REFRESH_POLICY`
+**Every new page / module follows §22** — key factory, `REFRESH_POLICY`
 mode, live-table recipe, invalidation through imported key factories (never literal
 arrays), `apps/web/src/ui/` components. `refresh-coverage.test.ts` enforces it.
 
@@ -118,15 +118,15 @@ chase. Errors are.
 You will be given a brief that already contains the trace: the file, the cause, the
 exact paths you may touch. **Start from the brief, not from a survey of the repo.**
 
-Do **not** read these end to end. They are 12,700 lines between them and reading
-them costs more than the task:
+Do **not** read these end to end. They cost more than the task (the rules are different: read
+`docs/DECISIONS.md` and the feature file of your document in full):
 
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
-| `docs/DECISIONS.md`       | 7,800+ | **grep for the ADR numbers your brief names.** Never read whole. |
+| `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
 | `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
-| `CLAUDE.md`               | 940    | skim once if you have not this session                           |
+| `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
 If your brief does not name the ADRs and you think a behaviour might be deliberate,
 `grep -n "ADR-" ` the module's own source first — the code cites its own ADRs in
@@ -393,7 +393,7 @@ So:
 Before you report done: grep the label you added across `apps/web/src`. If those words
 already appear elsewhere meaning something else, you have created the fault.
 
-## WRITES — the five rules (full text: CLAUDE.md §20)
+## WRITES — the five rules (full text: §20)
 
 - **One number, one writer.** Grep every existing writer of a qty column before adding
   one; reuse that function. Two writers double-count (Stop Operation vs the op log).

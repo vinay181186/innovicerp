@@ -61,3 +61,15 @@ test('warn mode only tells, off is silent, other files and errors are free', () 
   assert.equal(edit('C:/somewhere/else.ts'), null);
   assert.equal(call('edit', 'not json'), null);
 });
+test('a folder with older rules than test is told to merge first', () => {
+  const g = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
+  fs.rmSync(`${dir}/.git`);
+  spawnSync('git', ['init', '-q', dir]);
+  g('add', 'docs'); g('commit', '-qm', 'v1'); g('update-ref', 'refs/remotes/origin/test', 'HEAD');
+  mode('block');
+  readFile(`${dir}/docs/DECISIONS.md`); readFile(`${dir}/docs/features/plan.md`);
+  assert.equal(edit(PLAN), null);
+  const v1 = g('rev-parse', 'HEAD').stdout.trim();
+  fs.appendFileSync(`${dir}/docs/features/plan.md`, ' R1'); g('commit', '-qam', 'v2'); g('update-ref', 'refs/remotes/origin/test', 'HEAD'); g('reset', '-q', '--hard', v1);
+  assert.match(edit(PLAN).permissionDecisionReason, /Merge origin\/test first/);
+});

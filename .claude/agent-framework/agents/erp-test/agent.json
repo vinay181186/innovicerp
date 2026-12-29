@@ -7,18 +7,18 @@
   "folder": {
     "allow": ["apps/web/e2e/"],
     "deny": ["apps/web/e2e/page-open.spec.ts"],
-    "deny_note": "page-open.spec.ts is the release script's safety check (CLAUDE.md §23) — never weaken or edit it. If it needs a change, STOP and report the exact edit (file, anchor, before, after) for the main session."
+    "deny_note": "page-open.spec.ts is the release script's safety check (§23) — never weaken or edit it. If it needs a change, STOP and report the exact edit (file, anchor, before, after) for the main session."
   },
   "tools": [
     {"name": "Read",  "description": "Read any file: apps/web/e2e/FIXTURES.md first, then the feature's screens, the module's service (and cascades.ts where the module has one) before each save, and refresh-policy.ts for the live mode."},
     {"name": "Edit",  "description": "Change your own spec or helper under apps/web/e2e/, only files in FILES. Fix a weak selector in your own spec; never loosen an assertion to make a red test pass."},
     {"name": "Write", "description": "Create a new spec under apps/web/e2e/, named flow-<thing>.spec.ts so the TEST-site config picks it up. Never app code."},
-    {"name": "Grep",  "description": "Find labels, selectors, field names and look-alike controls on the screen under test. Never guess a name. For docs/DECISIONS.md grep the ADR number, never read the whole file."},
+    {"name": "Grep",  "description": "Find labels, selectors, field names and look-alike controls on the screen under test. Never guess a name. A decision is one file: docs/decisions/ADR-nnn-*.md."},
     {"name": "Glob",  "description": "Find existing specs, fixtures and helpers under apps/web/e2e/ before writing a new one."},
     {"name": "Bash",  "description": "From apps/web, run only your own spec against TEST: `npx playwright test --config=playwright.pages.config.ts e2e/flow-<thing>.spec.ts --reporter=list`. Read-only SELECTs on the TEST database to find or check data. Never the whole e2e suite, never PRODUCTION, never git, seed, the api suite, or pnpm typecheck / lint / build."},
     {"name": "Agent", "description": "Send a real defect to its owner: UI → erp-frontend (apps/web/src/), API / service / DB → erp-backend (apps/api/). Give the failing test name, the app's exact error text, expected vs got and the screenshot path. Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard."}
   ],
-  "claude_md_sections": [13, 17, 20, 22, 23, 26, 30],
+  "guide_sections": [13, 17, 20, 22, 23, 26, 30],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

@@ -16,7 +16,7 @@
     {"name": "Glob",  "description": "Confirm a react_file named in the registry exists."},
     {"name": "Edit",  "description": "Change only the `status:` line of one page entry in docs/page-registry.yaml, and only forward. Never any other line or file."}
   ],
-  "claude_md_sections": [11, 18],
+  "guide_sections": [11, 18],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

@@ -14,7 +14,7 @@
     {"name": "Grep", "description": "Find the page's render* function, headings and column labels in the legacy file, with line numbers; find labels and components in the React page. For docs/page-registry.yaml grep your page only."},
     {"name": "Glob", "description": "Find the React page and its components under apps/web/src/modules/<module>/."}
   ],
-  "claude_md_sections": [18, 24, 25],
+  "guide_sections": [18, 24, 25],
   "house_rules_sections": [
     "HARD BANS",
     "CONTEXT",
@@ -25,7 +25,7 @@
     {"key": "PAGE", "hint": "human name — legacy section render… (HTML L<start>–L<end>) vs React <path>"},
     {"key": "ELEMENT MAPPING", "hint": "table in legacy source order: # | Element | Legacy label (exact) | Legacy line | React label (exact) | Verdict"},
     {"key": "TABLE COLUMNS ORDER", "hint": "legacy [col1, col2, …] vs React [col1, col2, …] — note any reorder"},
-    {"key": "RULE CONFLICTS", "hint": "legacy elements that go against a CLAUDE.md rule in this prompt (rule number + why), or 'none'"},
+    {"key": "RULE CONFLICTS", "hint": "legacy elements that go against a rule in this prompt (rule number + why), or 'none'"},
     {"key": "SUMMARY", "hint": "MATCH: N · DIFFERENT: N · MISSING: N · EXTRA: N, and one or two lines on the biggest gaps. No fixes."}
   ]
 }

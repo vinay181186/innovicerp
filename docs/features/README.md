@@ -9,7 +9,7 @@ The rules of today for each document. Read the file of a document before you pla
 3. Each rule shows its source: owner + date, decision number (ADR), or live record.
 4. Basis is Live code, or Owner when the owner decided it. An owner decision wins over the code.
 5. If the code and the file disagree, stop and ask the owner.
-6. The history follows the main site (`main` branch) only. R0 = the rules live on the day the file was made. Each release that changes the feature adds the next Rev (R1, R2, R3) with live date, version, what changed, what it replaced and who approved it. Work that is only on TEST gets no Rev.
+6. The history follows the main site (`main` branch) only. R0 = the rules live on the day the file was made. Each release that changes the feature adds the next Rev (R1, R2, R3) with live date, version, what changed, what it replaced and who approved it. Work that is only on TEST gets no Rev. The release script writes it from the change notes (`docs/changes/`); nobody types it.
 
 ## Standard structure of every feature file
 
