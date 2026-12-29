@@ -14,7 +14,7 @@
 // Each answer is noted in ~/.claude/code-map.tsv (time, folder, documents covered): the rules gate asks
 // for it before the first change to the code of a document.
 // Limits, always shown in the answer: names or addresses built while running are not followed.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -430,6 +430,8 @@ function load() {
       if (/not installed/.test(e.message)) throw e;
     }
   }
+  if (broken.length > 20)
+    throw new Error(`${broken.length} files could not be read, so no map: ${broken[0]}`);
   const same = !fresh && Object.keys(old).length === Object.keys(files).length;
   const save = (l) => {
     try {
