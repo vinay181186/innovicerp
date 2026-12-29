@@ -55,8 +55,19 @@ const snake = (s) => s.replace(/(?<!^)(?=[A-Z])/g, '_').toLowerCase();
 let ts;
 function parse(file, text) {
   if (!ts) {
-    // the folder's own copy; an old work folder without one uses the script's
-    for (const base of [root, here]) {
+    // the folder's own copy, else the script's, else that of another work folder of this project
+    const others = () =>
+      spawnSync('git', ['-C', root, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((l) => l.startsWith('worktree '))
+        .map((l) => l.slice(9).trim());
+    function* bases() {
+      yield root;
+      yield here;
+      if (!ts) yield* others();
+    }
+    for (const base of bases()) {
+      if (ts) break;
       for (const p of ['package.json', 'apps/api/package.json', 'apps/web/package.json']) {
         try {
           ts ??= createRequire(join(base, p))('typescript');
