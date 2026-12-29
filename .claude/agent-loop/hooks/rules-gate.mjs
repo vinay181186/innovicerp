@@ -2,6 +2,7 @@
 //   edit      PreToolUse  Edit|Write|MultiEdit  -> were docs/DECISIONS.md and the feature file read?
 //             and Bash|PowerShell commands that change code files (sed -i, >, tee, cp, mv, rm, Set-Content,
 //             git apply, a python/node script that writes). The common ways, not every possible one.
+//             Then: was the code map (scripts/code-map.mjs) asked for these documents in the last day?
 //             It also tells when test has newer rules than this folder (merge first).
 //   read      PostToolUse Read                  -> remember what was read (by content, so a rule file
 //                                                  that changed must be read again)
@@ -34,7 +35,7 @@ if (kind === 'selftest') {
     raw = fs.readFileSync(0, 'utf8');
     const input = JSON.parse(raw);
     const cmd = input.tool_input?.command;
-    const quick = kind === 'edit' && cmd !== undefined && !WRITES.test(cmd) && !/docs[\\/]/.test(cmd);
+    const quick = kind === 'edit' && cmd !== undefined && !WRITES.test(cmd) && !/docs[\\/]|code-map/.test(cmd);
     if (!quick) (await import('./rules-gate-core.mjs')).run(kind, input, mode);
   } catch (e) {
     let ti = {};

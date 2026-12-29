@@ -8,6 +8,7 @@ import path from 'node:path';
 const HOME = os.homedir();
 const STATE = process.env.RULES_GATE_STATE || path.join(HOME, '.claude', 'hooks', 'state');
 const LOG = process.env.RULES_GATE_LOG || path.join(HOME, '.claude', 'rules-gate-log.tsv');
+const MAPS = process.env.CODE_MAP_LOG || path.join(HOME, '.claude', 'code-map.tsv');
 const READS = process.env.RULES_READ_LOG || path.join(HOME, '.claude', 'rules-read.tsv');
 const slash = (p) => String(p || '').replace(/\\/g, '/').replace(/^\/([a-zA-Z])\//, '$1:/');
 const hash = (p) => crypto.createHash('sha1').update(fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
@@ -233,8 +234,25 @@ export function run(kind, input, mode) {
         return say(text, (behind ? 'OLD-FOLDER ' : '') + missing.map((m) => path.basename(m)).join(','));
       }
       record(root, need.filter((p) => fs.existsSync(p)));
+      // the code map of this folder, asked in the last day for these documents
+      if (features.length && fs.existsSync(`${root}/scripts/code-map.mjs`)) {
+        const since = new Date(Date.now() - 864e5).toISOString();
+        let notes = [];
+        try {
+          notes = fs.readFileSync(MAPS, 'utf8').split('\n').map((l) => l.split('\t')).filter((l) => l[0] > since && slash(l[1]).toLowerCase() === root.toLowerCase());
+        } catch { /* nobody asked yet */ }
+        const known = new Set(notes.flatMap((l) => l[2].split(',')));
+        const open = features.filter((f) => !known.has(f));
+        // asked in this session, but no answer was noted: the map itself is broken, go on without it
+        const tried = load().filter((x) => x.startsWith('map|')).at(-1)?.slice(4);
+        const broken = tried && !notes.some((l) => l[0] >= tried);
+        if (open.length && !broken) {
+          return say(`Rules gate: ask the code map first, so no related file is missed: cd ${root} && node scripts/code-map.mjs "<screen words, page address, function or table.field>" (or this file: node scripts/code-map.mjs ${rels[0]}). Read the lines it names, then make this change. Needed for: ${open.join(', ')}.`, `NO-MAP ${open.join(',')}`);
+        }
+      }
     }
     // cat of a rules file counts from here on (one program per command instead of two)
     if (ti.command) remember(readBy());
+    if (/code-map\.mjs/.test(ti.command || '')) save([...load().filter((x) => !x.startsWith('map|')), `map|${new Date().toISOString()}`]);
   }
 }

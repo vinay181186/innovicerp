@@ -13,7 +13,7 @@ const mk = (p, t) => { fs.mkdirSync(path.dirname(`${dir}/${p}`), { recursive: tr
 mk('.git', 'x'); mk('docs/DECISIONS.md', 'common'); mk('docs/features/plan.md', 'plan rules'); mk('docs/features/job-card.md', 'jc rules');
 mk('docs/features/map.json', JSON.stringify({ plan: ['apps/api/src/modules/plans/'], 'job-card': ['apps/api/src/modules/job-cards/'] }));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
-const env = { ...process.env, RULES_GATE_STATE: `${dir}/state`, RULES_GATE_LOG: `${dir}/log.tsv`, RULES_READ_LOG: `${dir}/reads.tsv`, RULES_GATE_MODE_FILE: `${dir}/mode` };
+const env = { ...process.env, RULES_GATE_STATE: `${dir}/state`, RULES_GATE_LOG: `${dir}/log.tsv`, RULES_READ_LOG: `${dir}/reads.tsv`, CODE_MAP_LOG: `${dir}/maps.tsv`, RULES_GATE_MODE_FILE: `${dir}/mode` };
 const call = (kind, o) => {
   const r = spawnSync(process.execPath, [hook, kind], { input: typeof o === 'string' ? o : JSON.stringify({ session_id: 's1', cwd: dir, ...o }), encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
@@ -111,6 +111,28 @@ test('a folder without the rules files is named', () => {
   assert.match(edit(`${dir}/old/apps/api/src/modules/plans/service.ts`).permissionDecisionReason, /before the rules files/);
 });
 
+test('the code map is asked once per document; a broken map does not stop the work', () => {
+  mk('m/.git', 'x');
+  for (const f of ['docs/DECISIONS.md', 'docs/features/plan.md', 'docs/features/job-card.md', 'docs/features/map.json'])
+    mk(`m/${f}`, fs.readFileSync(`${dir}/${f}`, 'utf8'));
+  mk('m/scripts/code-map.mjs', '');
+  mode('block');
+  const o = { session_id: 'map' };
+  const P = `${dir}/m/apps/api/src/modules/plans/service.ts`;
+  const J = P.replace('plans', 'job-cards');
+  for (const f of ['DECISIONS.md', 'features/plan.md', 'features/job-card.md']) readFile(`${dir}/m/docs/${f}`, {}, o);
+  assert.match(edit(P, o).permissionDecisionReason, /ask the code map first.*Needed for: plan\./);
+  const note = (at, root, f) => fs.writeFileSync(`${dir}/maps.tsv`, `${at}\t${root}\t${f}\tq\n`);
+  note(new Date().toISOString(), `${dir}/other`, 'plan');
+  assert.match(edit(P, o).permissionDecisionReason, /code map/, 'another folder');
+  note('2020-01-01T00:00:00.000Z', `${dir}/m`, 'plan');
+  assert.match(edit(P, o).permissionDecisionReason, /code map/, 'an old answer');
+  note(new Date().toISOString(), `${dir}/m`, 'plan,invoice');
+  assert.equal(edit(P, o), null);
+  assert.match(edit(J, o).permissionDecisionReason, /Needed for: job-card/);
+  call('edit', { ...o, tool_name: 'Bash', tool_input: { command: 'node scripts/code-map.mjs "job card"' } });
+  assert.equal(edit(J, o), null, 'asked, no answer noted: the map is broken');
+});
 test('the reading record names the folder, the file and the version, once per version', () => {
   const lines = fs.readFileSync(`${dir}/reads.tsv`, 'utf8').trim().split('\n').map((l) => l.split('\t'));
   assert.ok(lines.some((l) => l[1] === dir && l[2] === 'features/plan.md' && l[3].length === 16));

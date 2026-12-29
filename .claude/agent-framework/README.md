@@ -32,7 +32,7 @@ the agent ("RULES STALE") when they differ. Files without a stamp are not checke
 sends it back once if one is missing.
 
 **Own ERP tools (step 5, course M4 `@register_tool`):** `erp_tools.py` defines 4 read-only tools that read
-origin/test — `erp_rule`, `naming_lookup`, `page_lookup`, `find_writers`; `mcp_server.py` serves them over
+origin/test — `erp_rule`, `naming_lookup`, `code_map`, `find_writers`; `mcp_server.py` serves them over
 stdio (standard library only); `common/mcp-tools.json` gives them to every built agent as `mcp__erp__<tool>`.
 Registered once per machine:
 `claude mcp add --scope user erp -- python C:/Innovic_projects/innovic-erp/wt-agents/.claude/agent-framework/mcp_server.py`

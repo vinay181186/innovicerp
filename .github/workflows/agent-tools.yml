@@ -1,0 +1,26 @@
+# Tests of the code map and the rules scripts. Runs only when one of them changes.
+name: Agent tools
+on:
+  push:
+    branches: [test]
+    paths:
+      - 'scripts/code-map*'
+      - 'scripts/rules*'
+      - 'scripts/decisions*'
+      - '.claude/agent-loop/hooks/rules-gate*'
+      - '.github/workflows/agent-tools.yml'
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --test scripts/code-map.test.mjs scripts/rules.test.mjs

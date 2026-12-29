@@ -6,6 +6,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -48,6 +49,9 @@ before(() => {
   git('config', 'core.hooksPath', 'none');
   git('checkout', '-q', '-B', 'work', git('rev-parse', 'HEAD'));
   for (const p of ['scripts', 'docs']) cpSync(join(src, p), join(repo, p), { recursive: true });
+  // the real notes that wait for the next release would change the Revs this test counts
+  for (const f of readdirSync(join(repo, 'docs/changes')))
+    if (f !== 'README.md') rmSync(join(repo, 'docs/changes', f));
   copyFileSync(join(src, 'package.json'), join(repo, 'package.json'));
   symlinkSync(join(src, 'node_modules'), join(repo, 'node_modules'), 'junction');
   git('add', '-A', '--', 'docs', 'scripts');
@@ -175,10 +179,11 @@ test('release: Rev, rules, old rules, common rules, decisions; newer notes wait;
   assert.ok(!existsSync(join(repo, 'docs/changes/a.md')));
   assert.ok(existsSync(join(repo, 'docs/changes/late.md')), 'a note pushed after the lock waits');
   assert.equal(revOf('invoice'), 0);
-  assert.equal(
-    spawnSync(process.execPath, ['scripts/decisions.mjs', '--check'], { cwd: repo }).status,
-    0,
-  );
+  const dc = spawnSync(process.execPath, ['scripts/decisions.mjs', '--check'], {
+    cwd: repo,
+    encoding: 'utf8',
+  });
+  assert.equal(dc.status, 0, dc.stdout + dc.stderr);
   assert.equal(
     spawnSync(
       process.execPath,
@@ -214,6 +219,21 @@ test('every document file takes a Rev', () => {
   const r = run('release', '--from', from, '--to', to, '--version', to.slice(0, 8), '--live', LIVE);
   assert.equal(r.code, 0, r.out);
   for (const f of Object.keys(map)) assert.equal(revOf(f), revs[f] + 1, f);
+});
+
+test('a new code folder without a rules file is named', () => {
+  const from = git('rev-parse', 'HEAD');
+  mkdirSync(join(repo, 'apps/api/src/modules/gate-pass'));
+  put('apps/api/src/modules/gate-pass/service.ts', 'export const x = 1;\n');
+  commit('feat: gate pass');
+  const r = run('check', '--base', from, '--block');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /modules\/gate-pass\/ belongs to no rules file/);
+  const m = JSON.parse(read('docs/features/map.json'));
+  m['item-master'].push('apps/api/src/modules/gate-pass/');
+  put('docs/features/map.json', `${JSON.stringify(m, null, 2)}\n`);
+  commit('docs: map');
+  assert.doesNotMatch(run('check', '--base', from).out, /belongs to no rules file/);
 });
 
 test('the number of a removed rule is not used again', () => {

@@ -113,7 +113,7 @@ def check_mcp():
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 20}}},
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 99}}},
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "naming_lookup", "arguments": {"words": "drawing rev"}}},
-            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "page_lookup", "arguments": {"name": "Vendors"}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "code_map", "arguments": {"ask": "job card edit", "worktree": os.path.abspath(os.path.join(HERE, "..", ".."))}}},
             {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "find_writers", "arguments": {"field": "approvedQty"}}},
             {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "rm_rf", "arguments": {}}}]
     r = subprocess.run([sys.executable, os.path.join(HERE, "mcp_server.py")], capture_output=True, text=True, encoding="utf8",
@@ -128,7 +128,7 @@ def check_mcp():
     ok("erp_rule 20 returns §20 from origin/test", "Section 20" in text(3) and "origin/test" in text(3))
     ok("erp_rule 99 is an error, not a crash", out[4]["result"]["isError"] is True)
     ok("naming_lookup finds a row", "row(s) in docs/NAMING.md" in text(5))
-    ok("page_lookup puts the named page first", "page_name: Vendors" in text(6).split("\n\n")[1])
+    ok("code_map answers for the named worktree", "/job-cards/$id/edit" in text(6) and "updateJobCardTx" in text(6), text(6)[:200])
     ok("find_writers searches code, not migrations", "line(s) mention" in text(7) and "/migrations/" not in text(7))
     ok("unknown tool refused", "error" in out[8])
 

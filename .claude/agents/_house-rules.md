@@ -124,7 +124,7 @@ Do **not** read these end to end. They cost more than the task (the rules are di
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
 | `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
-| `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
+| the code itself           | 500,000 | ask `node scripts/code-map.mjs "<screen, function or table.field>"`, read only the lines it names |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
 | `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 

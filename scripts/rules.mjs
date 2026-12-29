@@ -390,6 +390,18 @@ function check() {
       problems.push(
         `the code of "${f}" changed, but no new note in docs/changes names it (rules: docs/features/${f}.md)`,
       );
+  // A new code folder that belongs to no rules file: nothing would ever be written about it.
+  const homeless = new Set(
+    git('diff', '--name-only', '--diff-filter=d', git('merge-base', base, 'HEAD'), 'HEAD')
+      .split('\n')
+      .filter((f) => !isTest(f) && !featuresOf(f).length)
+      .map((f) => /^apps\/(?:api|web)\/src\/modules\/[^/]+\//.exec(f)?.[0])
+      .filter(Boolean),
+  );
+  for (const d of homeless)
+    problems.push(
+      `the code folder ${d} belongs to no rules file: add it in docs/features/map.json, to an existing document or to a new docs/features/<document>.md (copy the sections of another one)`,
+    );
   if (rest.includes('--reads') && touched.size) problems.push(...unread([...touched.keys()], base));
   if (!problems.length && notes.length) {
     const tmp = mkdtempSync(join(tmpdir(), 'rules-'));
