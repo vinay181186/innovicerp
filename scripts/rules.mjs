@@ -113,7 +113,13 @@ function stampFeature(feature, notes, titles, version, live) {
   let rules = text.slice(0, h3).split('\n');
   const old = [];
   const isRule = (l) => /^\| *\d+ *\|/.test(l);
-  let next = 1 + Math.max(0, ...text.match(/^\| *\d+ *\|/gm).map((x) => Number(/\d+/.exec(x)[0])));
+  // Also numbers that were removed ("Rule 12 removed"): a rule number is never used again.
+  let next =
+    1 +
+    Math.max(
+      0,
+      ...[...text.matchAll(/^\| *(\d+) *\||Rule (\d+) /gm)].map((x) => Number(x[1] ?? x[2])),
+    );
   const said = [];
   for (const n of notes) {
     const source = n.adrs.join(', ') || 'Owner';

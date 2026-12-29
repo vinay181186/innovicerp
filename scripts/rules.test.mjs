@@ -187,3 +187,26 @@ test('every document file takes a Rev', () => {
   assert.equal(r.code, 0, r.out);
   for (const f of Object.keys(map)) assert.equal(revOf(f), revs[f] + 1, f);
 });
+
+test('the number of a removed rule is not used again', () => {
+  const p = 'docs/features/invoice.md';
+  const top = Math.max(
+    ...read(p)
+      .match(/^\| *\d+ *\|/gm)
+      .map((x) => Number(/\d+/.exec(x)[0])),
+  );
+  const go = (name, line, version) => {
+    put(
+      `docs/changes/${name}.md`,
+      `---\nfeatures: invoice\nowner: 04-01-2027\nwhat: Test\n---\n\n- invoice ${line}\n`,
+    );
+    const from = git('rev-parse', 'HEAD');
+    const to = commit(`docs: ${name}`);
+    const r = run('release', '--from', from, '--to', to, '--version', version, '--live', LIVE);
+    assert.equal(r.code, 0, r.out);
+    commit(`docs: rev ${name}`);
+  };
+  go('x', `remove ${top}: Not needed.`, 'aaaaaaa1');
+  go('y', 'add: A later rule.', 'aaaaaaa2');
+  assert.match(read(p), new RegExp(`^\\| *${top + 1} *\\| A later rule`, 'm'));
+});
