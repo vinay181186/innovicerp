@@ -73,3 +73,7 @@ test('a folder with older rules than test is told to merge first', () => {
   fs.appendFileSync(`${dir}/docs/features/plan.md`, ' R1'); g('commit', '-qam', 'v2'); g('update-ref', 'refs/remotes/origin/test', 'HEAD'); g('reset', '-q', '--hard', v1);
   assert.match(edit(PLAN).permissionDecisionReason, /Merge origin\/test first/);
 });
+test('a folder without the rules files is named', () => {
+  mk('old/.git', 'x'); mk('old/apps/api/src/modules/plans/service.ts', '');
+  assert.match(edit(`${dir}/old/apps/api/src/modules/plans/service.ts`).permissionDecisionReason, /before the rules files/);
+});

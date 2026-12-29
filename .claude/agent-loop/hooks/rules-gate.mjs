@@ -76,7 +76,15 @@ try {
     const root = mode === 'off' || !file ? '' : rootOf(file);
     const mapFile = root && `${root}/docs/features/map.json`;
     const rel = root && file.slice(root.length + 1);
-    if (mapFile && fs.existsSync(mapFile) && /^(apps|packages)\//.test(rel)) {
+    const say = (text, what) => {
+      try { fs.appendFileSync(LOG, [new Date().toISOString(), mode, input.agent_type || 'main', rel, what, who].join('\t') + '\n'); } catch { /* no log */ }
+      const out = { hookEventName: 'PreToolUse' };
+      if (mode === 'block') { out.permissionDecision = 'deny'; out.permissionDecisionReason = text; } else out.additionalContext = text;
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+    };
+    if (mapFile && !fs.existsSync(mapFile) && /^apps\/(api|web)\//.test(rel) && fs.existsSync(`${root}/apps/api/src/modules`)) {
+      say('Rules gate: this folder is from before the rules files. Merge origin/test into it first, then read docs/DECISIONS.md and the feature file.', 'NO-RULES-FOLDER');
+    } else if (mapFile && fs.existsSync(mapFile) && /^(apps|packages)\//.test(rel)) {
       const map = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
       const features = Object.keys(map).filter((f) => map[f].some((p) => rel.startsWith(p)));
       const need = ['DECISIONS.md', ...features.map((f) => `features/${f}.md`)].map((f) => `${root}/docs/${f}`);
@@ -91,10 +99,7 @@ try {
         const text = old + `Rules gate: read ${(missing.length ? missing : need).join(' and ')} in full first, then make this change. ` +
           'They hold the rules of today. If the job goes against a rule, or no rule covers it, stop and ask the owner. ' +
           'Do not rely on memory or on old code. Every feature change also needs a change note (docs/changes/README.md).';
-        try { fs.appendFileSync(LOG, [new Date().toISOString(), mode, input.agent_type || 'main', rel, (behind ? 'OLD-FOLDER ' : '') + missing.map((m) => path.basename(m)).join(','), who].join('\t') + '\n'); } catch { /* no log */ }
-        const out = { hookEventName: 'PreToolUse' };
-        if (mode === 'block') { out.permissionDecision = 'deny'; out.permissionDecisionReason = text; } else out.additionalContext = text;
-        process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+        say(text, (behind ? 'OLD-FOLDER ' : '') + missing.map((m) => path.basename(m)).join(','));
       }
     }
   }
