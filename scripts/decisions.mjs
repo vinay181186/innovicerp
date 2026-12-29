@@ -10,7 +10,9 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const docs = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+const at = process.argv.indexOf('--docs'); // another copy of docs/, used by scripts/rules.mjs
+const docs =
+  at > 0 ? process.argv[at + 1] : join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const dir = join(docs, 'decisions');
 const check = process.argv.includes('--check');
 const STATUS = ['Latest', 'Partly replaced', 'Replaced', 'Finished work', 'Proposed', 'Not clear'];
@@ -46,6 +48,8 @@ const PAIRS = [
   ['partly_replaces', 'partly_replaced_by', 'Partly replaced'],
 ];
 for (const d of all.values()) {
+  // Not live yet: what it will replace is marked by the release (scripts/rules.mjs).
+  if (d.status === 'Proposed') continue;
   for (const [forward, back, status] of PAIRS) {
     for (const id of ids(d[forward])) {
       const old = all.get(id);
@@ -89,7 +93,9 @@ for (const d of all.values()) {
 // A rule of today must not rest on a decision that is fully replaced.
 const ruleFiles = [
   join(docs, 'DECISIONS.md'),
-  ...readdirSync(join(docs, 'features')).map((f) => join(docs, 'features', f)),
+  ...readdirSync(join(docs, 'features'))
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => join(docs, 'features', f)),
 ];
 for (const p of ruleFiles) {
   const today = read(p).split(/^## .*(?:Revision history|Old, not to be used).*$/m)[0];

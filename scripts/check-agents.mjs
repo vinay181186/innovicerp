@@ -25,7 +25,9 @@ const isInclude = (f) => f.startsWith('_');
 const problems = [];
 const loaded = [];
 
-for (const file of readdirSync(DIR).filter((f) => f.endsWith('.md')).sort()) {
+for (const file of readdirSync(DIR)
+  .filter((f) => f.endsWith('.md'))
+  .sort()) {
   if (isInclude(file)) continue;
   const path = join(DIR, file);
   const text = readFileSync(path, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
