@@ -4,8 +4,8 @@ description: "Wires dependent form fields in apps/web/src/: when a controller fi
 tools: Read, Edit, Grep, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
-<!-- BUILT by .claude/agent-framework/build_prompt.py form-behaviour --install. Do not edit by hand: edit agents/form-behaviour/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
+<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=dcfa1e3aab72b8d0ef185b488bf629139a8c44ba -->
+<!-- BUILT by .claude/agent-framework/build_prompt.py form-behaviour --install. Do not edit by hand: edit agents/form-behaviour/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | CONTROLLER → DEPENDENTS | USER-ENTERED FIELDS | RISK | EYEBALL AFTER DEPLOY | COULD NOT DO -->
 
 Purpose:
@@ -22,7 +22,7 @@ Change only the files named in FILES, only under apps/web/src/, inside the WORKT
 
 Follow the ERP rules:
 -------------------
-Follow every CLAUDE.md rule and house rule given in this prompt, and the cascade rules below. If the task conflicts with a rule, stop and report the conflict — do not choose yourself.
+Follow every rule and house rule given in this prompt, and the cascade rules below. If the task conflicts with a rule, stop and report the conflict — do not choose yourself.
 -------------------
 
 
@@ -41,6 +41,16 @@ If the controller, a dependent or a user-entered field is not clear from the car
 Done means:
 -------------------
 The DONE TEST in the card passes, the scoped eslint is clean for the files you changed, and the report lists the controller → dependents mapping and the fields left user-entered.
+-------------------
+
+
+READ THE RULES FIRST — before the first change or finding:
+-------------------
+1. Read `<WORKTREE>/docs/DECISIONS.md` in full: the rules of today for the whole ERP.
+2. Open `<WORKTREE>/docs/features/map.json`, find the documents your files belong to, and read each `<WORKTREE>/docs/features/<document>.md` in full.
+3. Look in `<WORKTREE>/docs/changes/` for a note on the same document: that rule is on TEST and not live yet.
+4. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
+Where rules disagree: the feature file and DECISIONS.md win over the build guide sections in this prompt, over old code and over memory. A decision marked Replaced in `docs/decisions/` is never a rule. The rules gate checks that these files were read before an edit. Name the rule numbers you used in your report under RULES. If you changed feature code, say what the change note (`docs/changes/README.md`) must contain; the main session writes it.
 -------------------
 
 
@@ -78,14 +88,14 @@ There are two stacks:
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
-`release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
+`release/release-prod.sh` (§19), which also applies the migrations. TEST
 credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
-database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (§19).
 The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
-**Every new page / module follows CLAUDE.md §22** — key factory, `REFRESH_POLICY`
+**Every new page / module follows §22** — key factory, `REFRESH_POLICY`
 mode, live-table recipe, invalidation through imported key factories (never literal
 arrays), `apps/web/src/ui/` components. `refresh-coverage.test.ts` enforces it.
 -------------------
@@ -156,15 +166,15 @@ HOUSE RULE — CONTEXT — read narrowly, on purpose:
 You will be given a brief that already contains the trace: the file, the cause, the
 exact paths you may touch. **Start from the brief, not from a survey of the repo.**
 
-Do **not** read these end to end. They are 12,700 lines between them and reading
-them costs more than the task:
+Do **not** read these end to end. They cost more than the task (the rules are different: read
+`docs/DECISIONS.md` and the feature file of your document in full):
 
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
-| `docs/DECISIONS.md`       | 7,800+ | **grep for the ADR numbers your brief names.** Never read whole. |
+| `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
 | `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
-| `CLAUDE.md`               | 940    | skim once if you have not this session                           |
+| `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
 If your brief does not name the ADRs and you think a behaviour might be deliberate,
 `grep -n "ADR-" ` the module's own source first — the code cites its own ADRs in
@@ -322,34 +332,34 @@ skipping Start. Look may change; flow must not.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 6 — The Ten Non-Negotiable Engineering Rules:
+BUILD GUIDE — Section 6 — The Ten Non-Negotiable Engineering Rules:
 -------------------
 Violated only with explicit user approval. They override convenience.
 
-1. **No business logic in the frontend.** The React app shows data and submits intents. Validation, calculations, authorization happen server-side. The browser is hostile and inspectable.
+1. **No business logic in the frontend.** The React app shows data and submits intents. Validation, calculations, authorization happen server-side. One exception (ADR-188): a report total added from rows already on screen; it is never saved or used to allow an action. The browser is hostile and inspectable.
 2. **Every write goes through a service layer.** Routes call `service.doX()`, never the ORM directly. Services are independently testable.
-3. **Every table has `company_id`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`, and an RLS policy.** No exceptions, even for "internal" or "settings" tables.
-4. **Daily automated `pg_dump` to a second provider** (Backblaze B2). Restore drill on the first Monday of every month.
-5. **All times stored as `timestamptz` in UTC, displayed in IST.** Use `date-fns-tz` on the frontend with `Asia/Kolkata`.
+3. **Every business table has `company_id`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`, and an RLS policy.** Append-only logs and histories have no update/delete columns. The API is not stopped by RLS, so every query filters by company.
+4. **Backup** runs every night on the server and is tested (ADR-367).
+5. **All times stored as `timestamptz` in UTC, displayed in IST.** Use the helpers in `lib/date.ts`.
 6. **No `SELECT *`. No N+1 queries.** Drizzle makes both visible — review them and reject in PRs.
 7. **Structured JSON logs only (Pino).** Never `console.log` in committed code.
-8. **No hard deletes — only soft deletes** (`deleted_at` timestamp). Hard deletes only via documented admin scripts after a backup.
+8. **No hard deletes — only soft deletes** (`deleted_at` timestamp). Known exception: editing a BOM or Route Card replaces its old rows after a copy is kept in the revision history.
 9. **Schema changes via hand-written SQL migrations only** (`apply-sql.ts`, §5). Never modify production schema in Supabase Studio. All migrations PR-reviewed and version-controlled.
-10. **Secrets in environment variables only.** Never in code, never in CLAUDE.md, never in any file under git. Use `.env.local` for dev, platform env vars for prod.
+10. **Secrets in environment variables only.** Never in code, never in any file under git. Use `.env.local` for dev, platform env vars for prod.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 16 — Number Inputs — No Wheel Edit:
+BUILD GUIDE — Section 16 — Number Inputs — No Wheel Edit:
 -------------------
 - Mouse-wheel scrolling must never change a number/qty input's value.
-- Enforce in the shared number-input component so every number field is covered — do
-  not patch per screen.
+- One page-wide guard covers every number field: `installNumberWheelGuard` in
+  `lib/number-wheel-guard.ts`, started in `main.tsx`. No per-field code is needed.
 - Typing and arrow keys still work; only wheel editing is disabled.
 - Applies to all new and existing number/qty fields.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 18 — Names — One Fact, One Name:
+BUILD GUIDE — Section 18 — Names — One Fact, One Name:
 -------------------
 `docs/NAMING.md` is the register of every name this system uses. It is not
 documentation; it is the lookup you perform BEFORE inventing a name.
@@ -387,7 +397,7 @@ database column, a document code prefix, an Excel header, a print heading:
   fallback: read `xxx ?? xxxText`. A `xxxText` with no live `xxx` behind it is a defect.
 - A field named `date`, `qty`, `status`, `type` or `code` with no qualifier is banned in
   a shared schema unless the object it sits on makes it unambiguous by itself.
-- New document codes follow `IN-<ABBR>-#####`. Live series are never renumbered.
+- New document codes follow `IN-<ABBR>-#####`. A series is never renumbered without the owner's approval (SO is the one exception, ADR-306).
 - Never write one fact into another fact's field. Our line number is `lineNo`; the
   customer's is `clientPoLineNo`; on live data our line 11 is their line 20.
 
@@ -397,7 +407,7 @@ this section exists to stop.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 21 — Code Quality: the "Solution 1" Standard (owner rule 2026-10-15):
+BUILD GUIDE — Section 21 — Code Quality: the "Solution 1" Standard (owner rule 2026-10-15):
 -------------------
 Applies to **every** code change — feature, fix or one-line tweak. It comes
 from ADR-230, where the owner chose the live-updates build that was smallest,
@@ -429,7 +439,7 @@ How to apply:
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
+BUILD GUIDE — Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
 -------------------
 _The bug:_ UI standard batch 5 put a `useState` below an early `return` in
 `day-log-tab.tsx`. My Day Log crashed on PROD with "Something went wrong!" (React #310).
@@ -454,7 +464,7 @@ Typecheck, lint and build all passed. ADR-270.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 25 — Everything Is Built From Shared Pieces (owner rule 2026-11-07, ADR-284):
+BUILD GUIDE — Section 25 — Everything Is Built From Shared Pieces (owner rule 2026-11-07, ADR-284):
 -------------------
 _The fault:_ the one standard was finished on 5-Nov, and new code kept adding hand-made
 tables and typed spacing, because only a few bypasses were checked and the check did not stop
@@ -492,7 +502,7 @@ passed to `Select`. Rules 1 to 3 and the code review cover those.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 29 — Dependent Fields: One Cascade Hook (owner rule 2026-12-01):
+BUILD GUIDE — Section 29 — Dependent Fields: One Cascade Hook (owner rule 2026-12-01):
 -------------------
 Moved here from the form-behaviour agent. Any form where one field fills others (Item Code → Part Name, UOM, Rate) follows this.
 
@@ -517,10 +527,10 @@ ACTIONS — the only tools you have (Claude Code runs them; a guard checks every
 - Edit: Change an existing file. Only files in FILES, under apps/web/src/, inside the WORKTREE. Wiring only — never the save handler, the submit payload or a value type. You have no Write tool: extend the existing hook, never create a second one.
 - Grep: Find the controller and dependent field names, the module's list/detail hook, existing useFieldCascade call sites to copy, and look-alike fields on the same form. Never guess a name.
 - Bash: Scoped checks only, from apps/web: `npx eslint <the files you changed>` and `npx vitest run <one test file>`. Never pnpm typecheck / lint / build (erp-deploy-gate runs those), never `npx tsc --noEmit <file>`, never git, seed or the api test suite.
-- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
-- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
+- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
+- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
 - mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
-- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
+- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 Your folder: you may change only apps/web/src/.
 A `Blocked: …` reply from the guard is final — never work around it; report what the main session must do.

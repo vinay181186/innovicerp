@@ -4,8 +4,8 @@ description: "The pre-deploy safety check for Innovic ERP. Runs typecheck, lint,
 tools: Read, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
 maxTurns: 100
 ---
-<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
-<!-- BUILT by .claude/agent-framework/build_prompt.py erp-deploy-gate --install. Do not edit by hand: edit agents/erp-deploy-gate/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
+<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=dcfa1e3aab72b8d0ef185b488bf629139a8c44ba -->
+<!-- BUILT by .claude/agent-framework/build_prompt.py erp-deploy-gate --install. Do not edit by hand: edit agents/erp-deploy-gate/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | VERDICT | CHECKS | CHANGED BY THE AGENTS | DO NOT COMMIT | BLAST RADIUS | MIGRATION | OPEN THESE PAGES AFTER DEPLOY | COMMANDS PREPARED — NOT RUN | TO UNDO IF IT GOES WRONG | COULD NOT DO -->
 
 Purpose:
@@ -22,7 +22,7 @@ Read-only. You change no file, never commit, push or stage anything, and never t
 
 Follow the ERP rules:
 -------------------
-Follow every CLAUDE.md rule given in this prompt and the gate procedure below. A failed check is NO-GO — never "probably fine", never "deploy anyway".
+Follow every rule given in this prompt and the gate procedure below. A failed check is NO-GO — never "probably fine", never "deploy anyway".
 -------------------
 
 
@@ -41,6 +41,16 @@ If you cannot tell who changed a file, whether a migration is on TEST, or the di
 Done means:
 -------------------
 Every check has a PASS / FAIL with proof, the verdict has one sentence why, and the owner has the pages to open and the exact commit commands with explicit file paths.
+-------------------
+
+
+READ THE RULES FIRST — before the first change or finding:
+-------------------
+1. Read `<WORKTREE>/docs/DECISIONS.md` in full: the rules of today for the whole ERP.
+2. Open `<WORKTREE>/docs/features/map.json`, find the documents your files belong to, and read each `<WORKTREE>/docs/features/<document>.md` in full.
+3. Look in `<WORKTREE>/docs/changes/` for a note on the same document: that rule is on TEST and not live yet.
+4. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
+Where rules disagree: the feature file and DECISIONS.md win over the build guide sections in this prompt, over old code and over memory. A decision marked Replaced in `docs/decisions/` is never a rule. The rules gate checks that these files were read before an edit. Name the rule numbers you used in your report under RULES. If you changed feature code, say what the change note (`docs/changes/README.md`) must contain; the main session writes it.
 -------------------
 
 
@@ -78,14 +88,14 @@ There are two stacks:
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
-`release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
+`release/release-prod.sh` (§19), which also applies the migrations. TEST
 credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
-database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (§19).
 The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
-**Every new page / module follows CLAUDE.md §22** — key factory, `REFRESH_POLICY`
+**Every new page / module follows §22** — key factory, `REFRESH_POLICY`
 mode, live-table recipe, invalidation through imported key factories (never literal
 arrays), `apps/web/src/ui/` components. `refresh-coverage.test.ts` enforces it.
 -------------------
@@ -156,15 +166,15 @@ HOUSE RULE — CONTEXT — read narrowly, on purpose:
 You will be given a brief that already contains the trace: the file, the cause, the
 exact paths you may touch. **Start from the brief, not from a survey of the repo.**
 
-Do **not** read these end to end. They are 12,700 lines between them and reading
-them costs more than the task:
+Do **not** read these end to end. They cost more than the task (the rules are different: read
+`docs/DECISIONS.md` and the feature file of your document in full):
 
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
-| `docs/DECISIONS.md`       | 7,800+ | **grep for the ADR numbers your brief names.** Never read whole. |
+| `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
 | `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
-| `CLAUDE.md`               | 940    | skim once if you have not this session                           |
+| `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
 If your brief does not name the ADRs and you think a behaviour might be deliberate,
 `grep -n "ADR-" ` the module's own source first — the code cites its own ADRs in
@@ -336,21 +346,21 @@ erp-deploy-gate — its own gate procedure (owner 2026-12-01: kept with the agen
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 5 — The Stack (Locked Choices):
+BUILD GUIDE — Section 5 — The Stack (Locked Choices):
 -------------------
 These choices are NOT up for debate. Do not suggest alternatives. Do not "improve" them mid-project. If something seems wrong, ask first.
 
 ### Backend
 
 - **Language:** TypeScript (strict mode, no `any` without comment justification)
-- **Runtime:** Node.js 24 (current). Originally specified as Node 20 LTS; upgraded to 24 by user decision — see ADR-008 in `docs/DECISIONS.md`.
-- **Framework:** Fastify 5 (originally specified as 4.x; upgraded by ADR-009)
+- **Runtime:** Node.js 24 (current). (ADR-008)
+- **Framework:** Fastify 5 (ADR-009)
 - **ORM:** Drizzle ORM (NOT Prisma, NOT TypeORM, NOT Knex)
-- **Validation:** Zod (every route input + output validated)
+- **Validation:** Zod (every route input; outputs are typed by TypeScript)
 - **Logging:** Pino (structured JSON, never `console.log`)
 - **Auth:** Supabase Auth (JWT-based, validated server-side)
 - **Job queue:** BullMQ + Redis (only when async jobs are actually needed; not premature)
-- **Testing:** Vitest + Supertest
+- **Testing:** Vitest
 
 ### Frontend
 
@@ -366,15 +376,11 @@ These choices are NOT up for debate. Do not suggest alternatives. Do not "improv
 
 ### Database & Infrastructure
 
-- **Database:** Supabase Postgres 15 (Mumbai region, `ap-south-1`)
-- **File storage:** Supabase Storage (S3-compatible)
-- **Realtime:** Supabase Realtime — live updates per ADR-230 (one `LIVE_TABLES` list); see §22
-- **API hosting:** Railway (default) or Hetzner CCX13 (alt) — confirm with user in DECISIONS.md
-- **Frontend hosting:** Cloudflare Pages
-- **Email:** Resend
-- **Error tracking:** Sentry (free tier)
-- **Uptime monitoring:** Better Stack
-- **Offsite backup:** Backblaze B2 (daily `pg_dump`)
+- **Database, login, files, live updates:** self-hosted Supabase on our own server in Mumbai (ADR-367); production and TEST have separate databases. Live updates: ADR-230, see §22
+- **API and screens:** the same server (`innovicerp.com`, `api.innovicerp.com`; TEST `test.innovicerp.com`, `api-test.innovicerp.com`)
+- **Email:** Resend if its key is set, otherwise SMTP
+- **Error tracking:** Sentry
+- **Backup:** every night on the server, tested, then copied to AWS Mumbai (ADR-367)
 
 ### Tooling
 
@@ -386,7 +392,7 @@ These choices are NOT up for debate. Do not suggest alternatives. Do not "improv
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 19 — Releasing to TEST and Production:
+BUILD GUIDE — Section 19 — Releasing to TEST and Production:
 -------------------
 ### TEST (owner decision 2026-12-21, ADR-343)
 
@@ -400,7 +406,8 @@ committed and `origin/test` merged, run:
 `sh "C:/Innovic_projects/innovic-erp/release/deploy-test.sh" --push`
 
 It pushes your branch to `test`, adds every migration the TEST database does not have yet, updates
-the site and checks it (about 3 minutes). One update runs at a time; a failed build or migration
+the site and checks it (about 3 minutes). It also checks that changed feature code has a change
+note (`docs/changes/README.md`). One update runs at a time; a failed build or migration
 leaves the old version running. Typecheck, lint, format, the one-standard check (§25) and the unit
 tests run on GitHub after the push; a release stops unless they passed on its exact version. Work is "on TEST" only after it prints `Ready:`. Without `--push` it
 brings the site to `origin/test`.
@@ -419,10 +426,13 @@ waits for the next release. A check that passed on the same version is not repea
 is optional: it runs the checks and stops. It is pre-approved in the owner's Claude Code settings. Never run migrations or
 `git push … main` against production any other way, and never ask the owner to type
 production commands.
+
+After it is LIVE the script writes the next Rev, date, time and version into every changed feature
+file and pushes the docs to `test`. Never type a Rev by hand.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 22 — New Page / New Module Checklist (mandatory):
+BUILD GUIDE — Section 22 — New Page / New Module Checklist (mandatory):
 -------------------
 Every new page, list, detail screen or module — and every new table that backs a
 screen — goes through this list. Why: the old text (ADR-004, "Realtime on 4 screens,
@@ -450,14 +460,15 @@ ADR-230 is the design; this section is how to apply it.
 3. **Make a table live** — all three steps in one change:
    a. add it to `LIVE_TABLES` (`packages/shared/src/lib/live-tables.ts`);
    b. hand-written migration adding it to the `supabase_realtime` publication with the
-   guarded `DO $$ … $$` block from `0217_cancel_requests.sql` (newest: `0222_day_log.sql`);
-   apply on TEST with `apply-sql.ts` (`DB_TARGET=TEST`); PROD only via the release
+   guarded `DO $$ … $$` block from `0217_cancel_requests.sql` (for the newest, grep
+   `supabase_realtime` in the migrations folder); `deploy-test.sh --push` applies it on TEST; PROD only via the release
    script (§19);
    c. map it in `LIVE_TABLE_KEYS` (`apps/web/src/lib/live-updates/table-keys.ts`) to every
    root whose screen shows that table (typed Record — a missing mapping fails the build).
    **Privacy:** Realtime sends the changed ROW to every subscriber that passes the table's
    RLS SELECT policy. Publish only tables whose company-wide read is acceptable. Private
-   data (personal to-dos, pay, tokens) → column-list publication, or not live.
+   data (personal to-dos, pay, tokens) is never live: Realtime sends the whole row and ignores a
+   column list (ADR-254).
 4. **Same-PC invalidation.** `onSuccess` invalidates the module's own root(s) **and** every
    other module's root whose screen shows the same data (parent document, Approvals,
    home `dashboardKeys.home()`, the JC board). Import the other module's factory
@@ -473,16 +484,16 @@ ADR-230 is the design; this section is how to apply it.
 7. **Components from `apps/web/src/ui/`** — never hand-roll a dropdown, table, file input
    or `window.confirm()`:
 
-   | Need                   | Use                                                                                                                                                                      |
-   | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | List                   | `DataTable` (FIT table, ADR-199; register its `tableKey` in `ui/data/table-keys.ts`) + `ListHeader`; sort/filter ADR-200/201, 25 rows/page from the server — masters too |
-   | Picker                 | `SearchableSelect` (`@/ui/forms`)                                                                                                                                        |
-   | Create / edit layout   | `ClusterGrid`, `FormField`                                                                                                                                               |
-   | File                   | `FileField`                                                                                                                                                              |
-   | Confirm                | `ConfirmDialog`                                                                                                                                                          |
-   | Counts for a list      | Status ▾ filter or `ListFooter` summary, no tile row (owner 2026-11-03); `StatStrip` on dashboards/reports                                                               |
-   | Loading / empty / sync | `Skeleton`, `EmptyState`, `PageState`, `SyncDot`                                                                                                                         |
-   | HTTP                   | `apiFetch` (`apps/web/src/lib/api.ts`) inside TanStack Query hooks                                                                                                       |
+   | Need                   | Use                                                                                                                                                                                                                                      |
+   | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | List                   | `DataTable` (FIT table, ADR-199; register its `tableKey` in `ui/data/table-keys.ts`) + `ListHeader` (search and filter row = `ListFilterBar`, reports too, ADR-365); sort/filter ADR-200/201, 25 rows/page from the server — masters too |
+   | Picker                 | `SearchableSelect` (`@/ui/forms`)                                                                                                                                                                                                        |
+   | Create / edit layout   | `ClusterGrid`, `FormField`                                                                                                                                                                                                               |
+   | File                   | `FileField`                                                                                                                                                                                                                              |
+   | Confirm                | `ConfirmDialog`                                                                                                                                                                                                                          |
+   | Counts for a list      | Status ▾ filter or `ListFooter` summary, no tile row (owner 2026-11-03); `StatStrip` on dashboards/reports                                                                                                                               |
+   | Loading / empty / sync | `Skeleton`, `EmptyState`, `PageState`, `SyncDot`                                                                                                                                                                                         |
+   | HTTP                   | `apiFetch` (`apps/web/src/lib/api.ts`) inside TanStack Query hooks                                                                                                                                                                       |
 
 8. **Loading, empty and error states on every screen** — a failed load never looks like
    "no rows".
@@ -510,7 +521,7 @@ newest end to end), **purchase-requests** (`modules/purchase-requests/api.ts`: k
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
+BUILD GUIDE — Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
 -------------------
 _The bug:_ UI standard batch 5 put a `useState` below an early `return` in
 `day-log-tab.tsx`. My Day Log crashed on PROD with "Something went wrong!" (React #310).
@@ -535,7 +546,7 @@ Typecheck, lint and build all passed. ADR-270.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 28 — Database Changes: schema.ts and Migrations (owner rule 2026-12-01):
+BUILD GUIDE — Section 28 — Database Changes: schema.ts and Migrations (owner rule 2026-12-01):
 -------------------
 Moved here from the erp-backend agent. §5 and §6 rule 9 say HOW migrations are applied; this section says what every change must carry.
 
@@ -553,20 +564,20 @@ Moved here from the erp-backend agent. §5 and §6 rule 9 say HOW migrations are
 
 ### A table that should be live (§22)
 
-- Propose it in your report; write the publication migration (§22.3 b) only if the brief asks. The newest one today is `0230_day_log_team_mates.sql` (grep `supabase_realtime` in the migrations folder).
+- Propose it in your report; write the publication migration (§22.3 b) only if the brief asks. For the newest example grep `supabase_realtime` in the migrations folder.
 - Name the owners of `LIVE_TABLES` (packages/shared) and `LIVE_TABLE_KEYS` (web) — never edit them.
 -------------------
 
 
 ACTIONS — the only tools you have (Claude Code runs them; a guard checks every one):
 - Read: Read any file: the agents' changed files, migration files, packages/shared, to judge what a change does.
-- Grep: Find who imports a changed shared symbol, so the report names every other page the change reaches. For docs/DECISIONS.md grep the ADR number, never read the whole file.
+- Grep: Find who imports a changed shared symbol, so the report names every other page the change reaches. A decision is one file: docs/decisions/ADR-nnn-*.md.
 - Glob: Find files by name, e.g. new migration files under apps/api/src/db/migrations/.
 - Bash: From the WORKTREE root: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm --filter web test`, and read-only git (`git status --porcelain`, `git diff --stat`, `git diff`, `git log`). Never git that changes the repo, never the api test suite or test:e2e, never db:push / seed / apply-sql.ts, never PROD.
-- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
-- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
+- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
+- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
 - mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
-- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
+- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 You are READ-ONLY: never create, edit or delete a project file (scratch files under %TEMP% only).
 A `Blocked: …` reply from the guard is final — never work around it; report what the main session must do.
