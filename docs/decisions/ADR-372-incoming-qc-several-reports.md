@@ -3,13 +3,13 @@ id: ADR-372
 topic: 'QC'
 subject: 'Several reports on one GRN line at Incoming QC'
 rev: R0
-status: Proposed
+status: Latest
 decided: 31-12-2026
 replaces:
 partly_replaces:
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 31-12-2026 07:43 PM, version 60d28f46'
 ---
 
 ## ADR-372: A GRN line can hold several Incoming QC reports (owner 2026-12-31)

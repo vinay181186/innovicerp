@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 07:43 PM, version 60d28f46                         |
 | **Basis**             | 5 rules from the owner, 25 from the live code or live records |
 
 ## 1. Scope
@@ -75,12 +75,14 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 28  | The GRN No. is never typed. The create page has no GRN No. box and the server gives the number. | ADR-163 | Live code |
 | 29  | A return DC can be found on the GRN screen from the JW PO / DC side or the NC side.             | ADR-217 | Live code |
 | 30  | GRN and Party GRN lists show one QC Status per document: Pending, Partly done or Done.          | ADR-303 | Live code |
+| 31  | The GRN page shows every Incoming QC report of a line.                                          | ADR-372 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| ------ | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27 | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                  | Replaced | Approved by          |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27                                                                                    | -        | Release by the owner |
+| R1     | 31-12-2026 07:43 PM (60d28f46)          | Rule 31 new. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372. | -        | Release by the owner |
 
 ## 4. Old, not to be used
 
