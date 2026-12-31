@@ -55,9 +55,19 @@ export function isRevWorkAllowed(status: RevReleaseStatus | null | undefined): b
   return REV_WORK_ALLOWED.includes(status);
 }
 
-/** The refusal for new work on an Obsolete Rev. */
-export function revNotReleasedMessage(label: string, status: RevReleaseStatus): string {
-  return `${label} is ${REV_RELEASE_STATUS_LABELS[status]} — pick another Drawing Rev for Plan, PRO or Job Card.`;
+/** The refusal for an Obsolete Rev, the same words on every screen (ADR-370): an
+ *  order or BOM line, Route Card, Plan, PRO and Job Card. `latestVerifiedLabel` =
+ *  the item's highest Verified Rev ("ABC/2"), when there is one. */
+export function revNotReleasedMessage(
+  label: string,
+  status: RevReleaseStatus,
+  latestVerifiedLabel?: string | null,
+): string {
+  return `${label} is ${REV_RELEASE_STATUS_LABELS[status]}. ${
+    latestVerifiedLabel
+      ? `Latest Verified is ${latestVerifiedLabel}.`
+      : 'Pick another Drawing Rev, or add a new one in the Drawing Register first.'
+  }`;
 }
 
 /** The orange warning on Plan / PRO / Job Card for an Unverified Rev. */
@@ -86,8 +96,12 @@ export function routeCardDrawingMissingMessage(label: string): string {
 //              Stores the file hash and Verified On / By (released_at / _by).
 //   unverify — Drawing Register Approve tick. verified → unverified (note ≥ 5).
 //   obsolete — Drawing Register Approve tick. any but obsolete → obsolete (note ≥ 5).
+//              Refused while RevUsage.mustMove has a line; needs `confirmOpenWork`
+//              while RevUsage.inWork has one (ADR-370).
+//   undo-obsolete — Drawing Register Approve tick. obsolete → unverified, never
+//              straight to verified (note ≥ 5, ADR-370).
 
-export const REV_STATUS_ACTIONS = ['verify', 'unverify', 'obsolete'] as const;
+export const REV_STATUS_ACTIONS = ['verify', 'unverify', 'obsolete', 'undo-obsolete'] as const;
 export type RevStatusAction = (typeof REV_STATUS_ACTIONS)[number];
 
 export const revStatusActionInputSchema = z.object({
@@ -95,11 +109,47 @@ export const revStatusActionInputSchema = z.object({
   expectedUpdatedAt: expectedUpdatedAtSchema,
   /** verify: the drawing file the person checked. */
   expectedDrawingFilePath: z.string().max(512).nullable().optional(),
-  /** Why (unverify / obsolete — required there, min 5). */
+  /** Why (unverify / obsolete / undo-obsolete — required there, min 5). */
   note: z.string().trim().max(500).optional(),
+  /** obsolete: the person ticked that the work listed in RevUsage.inWork goes on. */
+  confirmOpenWork: z.boolean().optional(),
 });
 export type RevStatusActionInput = z.infer<typeof revStatusActionInputSchema>;
 
+// ─── What still uses a Rev (GET /item-revisions/:id/usage, ADR-370) ────────
+// Read by the Mark Obsolete and Undo Obsolete dialogs, and again by the server
+// under the Rev's row lock before it marks the Rev Obsolete. Open documents only:
+// closed, dispatched, cancelled and deleted ones are left out.
+
+export const REV_USAGE_KINDS = ['so', 'jw', 'bom', 'ml_bom', 'plan', 'pro', 'jc'] as const;
+export type RevUsageKind = (typeof REV_USAGE_KINDS)[number];
+
+export const revUsageDocSchema = z.object({
+  kind: z.enum(REV_USAGE_KINDS),
+  /** The document (for 'so' / 'jw' / 'bom' / 'ml_bom' the header, not the line). */
+  id: z.string().uuid(),
+  code: z.string(),
+  /** Our line no; null on a Plan, PRO and Job Card. */
+  lineNo: z.number().int().nullable(),
+});
+export type RevUsageDoc = z.infer<typeof revUsageDocSchema>;
+
+export const revUsageSchema = z.object({
+  /** The item's highest Verified Rev other than this one ("ABC/2"), or null. */
+  latestVerifiedLabel: z.string().nullable(),
+  /** Lines whose Drawing Rev can still be changed (ADR-352 rule 'free' / 'reason',
+   *  and every BOM line): move them first, so Mark Obsolete is refused. */
+  mustMove: z.array(revUsageDocSchema),
+  /** Lines whose Rev is locked by work already made, and open Plans, PROs and Job
+   *  Cards on this Rev that hang on no line listed here: shown, allowed with a tick. */
+  inWork: z.array(revUsageDocSchema),
+});
+export type RevUsage = z.infer<typeof revUsageSchema>;
+
+/** "SO-571 Ln 6, IN-JW-00043 Ln 1" — how the dialog and the refusal name them. */
+export function revUsageDocsText(docs: readonly RevUsageDoc[]): string {
+  return docs.map((d) => (d.lineNo === null ? d.code : `${d.code} Ln ${d.lineNo}`)).join(', ');
+}
 // ─── Drawing corrections (ADR-290, retired by ADR-323) ─────────────────────
 // A replace now applies at once and resets the status, so no new correction
 // is ever raised. The table and this read shape stay for old history only.
