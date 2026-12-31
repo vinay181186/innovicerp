@@ -1,8 +1,13 @@
 // Cancel Plans (ADR-373): the ticked Plans of ONE order, one reason, one save, all or
 // none. The rules are in ../lib/cancel-plans.ts; this file is the screen.
 
-import { PLAN_CANCEL_BATCH_MAX, type PlanningDetailResponse } from '@innovic/shared';
+import {
+  PLAN_CANCEL_BATCH_MAX,
+  type CancelPlansRefusal,
+  type PlanningDetailResponse,
+} from '@innovic/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '@/lib/api';
 import { fmtQty } from '@/lib/qty-format';
 import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 import { soNoWithInternal } from '@/lib/so-number';
@@ -13,6 +18,7 @@ import { DataTable, ROW_TINT, type DataTableColumn } from '@/ui/data';
 import { Banner, Modal, useToast } from '@/ui/feedback';
 import { FormField } from '@/ui/forms';
 import {
+  acceptQty,
   canCancelRow,
   cancelButtonText,
   cancelPayload,
@@ -40,6 +46,12 @@ interface Props {
   onRefused: () => void;
 }
 
+/** The Plans the last save was refused for. */
+function refusedIds(e: unknown): ReadonlySet<string> {
+  const list = e instanceof ApiError && Array.isArray(e.details) ? e.details : [];
+  return new Set((list as CancelPlansRefusal[]).map((r) => r.planId));
+}
+
 export function CancelPlansModal({ so, onClose, onSaved, onRefused }: Props): JSX.Element {
   const checks = usePlanCancelChecks(so.soId);
   // A failed background refresh keeps the last answer (SAV-8); "gone" or "not allowed" does not.
@@ -47,8 +59,9 @@ export function CancelPlansModal({ so, onClose, onSaved, onRefused }: Props): JS
   const rows = useMemo(() => cancelPlanRows(so.lines, checked), [so.lines, checked]);
   const [stored, setStored] = useState<PlanTicks>(() => new Map());
   // `ticks` is right on the very render a refresh arrives; the effect then keeps it.
-  const ticks = useMemo(() => syncTicks(stored, rows), [stored, rows]);
-  useEffect(() => setStored((prev) => syncTicks(prev, rows)), [rows]);
+  const [told, setTold] = useState<ReadonlySet<string>>(() => new Set());
+  const ticks = useMemo(() => acceptQty(syncTicks(stored, rows), rows, told), [stored, rows, told]);
+  useEffect(() => setStored((prev) => acceptQty(syncTicks(prev, rows), rows, told)), [rows, told]);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const saveKey = useSaveKey();
@@ -70,9 +83,10 @@ export function CancelPlansModal({ so, onClose, onSaved, onRefused }: Props): JS
       return;
     }
     setError(null);
+    setTold(new Set());
     sending.current = true;
     try {
-      const input = cancelPayload(ticked, reason);
+      const input = cancelPayload(ticked, ticks, reason);
       // After a lost answer the key is kept, so the same save cannot run twice. Different
       // Plans or another reason are a NEW save and need a new key.
       const body = JSON.stringify(input);
@@ -83,6 +97,7 @@ export function CancelPlansModal({ so, onClose, onSaved, onRefused }: Props): JS
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not cancel the Plans. Try again.');
+      setTold(refusedIds(e));
       onRefused();
       void checks.refetch();
     } finally {

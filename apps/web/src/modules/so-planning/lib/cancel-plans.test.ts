@@ -15,6 +15,7 @@ import { ApiError } from '@/lib/api';
 import { ToastProvider } from '@/ui/feedback';
 import { CancelPlansModal } from '../components/cancel-plans-modal';
 import {
+  acceptQty,
   backToPlanQty,
   canCancelRow,
   cancelButtonText,
@@ -225,7 +226,8 @@ describe('words', () => {
 describe('what is sent', () => {
   it('the ticked Plans at the qty on screen, the reason trimmed', () => {
     const rows = rowsOf(many(2));
-    const input = cancelPayload(tickedRows(rows, tickPlan(NONE, rows[1]!, true)), ' wrong date ');
+    const ticks = tickPlan(NONE, rows[1]!, true);
+    const input = cancelPayload(tickedRows(rows, ticks), ticks, ' wrong date ');
     expect(input).toEqual({ reason: 'wrong date', plans: [{ id: id(2), planQty: 10 }] });
     expect(cancelPlansInputSchema.safeParse(input).success).toBe(true);
   });
@@ -245,7 +247,11 @@ describe('a refresh behind the open box', () => {
     const synced = syncTicks(ticks, now);
     expect([...synced.keys()]).toEqual([id(1)]);
     expect(rowNotes(now[0]!, synced)).toEqual(['Plan Qty changed from 10 to 20']);
-    expect(cancelPayload(tickedRows(now, synced), 'x').plans).toEqual([{ id: id(1), planQty: 20 }]);
+    // Still the ticked qty: the server refuses it and names the Plan.
+    const sent = (t: PlanTicks): unknown => cancelPayload(tickedRows(now, t), t, 'x').plans;
+    expect(sent(synced)).toEqual([{ id: id(1), planQty: 10 }]);
+    expect(acceptQty(synced, now, new Set([id(9)]))).toBe(synced);
+    expect(sent(acceptQty(synced, now, new Set([id(1)])))).toEqual([{ id: id(1), planQty: 20 }]);
     // Ticked again: the new qty has been seen.
     const again = tickPlan(tickPlan(synced, now[0]!, false), now[0]!, true);
     expect(rowNotes(now[0]!, again)).toEqual([]);
@@ -322,6 +328,28 @@ describe('the box', () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0]?.json.plans).toHaveLength(77);
     expect(screen.getByText('77 Plans cancelled')).toBeTruthy();
+  });
+
+  it('a qty changed by a refresh is refused once, then saved at the new qty', async () => {
+    const lines = many(2);
+    checks = () => Promise.resolve({ plans: okChecks(lines) });
+    const refusal = [{ planId: lines[0]!.plans[0]!.id, planCode: 'PLN-0001', reason: 'x' }];
+    save = () => Promise.reject(new ApiError(409, 'conflict', 'Plan Qty is now 20.', refusal));
+    const view = render(box(lines));
+    await ready('PLN-0001');
+    fireEvent.click(input('Tick all'));
+    typeReason('Wrong dates');
+    const later = many(2);
+    later[0]!.plans[0]!.planQty = 20;
+    view.rerender(box(later));
+    fireEvent.click(screen.getByText('Cancel 2 Plans (30)'));
+    await waitFor(() => expect(screen.getByText('Plan Qty is now 20.')).toBeTruthy());
+    expect(posts()[0]?.json.plans.map((p) => p.planQty)).toEqual([10, 10]);
+    save = () => Promise.resolve({ cancelled: [{ id: '1', code: 'P' }] });
+    await ready('PLN-0001');
+    fireEvent.click(screen.getByText('Cancel 2 Plans (30)'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(posts()[1]?.json.plans.map((p) => p.planQty)).toEqual([20, 10]);
   });
 
   it('a refused save keeps ticks and reason, and reads the order and the checks again', async () => {

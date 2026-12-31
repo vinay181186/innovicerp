@@ -91,6 +91,21 @@ export function syncTicks(ticks: PlanTicks, rows: CancelPlanRow[]): PlanTicks {
   return kept.length === ticks.size ? ticks : new Map(kept);
 }
 
+/** The server named these Plans in a refusal, so the user has been told their new qty:
+ *  their ticks take the qty on screen. Same map back if nothing moved. */
+export function acceptQty(
+  ticks: PlanTicks,
+  rows: CancelPlanRow[],
+  told: ReadonlySet<string>,
+): PlanTicks {
+  const moved = rows.filter(({ plan }) => {
+    const seen = ticks.get(plan.id);
+    return seen !== undefined && told.has(plan.id) && seen !== plan.planQty;
+  });
+  if (moved.length === 0) return ticks;
+  return new Map([...ticks, ...moved.map((r) => [r.plan.id, r.plan.planQty] as const)]);
+}
+
 /** What the user must know about a Plan, under its row. */
 export function rowNotes(row: CancelPlanRow, ticks: PlanTicks): string[] {
   const { plan, line, check } = row;
@@ -159,10 +174,18 @@ export function cancelProblems(ticked: CancelPlanRow[], reason: string): string[
   ];
 }
 
-/** The qty sent is the one on screen now: the server refuses if it is no longer true. */
-export function cancelPayload(ticked: CancelPlanRow[], reason: string): CancelPlansInput {
+/** The qty sent is the one the user ticked, not a newer one a refresh brought: the
+ *  server refuses the save if it is no longer true. */
+export function cancelPayload(
+  ticked: CancelPlanRow[],
+  ticks: PlanTicks,
+  reason: string,
+): CancelPlansInput {
   return {
     reason: reason.trim(),
-    plans: ticked.map(({ plan }) => ({ id: plan.id, planQty: plan.planQty })),
+    plans: ticked.map(({ plan }) => ({
+      id: plan.id,
+      planQty: ticks.get(plan.id) ?? plan.planQty,
+    })),
   };
 }
