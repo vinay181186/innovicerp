@@ -222,8 +222,18 @@ async function moveLines(
   return out;
 }
 
-/** Lock the SO / JWSO lines an ECR touches, in id order. Refuses nothing. */
+/** Lock what an ECR touches before the Rev row: the Plans of its Job Cards, then
+ *  the SO / JWSO lines (Create PRO also takes Plan → line). Id order; refuses
+ *  nothing. An order save skips locked Plans, so it never waits here. */
 async function lockImpactLines(tx: DbTransaction, companyId: string, ecrId: string): Promise<void> {
+  await tx.execute(sql`
+    SELECT p.id FROM public.plans p
+     WHERE p.company_id = ${companyId}::uuid AND p.id IN (
+             SELECT po.plan_id FROM public.engineering_change_impacts m
+               JOIN public.production_orders po ON po.job_card_id = m.job_card_id
+              WHERE m.ecr_id = ${ecrId}::uuid AND m.deleted_at IS NULL)
+     ORDER BY p.id
+       FOR UPDATE OF p`);
   for (const [tbl, impactCol, jcCol] of [
     ['sales_order_lines', 'so_line_id', 'source_so_line_id'],
     ['job_work_order_lines', 'jw_line_id', 'source_jw_line_id'],
