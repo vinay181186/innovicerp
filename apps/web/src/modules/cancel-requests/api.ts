@@ -11,19 +11,25 @@
 //   POST /cancel-requests/:id/decide          → CancelRequestResult
 //   POST /cancel-requests/:id/withdraw        → CancelRequestResult
 //   GET  /cancel-requests?status=&toDecide=…  → ListCancelRequestsResponse
+//   GET  /cancel-plans/:orderId               → PlanCancelChecksResponse (ADR-373)
+//   POST /cancel-plans/:orderId               → CancelPlansResult (all or none)
 
 import type {
   CancelDocType,
+  CancelPlansInput,
+  CancelPlansResult,
   CancelPreview,
   CancelRequestResult,
   DecideCancelInput,
   ListCancelRequestsQuery,
   ListCancelRequestsResponse,
+  PlanCancelChecksResponse,
   RequestCancelInput,
 } from '@innovic/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { LIVE_FALLBACK_POLL_MS } from '@/lib/live-updates/constants';
+import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
 import { approvalsKeys } from '@/modules/approvals/api';
 import { customerMaterialReturnKeys } from '@/modules/customer-material-returns/api';
@@ -63,6 +69,7 @@ export const cancelKeys = {
   previews: () => [...cancelKeys.all, 'preview'] as const,
   preview: (docType: CancelDocType, docId: string) =>
     [...cancelKeys.previews(), docType, docId] as const,
+  planChecks: (orderId: string) => [...cancelKeys.all, 'plan-checks', orderId] as const,
   lists: () => [...cancelKeys.all, 'list'] as const,
   list: (q: ListCancelRequestsQuery) => [...cancelKeys.lists(), q] as const,
 };
@@ -164,6 +171,37 @@ export function useWithdrawCancel() {
   return useMutation<CancelRequestResult, Error, { id: string }>({
     mutationFn: ({ id }) =>
       apiFetch<CancelRequestResult>(`/cancel-requests/${id}/withdraw`, { method: 'POST' }),
+    onSettled: () => invalidateAfterCancel(qc),
+  });
+}
+
+/** Cancel Plans (ADR-373): every live Plan of one SO / JWSO and why it cannot be
+ *  cancelled now. Always re-read on open; polled while the box is open, because a PRO
+ *  made on another PC blocks a Plan without touching a cancel request. */
+export function usePlanCancelChecks(orderId: string) {
+  return useQuery<PlanCancelChecksResponse>({
+    queryKey: cancelKeys.planChecks(orderId),
+    queryFn: () => apiFetch<PlanCancelChecksResponse>(`/cancel-plans/${orderId}`),
+    enabled: Boolean(orderId),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchInterval: LIVE_FALLBACK_POLL_MS,
+    retry: false,
+  });
+}
+
+/** Cancel the ticked Plans of one order in one save: all of them or none. */
+export function useCancelPlans(orderId: string, saveKey?: SaveKey) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CancelPlansInput) =>
+      withSaveKey(saveKey, (headers) =>
+        apiFetch<CancelPlansResult>(`/cancel-plans/${orderId}`, {
+          method: 'POST',
+          json: input,
+          ...(headers ? { headers } : {}),
+        }),
+      ),
     onSettled: () => invalidateAfterCancel(qc),
   });
 }

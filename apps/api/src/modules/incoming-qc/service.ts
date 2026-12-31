@@ -12,6 +12,7 @@ import { ActivityAction, isTpiOp } from '@innovic/shared';
 import {
   goodsReceiptNoteLines,
   goodsReceiptNotes,
+  grnLineQcReports,
   jcOps,
   jobCards,
   opLog,
@@ -47,6 +48,7 @@ import {
 } from '../nc-register/cascades';
 import { onNcReplacementQc, onRecoveryJobCardQc } from '../nc-register/recovery';
 import { assertInspectable, openHoldQtyTx, placeQcHoldTx } from '../qc-holds/service';
+import { placeLineReports, reportsOfSave } from '../../lib/grn-line-reports';
 import { assertCompanyStoragePath } from '../../lib/storage-path';
 import { assertJcOpWorkable, lockAndAssertJcOpsWorkable } from '../../lib/jc-op-hold';
 import { recoveryChildCreditsStock, tryApplyQcStockCascade } from '../op-entry/qc-stock-cascade';
@@ -332,7 +334,8 @@ export async function submitIncomingQc(
   const companyId = requireCompany(user);
   // The stored report path is trusted later as proof of ownership — it must
   // sit in this company's Storage folder.
-  assertCompanyStoragePath(input.qcReportPath, companyId);
+  const pickedReports = reportsOfSave(input);
+  for (const r of pickedReports) assertCompanyStoragePath(r.storagePath, companyId);
   return withUserContext(user, async (tx) => {
     const rows = await tx
       .select({
@@ -345,6 +348,7 @@ export async function submitIncomingQc(
         acceptedQty: goodsReceiptNoteLines.qcAcceptedQty,
         rejectedQty: goodsReceiptNoteLines.qcRejectedQty,
         poLineId: goodsReceiptNoteLines.purchaseOrderLineId,
+        qcReportPath: goodsReceiptNoteLines.qcReportPath,
         // Set when this GRN is the vendor's REPLACEMENT for a return-to-vendor
         // NC (design §5): the inspection then settles that NC, not a fresh one.
         // 0237 — the LINE's NC (one replacement GRN may settle several NCs),
@@ -473,6 +477,27 @@ export async function submitIncomingQc(
     // cascade, so the three can never disagree about when this happened.
     const qcDate = input.qcDate ?? istToday();
 
+    // ADR-372 — a report is only ever added: a later part inspection never replaces
+    // an earlier one. The line is locked above, so what it holds cannot change here.
+    const reportRows =
+      pickedReports.length > 0
+        ? await tx
+            .select({ path: grnLineQcReports.storagePath })
+            .from(grnLineQcReports)
+            .where(
+              and(
+                eq(grnLineQcReports.grnLineId, line.id),
+                eq(grnLineQcReports.companyId, companyId),
+              ),
+            )
+        : [];
+    const { first: firstReport, rest: moreReports } = placeLineReports(
+      pickedReports,
+      line.qcReportPath,
+      reportRows.map((r) => r.path),
+    );
+    const reportsAdded = (firstReport ? 1 : 0) + moreReports.length;
+
     await tx
       .update(goodsReceiptNoteLines)
       .set({
@@ -488,14 +513,22 @@ export async function submitIncomingQc(
         // on the day, so it does not change if that person is later renamed.
         qcInspectedBy: input.qcInspectedByUserId ?? user.id,
         qcInspectedByText: input.qcInspectedByName,
-        // Keep prior remarks/report when this inspection doesn't supply new ones.
+        // Keep prior remarks when this inspection doesn't supply new ones.
         ...(input.qcRemarks !== undefined ? { qcRemarks: input.qcRemarks } : {}),
-        ...(input.qcReportPath !== undefined
-          ? { qcReportPath: input.qcReportPath, qcReportName: input.qcReportName ?? null }
+        ...(firstReport
+          ? { qcReportPath: firstReport.storagePath, qcReportName: firstReport.fileName }
           : {}),
         updatedBy: user.id,
       })
       .where(eq(goodsReceiptNoteLines.id, grnLineId));
+    if (moreReports.length > 0) {
+      // One insert: the rows take their seq in this order, the order picked.
+      await tx
+        .insert(grnLineQcReports)
+        .values(
+          moreReports.map((r) => ({ ...r, companyId, grnLineId: line.id, createdBy: user.id })),
+        );
+    }
 
     // Credit ONLY this inspection's accepted delta to stock (one ledger row per
     // partial accept), independent of whether the line is now fully done.
@@ -676,6 +709,7 @@ export async function submitIncomingQc(
         operatorName: input.qcInspectedByName,
         detail:
           `${line.grnCode} Line ${line.lineNo} — Incoming QC: ${input.acceptedQty} accepted, ${input.rejectedQty} deviated` +
+          (reportsAdded > 1 ? `; ${reportsAdded} reports attached` : '') +
           (input.qcRemarks?.trim() ? ` — QC Remarks: ${input.qcRemarks.trim()}` : ''),
       },
       companyId,

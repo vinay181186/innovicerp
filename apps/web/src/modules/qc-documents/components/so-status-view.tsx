@@ -1,7 +1,7 @@
 // SO QC Status view (legacy renderSOQCStatus L18347) — the "SO Status" tab of
 // QC Documents, converted to the shared fit table (ADR-199, tableKey
 // qcDocsStatus). SO selector → per-line QC-stage report with the GRN / TPI / Doc
-// detail tables in the ▸ expand and a totals footer (engine showTotals).
+// detail tables under a clicked row and a totals footer (engine showTotals).
 //
 // Reimplemented inside the qc-documents module (this agent's only permitted
 // module) rather than editing the separate so-qc-status module; it reuses that
@@ -161,10 +161,12 @@ export function SoStatusView({ tabs }: { tabs: React.ReactNode }): React.JSX.Ele
               showTotals
               totalsLabel="Total"
               rowClassName={(l) => ROW_TINT_BY_OVERALL[l.overall]}
+              wholeRowClick
+              isRowClickable={hasDetail}
+              onRowClick={(l) => toggleExpand(l.soLineId)}
               renderExpanded={(l) =>
                 hasDetail(l) && expandedKeys.has(l.soLineId) ? <SoStatusExpanded l={l} /> : null
               }
-              onToggleExpanded={(l) => toggleExpand(l.soLineId)}
             />
           </Panel>
         </>

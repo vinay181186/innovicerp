@@ -28,6 +28,22 @@ describe('reportGrid', () => {
   });
 });
 
+describe('page room', () => {
+  it('a landscape page is filled below the paper height, a portrait one is not', () => {
+    const r: ReportSheet = {
+      title: 'R',
+      fileName: 'R',
+      filters: [],
+      count: '1 line',
+      sections: [section(3)],
+    };
+    document.body.innerHTML = reportSheetHtml(r, null);
+    expect(document.querySelector('.sheet')?.getAttribute('data-page-mm')).toBe('192');
+    document.body.innerHTML = reportSheetHtml({ ...r, portrait: true }, null);
+    expect(document.querySelector('.sheet')?.hasAttribute('data-page-mm')).toBe(false);
+  });
+});
+
 describe('splitTallLine', () => {
   const rows = Array.from({ length: 5 }, (_, i) => [{ text: 'A' }, { text: `J${i}` }]);
   it('makes one tall box, and repeats it empty after a cut', () => {

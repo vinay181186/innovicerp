@@ -89,6 +89,7 @@ function pgrnAsCompleted(r: PartyGrnQcRow): IncomingQcCompletedRow {
     qcRemarks: r.qcRemarks,
     qcReportPath: null,
     qcReportName: null,
+    reports: [],
     createdByName: r.createdByName,
   };
 }

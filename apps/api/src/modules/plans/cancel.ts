@@ -13,7 +13,7 @@
 // service.ts only calls assertNoPendingCancel on its write paths.
 
 import { ActivityAction, type CancelBlocker, type CancelEffect } from '@innovic/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { plans } from '../../db/schema';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
@@ -57,19 +57,46 @@ export async function planCancelBlockers(
   companyId: string,
   id: string,
 ): Promise<CancelBlocker[]> {
-  const plan = await lockPlanForCancel(tx, companyId, id, false);
-  if (!plan) return [];
-  const out: CancelBlocker[] = [];
+  return (await planCancelBlockersByPlan(tx, companyId, [id])).get(id) ?? [];
+}
 
+/** The same rule for many plans, in four queries however many there are. A plan
+ *  not found in this company has no entry. */
+export async function planCancelBlockersByPlan(
+  tx: DbTransaction,
+  companyId: string,
+  ids: readonly string[],
+): Promise<Map<string, CancelBlocker[]>> {
+  const out = new Map<string, CancelBlocker[]>();
+  if (ids.length === 0) return out;
+  const planRows = await tx
+    .select({
+      id: plans.id,
+      jcId: plans.jcId,
+      dpPrId: plans.dpPrId,
+      foPrId: plans.foPrId,
+      foMatPrId: plans.foMatPrId,
+      materialPrId: plans.materialPrId,
+    })
+    .from(plans)
+    .where(
+      and(inArray(plans.id, [...ids]), eq(plans.companyId, companyId), isNull(plans.deletedAt)),
+    );
+  if (planRows.length === 0) return out;
+  for (const p of planRows) out.set(p.id, []);
+
+  // A cancelled order is stamped deleted_at too (cancelProductionOrderTx), so it
+  // does not block; a Short Closed one does.
   const orders = (await tx.execute(sql`
-    SELECT po.id, po.code
+    SELECT po.id, po.code, po.plan_id AS "planId"
     FROM public.production_orders po
-    WHERE po.plan_id = ${id}::uuid AND po.company_id = ${companyId}::uuid
+    WHERE po.plan_id = ANY(${sql.param([...out.keys()])}::uuid[])
+      AND po.company_id = ${companyId}::uuid
       AND po.deleted_at IS NULL
     ORDER BY po.code
-  `)) as unknown as Array<{ id: string; code: string }>;
+  `)) as unknown as Array<{ id: string; code: string; planId: string }>;
   for (const o of orders) {
-    out.push({
+    out.get(o.planId)?.push({
       docLabel: 'Production Order',
       docNo: o.code,
       href: `/production-orders/${o.id}`,
@@ -77,15 +104,19 @@ export async function planCancelBlockers(
     });
   }
 
-  if (plan.jcId) {
-    const jc = (await tx.execute(sql`
+  const jcIds = [...new Set(planRows.flatMap((p) => (p.jcId ? [p.jcId] : [])))];
+  if (jcIds.length > 0) {
+    const cards = (await tx.execute(sql`
       SELECT jc.id, jc.code
       FROM public.job_cards jc
-      WHERE jc.id = ${plan.jcId}::uuid AND jc.company_id = ${companyId}::uuid
+      WHERE jc.id = ANY(${sql.param(jcIds)}::uuid[]) AND jc.company_id = ${companyId}::uuid
         AND jc.deleted_at IS NULL
     `)) as unknown as Array<{ id: string; code: string }>;
-    for (const j of jc) {
-      out.push({
+    const byId = new Map(cards.map((j) => [j.id, j]));
+    for (const p of planRows) {
+      const j = p.jcId ? byId.get(p.jcId) : undefined;
+      if (!j) continue;
+      out.get(p.id)?.push({
         docLabel: 'Job Card',
         docNo: j.code,
         href: `/job-cards/${j.id}`,
@@ -94,25 +125,31 @@ export async function planCancelBlockers(
     }
   }
 
-  const prIds = [plan.dpPrId, plan.foPrId, plan.foMatPrId, plan.materialPrId].filter(
-    (v): v is string => typeof v === 'string',
-  );
+  const prIdsOf = (p: (typeof planRows)[number]): string[] =>
+    [p.dpPrId, p.foPrId, p.foMatPrId, p.materialPrId].filter(
+      (v): v is string => typeof v === 'string',
+    );
+  const prIds = [...new Set(planRows.flatMap(prIdsOf))];
   if (prIds.length > 0) {
     const prs = (await tx.execute(sql`
       SELECT pr.id, pr.code
       FROM public.purchase_requests pr
-      WHERE pr.id = ANY(${sql.param(Array.from(new Set(prIds)))}::uuid[])
+      WHERE pr.id = ANY(${sql.param(prIds)}::uuid[])
         AND pr.company_id = ${companyId}::uuid
         AND pr.deleted_at IS NULL AND pr.status <> 'cancelled'
       ORDER BY pr.code
     `)) as unknown as Array<{ id: string; code: string }>;
-    for (const p of prs) {
-      out.push({
-        docLabel: 'Purchase Request',
-        docNo: p.code,
-        href: `/purchase-requests/${p.id}`,
-        reason: 'raised from this plan and not cancelled',
-      });
+    for (const p of planRows) {
+      const own = new Set(prIdsOf(p));
+      for (const pr of prs) {
+        if (!own.has(pr.id)) continue;
+        out.get(p.id)?.push({
+          docLabel: 'Purchase Request',
+          docNo: pr.code,
+          href: `/purchase-requests/${pr.id}`,
+          reason: 'raised from this plan and not cancelled',
+        });
+      }
     }
   }
   return out;

@@ -1,5 +1,5 @@
 // THE Incoming QC inspect form — one GRN line, accept / reject, QC By, remarks
-// and an optional report, posted to POST /incoming-qc/:id/inspect.
+// and optional reports (ADR-372), posted to POST /incoming-qc/:id/inspect.
 //
 // It is drawn in two places and must behave identically in both:
 //   • inline, inside the expanded pending row on the QC Call Register
@@ -29,7 +29,8 @@ import {
 } from '@innovic/shared';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { QcReportAttach } from '@/components/shared/qc-report-attach';
+import { QcReportsAttach } from '@/components/shared/qc-reports-attach';
+import { type QcReports, useQcReports } from '@/components/shared/use-qc-reports';
 import { SearchableSelect } from '@/ui/forms';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { todayIst } from '@/lib/date';
@@ -59,9 +60,8 @@ export interface IncomingQcInspectState {
   o: IncomingQcPendingRow;
   canEntry: boolean;
   /** True while any field differs from its opening value or a report is
-   *  attached. */
+   *  picked. */
   dirty: boolean;
-  companyId: string | null;
   qcDate: string;
   setQcDate: (v: string) => void;
   accept: string;
@@ -83,8 +83,7 @@ export interface IncomingQcInspectState {
   qcOptionsLoading: boolean;
   remarks: string;
   setRemarks: (v: string) => void;
-  qcReportName: string | null;
-  setReport: (path: string | null, name: string | null) => void;
+  reports: QcReports;
   err: string | null;
   submitting: boolean;
   doSubmit: () => Promise<void>;
@@ -147,8 +146,7 @@ export function useIncomingQcInspect(props: {
     [qcUsers.data?.options],
   );
   const [remarks, setRemarks] = useState('');
-  const [qcReportPath, setQcReportPath] = useState<string | null>(null);
-  const [qcReportName, setQcReportName] = useState<string | null>(null);
+  const reports = useQcReports(companyId);
   const [err, setErr] = useState<string | null>(null);
 
   // DIRTY = anything moved off its opening value. The opening values are the
@@ -164,7 +162,7 @@ export function useIncomingQcInspect(props: {
     holdReason !== '' ||
     qcById !== null ||
     remarks !== '' ||
-    qcReportPath !== null;
+    reports.list.length > 0;
 
   function pickQcBy(id: string | null): void {
     setQcById(id);
@@ -173,11 +171,6 @@ export function useIncomingQcInspect(props: {
     // is the one the person actually saw.
     const picked = qcOptions.find((u) => u.id === id);
     setQcBy(picked ? qcSelectedLabel(picked) : '');
-  }
-
-  function setReport(path: string | null, name: string | null): void {
-    setQcReportPath(path);
-    setQcReportName(name);
   }
 
   async function doSubmit(): Promise<void> {
@@ -212,12 +205,16 @@ export function useIncomingQcInspect(props: {
       return;
     }
     const holdOnly = acc + rej === 0;
-    if (holdOnly && (remarks.trim() || qcReportPath)) {
+    if (holdOnly && (remarks.trim() || reports.list.length > 0)) {
       setErr(HOLD_ONLY_KEEPS_NO_REMARKS);
       return;
     }
     if (!qcBy.trim()) {
       setErr('Inspected By is required.');
+      return;
+    }
+    if (reports.notReady) {
+      setErr(reports.notReady);
       return;
     }
     inFlight.current = true;
@@ -234,7 +231,7 @@ export function useIncomingQcInspect(props: {
           ...(qcById ? { qcInspectedByUserId: qcById } : {}),
           qcDate,
           ...(remarks.trim() ? { qcRemarks: remarks.trim() } : {}),
-          ...(qcReportPath ? { qcReportPath, ...(qcReportName ? { qcReportName } : {}) } : {}),
+          ...reports.fields,
         },
       });
       // Reset the form so reopening this row (e.g. to clear a remaining pending
@@ -244,8 +241,7 @@ export function useIncomingQcInspect(props: {
       setHold('0');
       setHoldReason('');
       setRemarks('');
-      setQcReportPath(null);
-      setQcReportName(null);
+      reports.clear();
       toast.ok(holdOnly ? 'QC Hold saved' : 'QC Inspection saved');
       onDone(res.raisedNc ?? undefined);
     } catch (e) {
@@ -259,7 +255,6 @@ export function useIncomingQcInspect(props: {
     o,
     canEntry,
     dirty,
-    companyId,
     qcDate,
     setQcDate,
     accept,
@@ -279,8 +274,7 @@ export function useIncomingQcInspect(props: {
     qcOptionsLoading: qcUsers.isFetching,
     remarks,
     setRemarks,
-    qcReportName,
-    setReport,
+    reports,
     err,
     submitting: submit.isPending,
     doSubmit,
@@ -318,6 +312,7 @@ export function IncomingQcInspectFormView(props: {
   const { o, inspectable } = form;
   // ADR-340 — every waiting piece is held: nothing to enter until a release.
   const allHeld = inspectable <= 0;
+  const { notReady } = form.reports;
 
   return (
     <div style={{ padding: '14px 16px', borderTop: '2px solid var(--green)' }}>
@@ -451,12 +446,7 @@ export function IncomingQcInspectFormView(props: {
           />
         </div>
         <div className="form-grp form-full">
-          <QcReportAttach
-            companyId={form.companyId}
-            fileName={form.qcReportName}
-            onUploaded={(path, name) => form.setReport(path, name)}
-            onClear={() => form.setReport(null, null)}
-          />
+          <QcReportsAttach reports={form.reports} disabled={form.submitting} />
         </div>
       </div>
       {form.err ? (
@@ -476,8 +466,8 @@ export function IncomingQcInspectFormView(props: {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={form.submitting || allHeld}
-          title={allHeld ? ALL_ON_QC_HOLD : undefined}
+          disabled={form.submitting || allHeld || notReady !== null}
+          title={allHeld ? ALL_ON_QC_HOLD : (notReady ?? undefined)}
           onClick={() => void form.doSubmit()}
         >
           {form.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Submit Inspection

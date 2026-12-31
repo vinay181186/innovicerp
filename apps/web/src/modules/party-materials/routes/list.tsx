@@ -6,10 +6,10 @@
 // ADR-199 table standard (2026-10-01): the master table runs on the shared FIT
 // <DataTable tableKey={TABLE_KEYS.partyMaterials}>. The six master columns
 // (Code · Name · UOM · Customer · In Stock · Issued) live in
-// ../components/party-material-columns; the ▸ detail row reveals Description,
+// ../components/party-material-columns; a row click opens Description,
 // Grade, Total Received, Returned and who/when recorded it. The two big Add /
 // Edit modals moved to their own files so this route file stays under the
-// 400-line ceiling. No row click — there is no Customer Material detail page.
+// 400-line ceiling. There is no Customer Material detail page.
 
 import { Icon } from '@/ui/core';
 import { type PartyMaterialListItem } from '@innovic/shared';
@@ -83,7 +83,7 @@ function PartyMaterialsListPage(): React.JSX.Element {
   // The material the Delete dialog is asking about, or null when closed. A row
   // with stock on hand never gets here — its Delete item is disabled.
   const [deleteRow, setDeleteRow] = useState<PartyMaterialListItem | null>(null);
-  // Which rows have their ▸ detail open (the fit table's one expand control).
+  // The rows whose detail is open: a row click opens and closes it.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   // Sort & Filter runs on the SERVER here (ADR-200): the list is paged, so
@@ -182,9 +182,10 @@ function PartyMaterialsListPage(): React.JSX.Element {
                 ? 'No customer materials match.'
                 : 'No customer materials yet.'
             }
-            // No row click — there is no Customer Material detail page.
+            // A row click opens the material's detail: it has no page of its own.
+            wholeRowClick
+            onRowClick={(pm) => toggleExpand(pm.id)}
             renderExpanded={(pm) => (expanded.has(pm.id) ? <PartyMaterialDetails pm={pm} /> : null)}
-            onToggleExpanded={(pm) => toggleExpand(pm.id)}
             // ⋯ menu: Edit · ─ · Delete (danger) — same gates as before; greyed
             // with a reason where the server would refuse. ADR-203 removed the
             // old per-material Return (it is now the Customer Material Return

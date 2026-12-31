@@ -66,7 +66,7 @@ export function OrderDetail({
   onPlanLineUsed,
 }: {
   soId: string;
-  perms: { view: boolean; entry: boolean; advance: boolean; edit: boolean };
+  perms: { view: boolean; entry: boolean; advance: boolean; edit: boolean; approve: boolean };
   modal: ModalState;
   setModal: (m: ModalState) => void;
   onBack: () => void;
@@ -173,6 +173,8 @@ export function OrderDetail({
 
   const so = detail.data;
   const toPlanCount = linesForBox(so.lines, perms).filter(isTickable).length;
+  // ADR-373 — cancelling many Plans asks and approves in one save, so it needs both rights.
+  const canCancelPlans = perms.edit && perms.approve && so.lines.some((l) => l.plans.length > 0);
   const refresh = (): void => {
     onChanged();
     void detail.refetch();
@@ -242,15 +244,18 @@ export function OrderDetail({
         <div className="section-hdr" style={{ marginBottom: 0 }}>
           Planning
         </div>
-        {toPlanCount > 0 ? (
-          <Button
-            size="sm"
-            style={{ marginLeft: 'auto' }}
-            onClick={() => setModal({ kind: 'plan-lines' })}
-          >
-            Plan All Pending ({toPlanCount})
-          </Button>
-        ) : null}
+        <div style={{ display: 'flex', gap: 'var(--sp-2)', marginLeft: 'auto' }}>
+          {canCancelPlans ? (
+            <Button size="sm" variant="ghost" onClick={() => setModal({ kind: 'cancel-plans' })}>
+              Cancel Plans
+            </Button>
+          ) : null}
+          {toPlanCount > 0 ? (
+            <Button size="sm" onClick={() => setModal({ kind: 'plan-lines' })}>
+              Plan All Pending ({toPlanCount})
+            </Button>
+          ) : null}
+        </div>
       </div>
       <RefreshFailedNote show={detail.isError} />
       <div

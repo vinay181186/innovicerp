@@ -104,7 +104,7 @@ function DesignTrackerListPage(): React.JSX.Element {
   const [editRow, setEditRow] = useState<DesignTrackerListItem | null>(null);
   const [logTimeRow, setLogTimeRow] = useState<DesignTrackerListItem | null>(null);
 
-  // The row's ▸ opens its Start Date detail. A Set — many can be open at once.
+  // A row click opens its Start Date detail. A Set — many can be open at once.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const toggleExpand = (id: string): void =>
     setExpandedIds((prev) => {
@@ -263,12 +263,12 @@ function DesignTrackerListPage(): React.JSX.Element {
                 : 'No Designs yet.'
             }
             rowClassName={(d) => designTrackerRowTint(d, today)}
-            // The fit table's ▸ opens the Start Date detail — no row click, there
-            // is no standalone design detail page.
+            // A row click opens the Start Date detail: a design has no page of its own.
+            wholeRowClick
+            onRowClick={(d) => toggleExpand(d.id)}
             renderExpanded={(d) =>
               expandedIds.has(d.id) ? <DesignTrackerExpanded row={d} /> : null
             }
-            onToggleExpanded={(d) => toggleExpand(d.id)}
             rowMenu={(d) =>
               designTrackerRowMenu(d, {
                 canSubmit: perms.advance,

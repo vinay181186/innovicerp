@@ -25,7 +25,9 @@ import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { canSeeFormPrice } from '../../lib/access';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { AuthorizationError } from '../../lib/errors';
+import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { polSql } from '../../lib/pol';
+import { toEntryReports } from '../../lib/qc-entry-reports';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
@@ -190,6 +192,7 @@ export async function getIncomingQc(
         l.updated_at AS "qcAt",
         COALESCE(l.qc_inspected_by_text, u.full_name, u.email) AS "qcInspectedBy",
         l.qc_report_path AS "qcReportPath", l.qc_report_name AS "qcReportName",
+        ${grnLineReportsJsonSql('l')} AS "reports",
         ${createdByNameSql(sql`COALESCE(l.created_by, h.created_by)`)} AS "createdByName"
       ${JOINS}
       WHERE ${completedFilter}
@@ -220,6 +223,7 @@ export async function getIncomingQc(
         qcRemarks: str(r['qcRemarks']),
         qcReportPath: str(r['qcReportPath']),
         qcReportName: str(r['qcReportName']),
+        reports: toEntryReports(r['reports']),
         createdByName: str(r['createdByName']),
       };
     });

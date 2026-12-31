@@ -345,6 +345,8 @@ export async function lockBackfillCandidates(
     .select({ id: plans.id })
     .from(plans)
     .where(backfillCandidateGuard(companyId, itemId))
+    // Plans are locked in id order everywhere (ADR-373), so two savers cannot deadlock.
+    .orderBy(plans.id)
     .for('update');
 }
 
@@ -420,6 +422,7 @@ export async function backfillPlansFromRouteCard(
     })
     .from(plans)
     .where(guard)
+    .orderBy(plans.id)
     .for('update');
   if (candidates.length === 0) return [];
 

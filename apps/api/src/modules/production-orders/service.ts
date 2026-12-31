@@ -1385,6 +1385,8 @@ export async function createProductionOrderTx(
     .for('update');
   const plan = planRows[0];
   if (!plan) throw new NotFoundError('Plan not found. Refresh the page.');
+  // ADR-373 — while its cancel waits for approval the plan makes no order.
+  await assertNoPendingCancel(tx, 'plan', plan.id);
   if (plan.opsSource !== 'route_card') {
     throw new ValidationError(
       `Plan ${plan.code} cannot make a Production Order. Use Execute on the plan.`,

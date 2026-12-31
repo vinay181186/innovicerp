@@ -331,6 +331,52 @@ describe('edit / cancel / time-change decisions → requester AND creator', () =
     expect(longest!.key.length).toBeLessThanOrEqual(128);
   });
 
+  it('Plans cancelled in one save are one note, with the count and the order (ADR-373)', async () => {
+    const base = {
+      id: 'req1',
+      status: 'approved',
+      doc_code: 'PLN-0395',
+      doc_type: 'plan',
+      doc_id: 'pl1',
+      requested_by: 'boss',
+      decided_by: 'boss',
+      decider: 'Jinal',
+      decided_at: '2026-12-31T06:00:00Z',
+      reason: null,
+      creator: 'me',
+    };
+    const read = async (over: Record<string, unknown>, me: string, all = false) => {
+      const { tx, seen } = fakeTx((text) =>
+        text.includes('cancel_requests') ? [{ ...base, ...over }] : [],
+      );
+      return {
+        seen,
+        got: await srcs.readSources(tx, dec.decisionSources('c1', me, sql`now()`, all)),
+      };
+    };
+    const many = { doc_n: 77, order_id: 'so1', order_code: 'SO-571' };
+    const mine = await read(many, 'me');
+    expect(mine.got).toHaveLength(1);
+    expect(words(mine.got[0]!)).toBe('Jinal approved cancelling 77 Plans of SO-571 — your Plans');
+    expect(mine.got[0]!.text[1]).toEqual({
+      code: '77 Plans of SO-571',
+      href: '/planning?soId=so1',
+    });
+    // The person who cancelled, on Plans of two makers (creator not one person).
+    const own = await read({ ...many, creator: null }, 'boss');
+    expect(words(own.got[0]!)).toBe(
+      'Jinal approved cancelling 77 Plans of SO-571 — your cancel request',
+    );
+    // One Plan alone reads as before.
+    const one = await read({ doc_n: 1, order_id: null, order_code: null }, 'me');
+    expect(words(one.got[0]!)).toBe('Jinal approved cancelling PLN-0395 — your Plan');
+    expect(one.got[0]!.text[1]).toEqual({ code: 'PLN-0395', href: '/plans/pl1' });
+    // Grouped before the LIMIT.
+    const text = mine.seen.find((s) => s.includes('cancel_requests'))!;
+    expect(text.indexOf('GROUP BY')).toBeGreaterThan(0);
+    expect(text.indexOf('GROUP BY')).toBeLessThan(text.lastIndexOf('LIMIT'));
+  });
+
   it('every read is bounded: company, deleted_at, window, LIMIT, mine', async () => {
     const { tx, seen } = fakeTx(() => []);
     await srcs.readSources(tx, dec.decisionSources('c1', 'me', sql`now()`));

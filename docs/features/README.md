@@ -25,23 +25,23 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 
 | Feature                          | File                      | Rev | Rules | From the owner |
 | -------------------------------- | ------------------------- | --- | ----- | -------------- |
-| Sales Order (SO)                 | `sales-order.md`          | R1  | 45    | 10             |
-| Job Work Sales Order (JWSO)      | `job-work-sales-order.md` | R1  | 35    | 8              |
+| Sales Order (SO)                 | `sales-order.md`          | R2  | 47    | 10             |
+| Job Work Sales Order (JWSO)      | `job-work-sales-order.md` | R2  | 36    | 8              |
 | Item Master                      | `item-master.md`          | R1  | 31    | 6              |
-| Drawing and Rev                  | `drawing-revision.md`     | R0  | 37    | 10             |
-| BOM and Assembly                 | `bom-assembly.md`         | R1  | 37    | 6              |
-| Plan                             | `plan.md`                 | R1  | 46    | 1              |
-| Route Card                       | `route-card.md`           | R0  | 40    | 8              |
-| Production Order (PRO)           | `production-order.md`     | R0  | 34    | 2              |
-| Job Card                         | `job-card.md`             | R1  | 63    | 3              |
+| Drawing and Rev                  | `drawing-revision.md`     | R1  | 39    | 9              |
+| BOM and Assembly                 | `bom-assembly.md`         | R2  | 38    | 6              |
+| Plan                             | `plan.md`                 | R2  | 46    | 1              |
+| Route Card                       | `route-card.md`           | R1  | 40    | 8              |
+| Production Order (PRO)           | `production-order.md`     | R1  | 34    | 2              |
+| Job Card                         | `job-card.md`             | R2  | 63    | 3              |
 | Purchase Request (PR)            | `purchase-request.md`     | R0  | 31    | 5              |
 | Purchase Order (PO)              | `purchase-order.md`       | R0  | 41    | 6              |
 | Delivery Challan (DC, to vendor) | `delivery-challan.md`     | R0  | 36    | 4              |
 | Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R0  | 30    | 5              |
 | Party GRN and Customer Material  | `party-grn.md`            | R0  | 33    | 9              |
 | Incoming QC                      | `incoming-qc.md`          | R0  | 31    | 3              |
-| In-process QC and TPI            | `in-process-qc.md`        | R0  | 35    | 5              |
-| Non-Conformance (NC)             | `non-conformance.md`      | R0  | 37    | 4              |
+| In-process QC and TPI            | `in-process-qc.md`        | R1  | 37    | 5              |
+| Non-Conformance (NC)             | `non-conformance.md`      | R1  | 37    | 4              |
 | Store Issue and Stock            | `store-issue.md`          | R0  | 35    | 5              |
 | Customer Dispatch                | `customer-dispatch.md`    | R0  | 33    | 2              |
 | Invoice                          | `invoice.md`              | R1  | 34    | 4              |

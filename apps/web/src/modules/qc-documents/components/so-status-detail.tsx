@@ -5,7 +5,6 @@
 // expand; the main register became a <DataTable>.
 
 import type { SoQcLine } from '@innovic/shared';
-import { QcReportLink } from '@/components/shared/qc-report-attach';
 import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
@@ -97,11 +96,7 @@ function GrnDetailTable({ l }: { l: SoQcLine }): React.JSX.Element {
                 </span>
               </td>
               <td className="td-ctr">
-                {g.qcReportPath ? (
-                  <QcReportLink path={g.qcReportPath} name={g.qcReportName} label="Report" />
-                ) : (
-                  '—'
-                )}
+                <QcReportsCell row={g} />
               </td>
             </tr>
           ))}

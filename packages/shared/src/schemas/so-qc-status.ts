@@ -85,6 +85,9 @@ export const soQcGrnDetailSchema = z.object({
   // QC report attachment (migration 0043) on the GRN line.
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-372: every report of the GRN line, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
 });
 export type SoQcGrnDetail = z.infer<typeof soQcGrnDetailSchema>;
 

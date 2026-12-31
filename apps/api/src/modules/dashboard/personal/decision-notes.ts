@@ -126,6 +126,9 @@ export interface DecisionRow {
   reason: string | null;
   /** One-step cancel (the Edit tick cancels at once, owner rule 2026-10-31). */
   oneStep: boolean;
+  /** ADR-373: Plans cancelled together in one save. Above 1 the note names the
+   *  count and the order, not one Plan. */
+  docCount?: number;
 }
 
 /** The caller's note for one decision, or null when it is not theirs. A
@@ -155,7 +158,7 @@ export function decisionNote(r: DecisionRow, me: string, seeAll = false): ExtraN
     thing = asker ? 'your edit' : creator ? 'your document' : `${whose(r.askerName)} edit`;
   } else if (r.kind === 'cancel') {
     lead = r.oneStep ? `${r.decider} cancelled ` : `${r.decider} ${verb} cancelling `;
-    const label = r.docLabel ?? 'document';
+    const label = `${r.docLabel ?? 'document'}${(r.docCount ?? 1) > 1 ? 's' : ''}`;
     if (others) {
       thing = r.oneStep
         ? `${whose(r.creatorName)} ${label}`
@@ -189,7 +192,8 @@ const nameOf = (alias: string): SQL =>
 
 function toRow(kind: DecisionRow['kind'], r: Record<string, unknown>): DecisionRow {
   const docId = str(r['doc_id']);
-  const code = String(r['doc_code'] ?? '');
+  let code = String(r['doc_code'] ?? '');
+  const docCount = Number(r['doc_n'] ?? 1);
   let docHref: string | null = null;
   let docLabel: string | null = null;
   let oneStep = false;
@@ -200,6 +204,13 @@ function toRow(kind: DecisionRow['kind'], r: Record<string, unknown>): DecisionR
     docHref = ent && docId ? entityHref(ent, docId, code) : null;
     docLabel = CANCEL_DOC_LABELS[t] ?? null;
     oneStep = ONE_STEP_CANCEL_DOC_TYPES.includes(t) && r['decided_by'] === r['requested_by'];
+    if (docCount > 1) {
+      // Plans cancelled in one save (ADR-373): "77 Plans of SO-571", opening
+      // the Planning page of that order.
+      const orderId = str(r['order_id']);
+      code = `${docCount} ${docLabel ?? 'document'}s of ${str(r['order_code']) ?? 'one order'}`;
+      docHref = orderId ? `/planning?soId=${orderId}` : null;
+    }
   }
   if (kind === 'time' && docId) docHref = docNavPage('job-card', docId);
   return {
@@ -220,6 +231,7 @@ function toRow(kind: DecisionRow['kind'], r: Record<string, unknown>): DecisionR
     decidedAt: iso(r['decided_at']),
     reason: str(r['reason']),
     oneStep,
+    docCount,
   };
 }
 
@@ -264,18 +276,39 @@ export function decisionSources(cid: string, me: string, since: SQL, seeAll = fa
     ],
     [
       'cancel',
-      sql`SELECT q.* ${names} FROM (
-        SELECT cr.id::text AS id, cr.status, cr.doc_code, cr.doc_type,
-          cr.doc_id::text AS doc_id, cr.requested_by::text AS requested_by,
-          cr.decided_by::text AS decided_by, ${nameOf('du')} AS decider,
-          COALESCE(cr.decided_at, cr.updated_at) AS decided_at, cr.decision_note AS reason,
-          ${cancelCreator}::text AS creator
-        FROM public.cancel_requests cr
-        LEFT JOIN public.users du ON du.id = cr.decided_by
-        WHERE cr.company_id = ${cid}::uuid AND cr.deleted_at IS NULL
-          AND cr.status IN ('approved', 'rejected')
-          AND COALESCE(cr.decided_at, cr.updated_at) >= ${since}
-      ) q ${nameJoins} ${mineQ}
+      // ADR-373: Plans cancelled in one save share one decided_at. They are one
+      // row here, BEFORE the LIMIT, so 200 of them never push other decisions
+      // out. The caller's own rows are picked first: a creator is told only the
+      // number of THEIR Plans. Every other cancel stays one row per request.
+      sql`SELECT q.* ${names}, o.order_id, o.order_code FROM (
+        SELECT min(c.id) AS id, c.status, min(c.doc_code) AS doc_code, c.doc_type,
+          min(c.doc_id) AS doc_id, c.requested_by, c.decided_by, c.decider, c.decided_at,
+          min(c.reason) AS reason, count(*)::int AS doc_n,
+          CASE WHEN count(DISTINCT c.creator) = 1 THEN min(c.creator) END AS creator
+        FROM (
+          SELECT cr.id::text AS id, cr.status, cr.doc_code, cr.doc_type,
+            cr.doc_id::text AS doc_id, cr.requested_by::text AS requested_by,
+            cr.decided_by::text AS decided_by, ${nameOf('du')} AS decider,
+            COALESCE(cr.decided_at, cr.updated_at) AS decided_at, cr.decision_note AS reason,
+            ${cancelCreator}::text AS creator
+          FROM public.cancel_requests cr
+          LEFT JOIN public.users du ON du.id = cr.decided_by
+          WHERE cr.company_id = ${cid}::uuid AND cr.deleted_at IS NULL
+            AND cr.status IN ('approved', 'rejected')
+            AND COALESCE(cr.decided_at, cr.updated_at) >= ${since}
+        ) c ${seeAll ? sql`` : sql`WHERE c.requested_by = ${me} OR c.creator = ${me}`}
+        GROUP BY c.status, c.doc_type, c.requested_by, c.decided_by, c.decider, c.decided_at,
+          CASE WHEN c.doc_type = 'plan' THEN '' ELSE c.id END
+      ) q ${nameJoins}
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(so.id, jw.id)::text AS order_id, COALESCE(so.code, jw.code) AS order_code
+        FROM public.plans p
+        LEFT JOIN public.sales_order_lines sol ON sol.id = p.so_line_id
+        LEFT JOIN public.sales_orders so ON so.id = sol.sales_order_id
+        LEFT JOIN public.job_work_order_lines jwl ON jwl.id = p.jw_line_id
+        LEFT JOIN public.job_work_orders jw ON jw.id = jwl.job_work_order_id
+        WHERE q.doc_n > 1 AND p.id = q.doc_id::uuid AND p.company_id = ${cid}::uuid
+      ) o ON true
       ORDER BY q.decided_at DESC, q.id DESC LIMIT ${DECISION_SCAN}`,
     ],
     [

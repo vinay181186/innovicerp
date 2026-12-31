@@ -8,11 +8,11 @@ decided: 23-10-2026
 replaces:
 partly_replaces: ADR-016
 replaced_by:
-partly_replaced_by: ADR-263
+partly_replaced_by: ADR-263, ADR-371
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/op-entry/service.ts:1509; apps/web/src/modules/qc-documents/routes/list.tsx:23; apps/web/src/modules/qc-documents/components/dossier-zip.ts:55; apps/api/src/modules/qc-documents/dossier.ts:60'
 ---
 
-> **Partly replaced.** Some of the text below is old. A compulsory report marked Last Stage Only (DIR, Final Inspection) is now needed only on the last operation of the card.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-371. A compulsory report marked Last Stage Only (DIR, Final Inspection) is now needed only on the last operation of the card.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 
