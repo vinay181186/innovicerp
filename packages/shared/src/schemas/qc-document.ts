@@ -244,8 +244,10 @@ export const QC_DOSSIER_FILE_SOURCES = ['qc_entry', 'qc_document', 'job_card'] a
 export type QcDossierFileSource = (typeof QC_DOSSIER_FILE_SOURCES)[number];
 
 export interface QcDossierFile {
-  /** Unique in the response: '<source>:<row id>'. */
+  /** Unique in the response: '<table the file is in>:<row id>'. */
   key: string;
+  /** Where the file was added. A report attached at Submit QC reads 'qc_entry', also
+   *  when its row is in qc_documents (ADR-371). */
   source: QcDossierFileSource;
   /** qc_documents.id — only these can be deleted from the Dossier. */
   qcDocumentId: string | null;

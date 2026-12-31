@@ -64,6 +64,7 @@ const doc = (over: Partial<DossierDocRow>): DossierDocRow => ({
   storagePath: 'c1/qc/f.pdf',
   uploadedByName: 'Jinal',
   createdAt: '2026-10-21T05:00:00.000Z',
+  atSubmit: false,
   ...over,
 });
 const raw = (over: Partial<DossierRaw>): DossierRaw => ({
@@ -274,6 +275,18 @@ describe('ADR-371 several reports on one QC entry', () => {
       ['qc_entry:e9', 'e9', true],
     ]);
     expect(b.lines[0]!.fileCount).toBe(2);
+  });
+
+  it('a report attached at Submit QC reads Op Entry / TPI, an upload reads QC Documents', () => {
+    const b = buildDossier(
+      raw({ entries: [main], docs: [rep('a', 'a', 20, { atSubmit: true }), rep('b', 'b', 25)] }),
+    );
+    const files = b.lines[0]!.folders[0]!.entries[0]!.files;
+    expect(files.map((f) => [f.key, f.source, f.qcDocumentId])).toEqual([
+      ['qc_entry:e1', 'qc_entry', null],
+      ['qc_document:a', 'qc_entry', 'a'],
+      ['qc_document:b', 'qc_document', 'b'],
+    ]);
   });
 
   it('main report + two added ones → three current reports, in the order they were added', () => {

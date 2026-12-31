@@ -72,6 +72,8 @@ export interface DossierDocRow {
   storagePath: string;
   uploadedByName: string | null;
   createdAt: string;
+  /** Attached at Submit QC, so "Added From" reads Op Entry / TPI. */
+  atSubmit: boolean;
 }
 export interface DossierReportTypeRow {
   id: string;

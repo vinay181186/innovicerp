@@ -96,6 +96,15 @@ export function docEntryNotCancelledSql(as: string): SQL {
     WHERE de.id = ${d}.op_log_id AND ${opLogNotCancelledSql('de')}))`;
 }
 
+/** "This qc_documents row was attached at Submit QC", not uploaded in QC Documents: it
+ *  has the entry's own save time. An upload never has it: it takes the clock after the
+ *  entry is saved. `as` = the qc_documents alias. */
+export function docSavedWithEntrySql(as: string): SQL {
+  const d = aliasSql(as);
+  return sql`EXISTS (SELECT 1 FROM public.op_log se
+    WHERE se.id = ${d}.op_log_id AND se.created_at = ${d}.created_at)`;
+}
+
 /** SELECT of the CURRENT reports of the op_log row `as`, one row per report:
  *  slot_id, slot_at, doc_id (null = the file on the entry itself), storage_path,
  *  file_name. Use inside a LATERAL or a scalar subquery. */

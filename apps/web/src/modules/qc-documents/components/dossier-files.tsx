@@ -367,7 +367,7 @@ export function DossierFileSheet({
                     </Sym>
                   ) : null
                 ) : null}
-                {rights.canDelete && r.file.source === 'qc_document' && r.file.qcDocumentId ? (
+                {rights.canDelete && r.file.qcDocumentId ? (
                   <Sym
                     title="Delete"
                     onClick={() =>

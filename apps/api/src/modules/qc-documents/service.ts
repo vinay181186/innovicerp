@@ -29,6 +29,7 @@ import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
 import { polOf } from '../../lib/pol';
 import {
+  docSavedWithEntrySql,
   newReportSlotIds,
   opLogNotCancelledSql,
   orderEntryReports,
@@ -138,11 +139,8 @@ export async function listQcDocuments(
     const conds = [eq(qcDocuments.companyId, companyId), isNull(qcDocuments.deletedAt)];
     // ADR-371: this register lists uploads made in QC Documents. The reports attached
     // at Submit QC are not in it, the first (op_log) never was: they are in the
-    // Dossier. Those rows share the entry's own save time; an upload never does (it
-    // takes the clock after the entry is saved).
-    conds.push(sql`NOT EXISTS (
-      SELECT 1 FROM public.op_log sub
-      WHERE sub.id = ${qcDocuments.opLogId} AND sub.created_at = ${qcDocuments.createdAt})`);
+    // Dossier.
+    conds.push(sql`NOT ${docSavedWithEntrySql('qc_documents')}`);
     if (input.category) conds.push(eq(qcDocuments.category, input.category));
     if (input.jobCardId) conds.push(eq(qcDocuments.jobCardId, input.jobCardId));
     if (input.search) {

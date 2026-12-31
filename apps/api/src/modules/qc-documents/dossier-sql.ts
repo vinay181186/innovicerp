@@ -15,6 +15,7 @@ import type { DbTransaction } from '../../db/with-user-context';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
 import {
   docEntryNotCancelledSql,
+  docSavedWithEntrySql,
   entryReportDocType,
   opLogNotCancelledSql,
 } from '../../lib/qc-entry-reports';
@@ -229,7 +230,8 @@ export async function loadDossierRaw(
              qf.created_at AS slot_created_at, qd.jc_op_id, qd.job_card_id,
              qd.jc_code_text, ${docLine} AS line_id, qd.report_type_id, qd.qc_op_name,
              qd.doc_type, qd.file_name, qd.storage_path,
-             COALESCE(u.full_name, qd.uploaded_by_text) AS uploaded_by_name, qd.created_at
+             COALESCE(u.full_name, qd.uploaded_by_text) AS uploaded_by_name, qd.created_at,
+             ${docSavedWithEntrySql('qd')} AS at_submit
       FROM public.qc_documents qd
       LEFT JOIN public.users u ON u.id = qd.created_by
       LEFT JOIN public.qc_documents qf ON qf.id = qd.report_slot_id
@@ -244,7 +246,7 @@ export async function loadDossierRaw(
              fr.job_card_id,
              fr.jc_code_text, NULL::uuid, NULL::uuid, NULL::text,
              fr.doc_type, fr.file_name, fr.storage_path,
-             COALESCE(u.full_name, fr.uploaded_by_text), fr.created_at
+             COALESCE(u.full_name, fr.uploaded_by_text), fr.created_at, false
       FROM public.file_registry fr
       LEFT JOIN public.users u ON u.id = fr.created_by
       WHERE fr.company_id = ${cid}::uuid AND fr.deleted_at IS NULL AND fr.category = 'qc-docs'
@@ -256,7 +258,7 @@ export async function loadDossierRaw(
                   ELSE ${entryReportDocType(false)}::text END,
              COALESCE(NULLIF(btrim(ol.qc_report_name), ''),
                       regexp_replace(ol.qc_report_path, '^.*/', '')),
-             ol.qc_report_path, u.full_name, ol.created_at
+             ol.qc_report_path, u.full_name, ol.created_at, true
       FROM public.op_log ol
       JOIN public.jc_ops jo ON jo.id = ol.jc_op_id
       LEFT JOIN public.users u ON u.id = ol.created_by
@@ -282,6 +284,7 @@ export async function loadDossierRaw(
     storagePath: String(r['storage_path'] ?? ''),
     uploadedByName: s(r['uploaded_by_name']),
     createdAt: iso(r['created_at']),
+    atSubmit: r['at_submit'] === true,
   }));
 
   // 6. The company's live report types (folder names for extra files).

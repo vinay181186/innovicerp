@@ -88,7 +88,7 @@ const OTHER = '__other';
 const newestFirst = (a: QcDossierFile, b: QcDossierFile) =>
   b.uploadedAt.localeCompare(a.uploadedAt) ||
   Number(b.current) - Number(a.current) ||
-  Number(b.source === 'qc_entry') - Number(a.source === 'qc_entry') ||
+  Number(a.qcDocumentId !== null) - Number(b.qcDocumentId !== null) ||
   a.key.localeCompare(b.key);
 const currentCount = (files: QcDossierFile[]) => files.filter((f) => f.current).length;
 
@@ -177,7 +177,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
     const jc = d.jobCardId ? jcById.get(d.jobCardId) : undefined;
     const f: QcDossierFile = {
       key: `${d.source}:${d.id}`,
-      source: d.source,
+      source: d.atSubmit ? 'qc_entry' : d.source,
       qcDocumentId: d.source === 'qc_document' ? d.id : null,
       opLogId: d.opLogId,
       fileName: d.fileName,
