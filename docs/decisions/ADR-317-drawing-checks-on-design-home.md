@@ -8,11 +8,11 @@ decided: 24-11-2026
 replaces:
 partly_replaces:
 replaced_by:
-partly_replaced_by: ADR-323
+partly_replaced_by: ADR-323, ADR-370
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/dashboard/checks/design.ts:309; apps/api/src/modules/dashboard/checks/design.ts:333'
 ---
 
-> **Partly replaced.** Some of the text below is old. The five checks became three when Review / Approve / Release was removed; the waiting-release, correction and old-drawings checks are gone.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-370. The five checks became three when Review / Approve / Release was removed; the waiting-release, correction and old-drawings checks are gone.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

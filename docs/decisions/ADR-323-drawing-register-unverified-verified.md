@@ -3,16 +3,16 @@ id: ADR-323
 topic: 'Files and attachments'
 subject: 'Drawing Register: Unverified / Verified'
 rev: R4
-status: Latest
+status: Partly replaced
 decided: 26-11-2026
 replaces: ADR-140, ADR-290, ADR-311, ADR-321, ADR-322
 partly_replaces: ADR-143, ADR-158, ADR-291, ADR-317, ADR-319
 replaced_by:
-partly_replaced_by:
+partly_replaced_by: ADR-370
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/item-revisions/release.ts:64; apps/api/src/lib/item-revision-drawing.ts:153'
 ---
 
-> **Latest.** This is still the rule.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-370.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

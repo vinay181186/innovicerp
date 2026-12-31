@@ -2,8 +2,8 @@
 
 |                       |                                                          |
 | --------------------- | -------------------------------------------------------- |
-| **Latest Rev**        | R0                                                       |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                    |
+| **Latest Rev**        | R1                                                       |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                    |
 | **Basis**             | Live code, from the check of all decisions on 29-12-2026 |
 
 Rules of screens that have no feature file of their own. A rule number never changes. A new rule takes the next free number.
@@ -126,24 +126,24 @@ Rules of screens that have no feature file of their own. A rule number never cha
 
 ### Home
 
-| No. | Rule                                                                                                                                                          | Source  | Basis     |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 55  | Each person can choose and order his own Home widgets and quick links; they are saved to his login.                                                           | ADR-044 | Live code |
-| 56  | Everybody has the same Home. What a person sees there depends only on his access rights, never on his job title or role.                                      | ADR-250 | Live code |
-| 57  | Home shows each department's numbered checks with a count. A department shows only to a person with access in that department.                                | ADR-264 | Live code |
-| 58  | The lines inside a Home check have no action buttons. The document number opens the next step.                                                                | ADR-264 | Live code |
-| 59  | The Home check of these lines is not added to the Planning total, because the same lines are already counted there.                                           | ADR-279 | Live code |
-| 60  | View all on a Home check opens that check's own list, read with the same query, so the count always equals the list.                                          | ADR-312 | Live code |
-| 61  | In a Home check the document number opens the page where the next step is done, if the person has that right; else the document.                              | ADR-312 | Live code |
-| 62  | Home shows a department by the same rule as the top menu: any access tier in that department, or Super Admin.                                                 | ADR-312 | Live code |
-| 63  | Home › Design shows three drawing checks: drawings to verify, open lines with no drawing PDF, and PDF replaced on a Verified drawing.                         | ADR-317 | Live code |
-| 64  | Late rows on Home stay red but are not pulled to the top.                                                                                                     | ADR-318 | Live code |
-| 65  | My widgets is the first Home view and the one that opens by default.                                                                                          | ADR-327 | Live code |
-| 66  | A widget shows only if the person has the department, can open its page and has the price right it needs. Customize shows the others greyed, with the reason. | ADR-327 | Live code |
-| 67  | Every Home view starts with the same white title band: title, no icon, small buttons on the right.                                                            | ADR-331 | Live code |
-| 68  | Home › Sales lists what is in stock and still owed, one row per SO / JWSO line. The earliest Due Date is served first, so a piece is never on two lines.      | ADR-347 | Live code |
-| 69  | Home › Store lists released JWSO Job Cards with customer material in store and still to issue. The older card is served first.                                | ADR-349 | Live code |
-| 70  | Saving an SO or JWSO puts back a lost link; the Home check 'Drawing Rev link missing' should always be 0.                                                     | ADR-359 | Live code |
+| No. | Rule                                                                                                                                                                    | Source  | Basis     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| 55  | Each person can choose and order his own Home widgets and quick links; they are saved to his login.                                                                     | ADR-044 | Live code |
+| 56  | Everybody has the same Home. What a person sees there depends only on his access rights, never on his job title or role.                                                | ADR-250 | Live code |
+| 57  | Home shows each department's numbered checks with a count. A department shows only to a person with access in that department.                                          | ADR-264 | Live code |
+| 58  | The lines inside a Home check have no action buttons. The document number opens the next step.                                                                          | ADR-264 | Live code |
+| 59  | The Home check of these lines is not added to the Planning total, because the same lines are already counted there.                                                     | ADR-279 | Live code |
+| 60  | View all on a Home check opens that check's own list, read with the same query, so the count always equals the list.                                                    | ADR-312 | Live code |
+| 61  | In a Home check the document number opens the page where the next step is done, if the person has that right; else the document.                                        | ADR-312 | Live code |
+| 62  | Home shows a department by the same rule as the top menu: any access tier in that department, or Super Admin.                                                           | ADR-312 | Live code |
+| 63  | Home › Design shows four drawing checks: drawings to verify, open lines with no drawing PDF, open lines on an Obsolete drawing, and PDF replaced on a Verified drawing. | ADR-370 | Live code |
+| 64  | Late rows on Home stay red but are not pulled to the top.                                                                                                               | ADR-318 | Live code |
+| 65  | My widgets is the first Home view and the one that opens by default.                                                                                                    | ADR-327 | Live code |
+| 66  | A widget shows only if the person has the department, can open its page and has the price right it needs. Customize shows the others greyed, with the reason.           | ADR-327 | Live code |
+| 67  | Every Home view starts with the same white title band: title, no icon, small buttons on the right.                                                                      | ADR-331 | Live code |
+| 68  | Home › Sales lists what is in stock and still owed, one row per SO / JWSO line. The earliest Due Date is served first, so a piece is never on two lines.                | ADR-347 | Live code |
+| 69  | Home › Store lists released JWSO Job Cards with customer material in store and still to issue. The older card is served first.                                          | ADR-349 | Live code |
+| 70  | Saving an SO or JWSO puts back a lost link; the Home check 'Drawing Rev link missing' should always be 0.                                                               | ADR-359 | Live code |
 
 ### Incoming QC
 
@@ -384,12 +384,24 @@ Rules of screens that have no feature file of their own. A rule number never cha
 
 ### Vendor Master
 
-| No. | Rule                                                                             | Source  | Basis     |
-| --- | -------------------------------------------------------------------------------- | ------- | --------- |
-| 158 | A vendor needs a GST Category and a valid GSTIN, by the same rule as a customer. | ADR-246 | Live code |
+| No. | Rule                                                                                                                                                                       | Source  | Basis                 |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------- |
+| 158 | A vendor needs a GST Category and a valid GSTIN, by the same rule as a customer.                                                                                           | ADR-246 | Live code             |
+| 159 | On JC Operation Qty Status, Show (All / SO / JWSO) keeps the Job Cards made from that kind of order. It only hides rows; a Job Card without an order shows only under All. | Owner   | **Owner, 31-12-2026** |
+| 160 | The Dossier in QC Documents shows every current report of a QC entry. Only a file that was replaced is marked earlier. Add report adds one more, Replace changes one.      | ADR-371 | Live code             |
+| 161 | In QC Documents, if two people replace the same report, the second is refused and must refresh.                                                                            | ADR-371 | Live code             |
+| 162 | In QC Documents, reports of a cancelled QC entry are not shown or counted in the Dossier.                                                                                  | ADR-371 | Live code             |
+| 163 | The File Register in QC Documents lists uploads made in QC Documents only. Reports attached at Submit QC are in the Dossier.                                               | ADR-371 | Live code             |
 
 ## 3. Revision history
 
-| Rev | Live on main site   | What changed | What it replaced | ADR |
-| --- | ------------------- | ------------ | ---------------- | --- |
-| R0  | 28-12-2026 04:10 PM | First list   | -                | -   |
+| Rev | Live on main site              | What changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | What it replaced                                                                                                                      | ADR                  |
+| --- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| R0  | 28-12-2026 04:10 PM            | First list                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | -                                                                                                                                     | -                    |
+| R1  | 31-12-2026 06:46 PM (37be34c9) | Rule 159 new, Rule 160 new, Rule 161 new, Rule 162 new, Rule 163 new, Rule 63 changed. JC Operation Qty Status has a Show filter for All, SO or JWSO. In the QC Dossier, folder counts leave out replaced files, and Added From reads Op Entry / TPI for reports attached at Submit QC. ADR-371. One QC entry can hold several reports, for example one for each piece. ADR-371. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | Home › Design shows three drawing checks: drawings to verify, open lines with no drawing PDF, and PDF replaced on a Verified drawing. | Release by the owner |
+
+## 4. Old, not to be used
+
+| Old rule                                                                                                                              | Replaced by | Replaced on         |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------- |
+| Home › Design shows three drawing checks: drawings to verify, open lines with no drawing PDF, and PDF replaced on a Verified drawing. | Rule 63     | 31-12-2026, ADR-370 |

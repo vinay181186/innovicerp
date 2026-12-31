@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 31-12-2026 03:21 PM, version 7dd52ead                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
 | **Basis**             | 6 rules from the owner, 31 from the live code or live records |
 
 ## 1. Scope
@@ -75,13 +75,14 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                                   | Source  | Basis     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 33  | On the Assembly Tracker, Short = parts needed for the units still to build, less the parts already issued to this SO and not yet used. | ADR-128 | Live code |
-| 34  | Assembled By lists people who may make a Plan or a Route Card, plus Super Admins last. It is optional and a name may be typed.         | ADR-221 | Live code |
-| 35  | The server checks again at save that the chosen person is active and still has the Planning right.                                     | ADR-221 | Live code |
-| 36  | There is no Retire or Obsolete action. A BOM that is finished with is deleted by the Super Admin.                                      | ADR-223 | Live code |
-| 37  | Only an Active BOM can be linked to an SO.                                                                                             | ADR-223 | Live code |
+| No. | Rule                                                                                                                                    | Source  | Basis     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| 33  | On the Assembly Tracker, Short = parts needed for the units still to build, less the parts already issued to this SO and not yet used.  | ADR-128 | Live code |
+| 34  | Assembled By lists people who may make a Plan or a Route Card, plus Super Admins last. It is optional and a name may be typed.          | ADR-221 | Live code |
+| 35  | The server checks again at save that the chosen person is active and still has the Planning right.                                      | ADR-221 | Live code |
+| 36  | There is no Retire or Obsolete action. A BOM that is finished with is deleted by the Super Admin.                                       | ADR-223 | Live code |
+| 37  | Only an Active BOM can be linked to an SO.                                                                                              | ADR-223 | Live code |
+| 38  | A new part, or a part whose Drawing Rev is changed, cannot take an Obsolete Drawing Rev. The Multi-Level BOM Excel check names the row. | ADR-370 | Live code |
 
 ## 3. Revision history
 
@@ -89,6 +90,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | ------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
 | **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30.                                                                                      | -        | Release by the owner |
 | R1     | 31-12-2026 03:21 PM (7dd52ead)          | No rule changed. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369. | -        | Release by the owner |
+| R2     | 31-12-2026 06:46 PM (37be34c9)          | Rule 38 new. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.   | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31, 32. The ERP did not change, so the Rev stays the same.
 
