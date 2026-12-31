@@ -48,7 +48,9 @@ import {
 import { lockDocSeries } from '../../lib/doc-series-lock';
 import { assertNotBefore } from '../../lib/doc-date-order';
 import { fmtDate } from '../../lib/format-date';
+import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { polSql } from '../../lib/pol';
+import { toEntryReports } from '../../lib/qc-entry-reports';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
 import { assertProductionOrderNotShortClosed } from '../../lib/production-order-stop';
@@ -1052,6 +1054,7 @@ async function getGoodsReceiptNoteInternal(
         gnl.qc_inspected_by_text AS "qcInspectedByText",
         gnl.qc_report_path AS "qcReportPath",
         gnl.qc_report_name AS "qcReportName",
+        ${grnLineReportsJsonSql('gnl')} AS "reports",
         gnl.remarks, gnl.created_at AS "createdAt", gnl.created_by AS "createdBy",
         gnl.updated_at AS "updatedAt", gnl.updated_by AS "updatedBy",
         gnl.deleted_at AS "deletedAt",
@@ -1265,6 +1268,7 @@ async function getGoodsReceiptNoteInternal(
       qcInspectedByText: (r['qcInspectedByText'] as string | null) ?? null,
       qcReportPath: (r['qcReportPath'] as string | null) ?? null,
       qcReportName: (r['qcReportName'] as string | null) ?? null,
+      reports: toEntryReports(r['reports']),
       remarks: (r['remarks'] as string | null) ?? null,
       createdAt: tsLike(r['createdAt']),
       createdBy: r['createdBy'] as string,

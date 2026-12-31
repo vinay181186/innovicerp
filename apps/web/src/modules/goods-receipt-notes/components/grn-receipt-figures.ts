@@ -81,7 +81,8 @@ export interface GrnLineQcFacts {
   qcDate: string | null;
   inspectedBy: string | null;
   qcRemarks: string | null;
-  qcReportName: string | null;
+  /** The file name of every report, joined with ", " (ADR-372). */
+  qcReportNames: string | null;
 }
 
 /** One row of the GRN line table, as every GRN screen hands it over. */

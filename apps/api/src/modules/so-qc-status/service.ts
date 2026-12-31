@@ -29,6 +29,7 @@ import type {
 import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
+import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { newestFirst } from '../../lib/list-order';
 import {
   entryReportsJsonSql,
@@ -321,7 +322,8 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
         (gl.received_qty - gl.qc_accepted_qty - gl.qc_rejected_qty) AS "pending",
         gl.qc_status AS "qcStatus",
         gl.qc_report_path AS "qcReportPath",
-        gl.qc_report_name AS "qcReportName"
+        gl.qc_report_name AS "qcReportName",
+        ${grnLineReportsJsonSql('gl')} AS "reports"
       FROM public.goods_receipt_note_lines gl
       JOIN public.goods_receipt_notes grn
         ON grn.id = gl.goods_receipt_note_id AND grn.deleted_at IS NULL
@@ -365,6 +367,7 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
         status,
         qcReportPath: (r['qcReportPath'] as string | null) ?? null,
         qcReportName: (r['qcReportName'] as string | null) ?? null,
+        reports: toEntryReports(r['reports']),
       };
       const agg = grnByLine.get(lineId);
       if (agg) {

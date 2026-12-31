@@ -14,7 +14,9 @@ import {
 } from '@innovic/shared';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
+import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { polSql } from '../../lib/pol';
+import { toEntryReports } from '../../lib/qc-entry-reports';
 import {
   CLIENT_PO_NO_SQL,
   INC_ACCEPTED_NOW_SQL,
@@ -140,6 +142,7 @@ export const INC_COMPLETED_SELECT = sql`
   l.qc_remarks AS "qcRemarks", l.updated_at AS "qcAt",
   COALESCE(l.qc_inspected_by_text, u.full_name, u.email) AS "qcInspectedBy",
   l.qc_report_path AS "qcReportPath", l.qc_report_name AS "qcReportName",
+  ${grnLineReportsJsonSql('l')} AS "reports",
   ${GRN_TYPE_SQL} AS "grnType", ${INC_SO_CODE} AS "soCode",
   ${INC_SO_INTERNAL} AS "soInternalNo", ${INC_CREATED_AT} AS "createdAt", ${INC_CREATED_BY_NAME} AS "createdByName"`;
 
@@ -233,6 +236,7 @@ export function toIncCompletedRow(r: Raw): IncomingQcCompletedRow {
     qcRemarks: s(r['qcRemarks']),
     qcReportPath: s(r['qcReportPath']),
     qcReportName: s(r['qcReportName']),
+    reports: toEntryReports(r['reports']),
     soCode: s(r['soCode']),
     soInternalNo: s(r['soInternalNo']),
     createdAt: tsOrNull(r['createdAt']),

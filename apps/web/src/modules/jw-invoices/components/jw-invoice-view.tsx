@@ -100,7 +100,7 @@ export function JwInvoiceView({
   // detail page, so its History opens over the list.
   const [historyTarget, setHistoryTarget] = useState<{ id: string; code: string } | null>(null);
 
-  // ▸ expand — caller-owned open set; the engine's ▸ toggles it.
+  // The rows whose detail is open: a row click opens and closes it.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggleExpand = useCallback((id: string): void => {
     setExpanded((prev) => {
@@ -176,8 +176,8 @@ export function JwInvoiceView({
         />
       ) : (
         // THE shared FIT table (ADR-199). First column (Invoice No.) is pinned.
-        // There is no detail page for a JW invoice, so a row is not clickable;
-        // the ▸ reveals Item Name / Rate / GST % / GST Amt. A cancelled invoice
+        // There is no detail page for a JW invoice: a row click opens Item Name /
+        // Rate / GST % / GST Amt under it. A cancelled invoice
         // is tinted and offers no Cancel again. The row actions — Preview · Download PDF ·
         // History · Cancel Invoice — keep their existing permission gating.
         <Panel bodyPadding="none">
@@ -193,7 +193,8 @@ export function JwInvoiceView({
             renderExpanded={(r) =>
               expanded.has(r.id) ? <JwInvoiceExpand r={r} priceHidden={priceHidden} /> : null
             }
-            onToggleExpanded={(r) => toggleExpand(r.id)}
+            wholeRowClick
+            onRowClick={(r) => toggleExpand(r.id)}
             rowMenu={(r) => [
               {
                 key: 'preview',

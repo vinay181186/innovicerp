@@ -122,8 +122,8 @@ export function reportFields(
   };
 }
 
-/** What a list row says about its reports. `reports` is missing on a row of
- *  received material and in the answer of an older server. */
+/** What a list row says about its reports. `reports` is missing in the answer of an
+ *  older server. */
 export interface QcReportRow {
   reports?: readonly QcEntryReport[] | undefined;
   qcReportPath: string | null;

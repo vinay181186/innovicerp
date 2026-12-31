@@ -4,9 +4,9 @@
 // the rightmost columns drop into the ▸ detail row when the screen is narrow.
 //
 // Columns (first pinned = Return No.): Return No. · Return Date · JWSO ·
-// Customer · POL · Item Code · Item Name · Return Qty · Return Status. The ▸ detail
-// row reveals Transporter and Vehicle No. JW Return has no detail page, so the
-// row is NOT clickable; per-row ⋯ carries History / Print / Cancel. The qty
+// Customer · POL · Item Code · Item Name · Return Qty · Return Status. JW Return has
+// no detail page: a row click opens Transporter and Vehicle No. under the row.
+// The per-row ⋯ carries History / Print / Cancel. The qty
 // guard stays server-side (qty <= produced − already returned).
 //
 // Split for the 400-line ceiling: the columns live in jw-returns-columns.tsx,
@@ -198,10 +198,10 @@ export function JwDispatchView({
             // A cancelled return is washed; an issued one is the live state and
             // stays untinted.
             rowClassName={(r) => (r.status === 'cancelled' ? ROW_TINT.cancelled : undefined)}
-            // The fit table's ▸ is the row's one expand control: it reveals the
-            // transporter and vehicle for that return.
+            // A row click opens the transporter and vehicle of that return.
+            wholeRowClick
+            onRowClick={(r) => toggleExpand(r.id)}
             renderExpanded={(r) => (expanded.has(r.id) ? <ExpandedReturn row={r} /> : null)}
-            onToggleExpanded={(r) => toggleExpand(r.id)}
             rowActionsWidth="1%"
             // ⋯ Preview · Download PDF · History · ─ · Cancel JW Return. A
             // cancelled return prints with the CANCELLED stamp and offers no
