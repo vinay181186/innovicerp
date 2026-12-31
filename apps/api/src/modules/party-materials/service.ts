@@ -37,6 +37,7 @@ import type {
 import { clients, items, partyMaterials } from '../../db/schema';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { requireDeleteRight, requireFormAccess } from '../../lib/access';
+import { createdByNameSql } from '../../lib/created-by-sql';
 import { lockDocSeries } from '../../lib/doc-series-lock';
 import {
   AuthorizationError,
@@ -142,6 +143,7 @@ export async function listPartyMaterials(
         pm.received_qty AS "receivedQty",
         pm.returned_qty AS "returnedQty",
         pm.created_at AS "createdAt", pm.created_by AS "createdBy",
+        ${createdByNameSql(sql`pm.created_by`)} AS "createdByName",
         pm.updated_at AS "updatedAt", pm.updated_by AS "updatedBy",
         pm.deleted_at AS "deletedAt",
         c.name AS "clientName",
@@ -188,6 +190,7 @@ function toListItem(r: Record<string, unknown>): PartyMaterialListItem {
     updatedBy: r['updatedBy'] as string,
     deletedAt: r['deletedAt'] != null ? tsLike(r['deletedAt']) : null,
     clientName: (r['clientName'] as string | null) ?? null,
+    createdByName: (r['createdByName'] as string | null) ?? null,
     itemCode: (r['itemCode'] as string | null) ?? null,
     itemName: (r['itemName'] as string | null) ?? null,
   };

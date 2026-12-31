@@ -6,10 +6,20 @@
 import { sql } from 'drizzle-orm';
 
 import type { SfColumnMap } from '../../lib/list-query';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
+
+/** The Drawing Rev of a GRN line, over the aliases of JOINS in ./read.ts. */
+export const IQC_ITEM_REV = receivedLineRevSql({
+  sol: 'sol',
+  jwl: 'rev_jwl',
+  pol: 'pol',
+  jc: 'jc',
+  line: 'l',
+});
 
 // CODE/REV as the cell prints it (itemCodeWithRev): the customer's drawing
 // revision off the SO / JWSO line behind the receipt, after a slash.
-const itemCodeWithRev = sql`(COALESCE(i.code, l.item_code_text) || COALESCE('/' || NULLIF(btrim(COALESCE(sol.revision::text, rev_jwl.revision::text)), ''), ''))`;
+const itemCodeWithRev = sql`(COALESCE(i.code, l.item_code_text) || COALESCE('/' || NULLIF(btrim(${IQC_ITEM_REV}), ''), ''))`;
 
 export const IQC_PENDING_SF_COLUMNS: SfColumnMap = {
   grnNo: { sql: sql`h.code`, type: 'text' },

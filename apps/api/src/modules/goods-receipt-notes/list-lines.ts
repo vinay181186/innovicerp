@@ -29,6 +29,7 @@ import { AuthorizationError } from '../../lib/errors';
 import { day, iso, str } from '../../lib/list-line-values';
 import { likeEscape, readSf, sfOrderBy, sfWhere, type SfColumnMap } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { newestFirst } from '../../lib/list-order';
 import { PO_LINE_ORDER_JOINS, PO_LINE_SO_CODE } from '../purchase-orders/list-lines';
 import type { ListGoodsReceiptNotesQuery } from './schema';
@@ -39,7 +40,13 @@ function requireCompany(user: AuthContext): string {
 }
 
 const ITEM_CODE = sql`COALESCE(i.code, gl.item_code_text)`;
-const REVISION = sql`COALESCE(sol.revision::text, rev_jwl.revision::text)`;
+const REVISION = receivedLineRevSql({
+  sol: 'sol',
+  jwl: 'rev_jwl',
+  pol: 'pol',
+  jc: 'rev_jc',
+  line: 'gl',
+});
 /** ADR-189 — this line still waits for QC. */
 const WAITING = sql`(gl.received_qty - gl.qc_accepted_qty - gl.qc_rejected_qty) > 0`;
 

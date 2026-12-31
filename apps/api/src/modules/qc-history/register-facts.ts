@@ -19,8 +19,8 @@ import type { DbTransaction as Tx } from '../../db/with-user-context';
  *  else the JWSO header's (the card's JWSO line → job_work_orders, live JWSO
  *  only). Blank reads as none. Reads the `so` / `rev_jwl` aliases that
  *  pendingFrom / logsFrom (sql.ts) AND incJoins (register-incoming.ts) both
- *  join — on a GRN line they trace PO line → jc_op → JC → SO line / JWSO line,
- *  so a purchase GRN with no job card reads null. */
+ *  join — on a GRN line they trace PO line → jc_op → JC → SO line / JWSO line, else
+ *  the SO line the PO line was raised for; a purchase for stock reads null. */
 export const CLIENT_PO_NO_SQL = sql`COALESCE(NULLIF(btrim(so.client_po_no), ''), (
   SELECT NULLIF(btrim(cjw.client_po_no), '') FROM public.job_work_orders cjw
   WHERE cjw.id = rev_jwl.job_work_order_id AND cjw.deleted_at IS NULL))`;

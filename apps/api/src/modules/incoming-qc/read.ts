@@ -31,7 +31,7 @@ import { toEntryReports } from '../../lib/qc-entry-reports';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { IQC_COMPLETED_SF_COLUMNS, IQC_PENDING_SF_COLUMNS } from './sf-columns';
+import { IQC_COMPLETED_SF_COLUMNS, IQC_ITEM_REV, IQC_PENDING_SF_COLUMNS } from './sf-columns';
 
 function dispositionOf(
   accepted: number,
@@ -46,15 +46,17 @@ function dispositionOf(
   return 'Accepted';
 }
 
-// The joins both tables share: the SO trace for OSP returns (PO line → jc_op →
-// JC → SO line → SO; all null for a raw-material GRN), vendor, item.
+// The joins both tables share: the SO trace (PO line → jc_op → JC → SO line → SO;
+// with no job card, the SO line the PO line was raised for), vendor, item.
 const JOINS = sql`
   FROM public.goods_receipt_note_lines l
   JOIN public.goods_receipt_notes h ON h.id = l.goods_receipt_note_id AND h.deleted_at IS NULL
   LEFT JOIN public.purchase_order_lines pol ON pol.id = l.purchase_order_line_id
   LEFT JOIN public.jc_ops jco ON jco.id = pol.source_jc_op_id AND jco.deleted_at IS NULL
   LEFT JOIN public.job_cards jc ON jc.id = jco.job_card_id AND jc.deleted_at IS NULL
-  LEFT JOIN public.sales_order_lines sol ON sol.id = jc.source_so_line_id AND sol.deleted_at IS NULL
+  LEFT JOIN public.sales_order_lines sol
+    ON sol.id = COALESCE(jc.source_so_line_id, CASE WHEN jc.id IS NULL THEN pol.source_so_line_id END)
+   AND sol.deleted_at IS NULL
   LEFT JOIN public.job_work_order_lines rev_jwl ON rev_jwl.id = jc.source_jw_line_id AND rev_jwl.deleted_at IS NULL
   LEFT JOIN public.sales_orders so ON so.id = sol.sales_order_id AND so.deleted_at IS NULL
   LEFT JOIN public.vendors v ON v.id = h.vendor_id AND v.deleted_at IS NULL
@@ -83,7 +85,7 @@ const COMMON_SEARCH = [
   sql`COALESCE(v.name, h.vendor_code_text)`,
   polSql('sol', 'rev_jwl'),
   sql`COALESCE(i.code, l.item_code_text)`,
-  sql`COALESCE(sol.revision::text, rev_jwl.revision::text)`,
+  IQC_ITEM_REV,
   sql`COALESCE(i.name, l.item_name)`,
 ];
 const PENDING_SEARCH = [...COMMON_SEARCH, sql`h.po_code_text`];
@@ -138,7 +140,7 @@ export async function getIncomingQc(
         COALESCE(i.code, l.item_code_text) AS "itemCode",
         -- The customer's drawing revision off the SO / JWSO line (never
         -- items.revision); text cast for a pre-0119 database.
-        COALESCE(sol.revision::text, rev_jwl.revision::text) AS "itemRevision",
+        ${IQC_ITEM_REV} AS "itemRevision",
         ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo",
         COALESCE(i.name, l.item_name) AS "itemName",
         l.received_qty AS "receivedQty",
@@ -183,7 +185,7 @@ export async function getIncomingQc(
         CASE WHEN l.qc_date IS NOT NULL THEN (l.qc_date - h.grn_date)::int ELSE NULL END AS "respDays",
         COALESCE(v.name, h.vendor_code_text) AS "vendorName",
         COALESCE(i.code, l.item_code_text) AS "itemCode",
-        COALESCE(sol.revision::text, rev_jwl.revision::text) AS "itemRevision",
+        ${IQC_ITEM_REV} AS "itemRevision",
         ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo",
         COALESCE(i.name, l.item_name) AS "itemName",
         l.received_qty AS "receivedQty",

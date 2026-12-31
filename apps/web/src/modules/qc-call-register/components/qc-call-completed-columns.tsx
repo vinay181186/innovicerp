@@ -6,7 +6,7 @@
 // Deviation Reason (rejectReason, Party GRN only) has its own column.
 // Visible: the locked lead block (owner rule 2026-10-31), then Doc No. · Doc Date ·
 // Operation · Stage · Accepted · Deviated · QC
-// Result · Attended · Inspected By · QC Remarks · Planned / Actual Machine ·
+// Result · Report · Attended · Inspected By · QC Remarks · Planned / Actual Machine ·
 // Client PO No. The rest starts hidden (COMPLETED_HIDDEN) in the ▸ detail row.
 
 import type { QcRegisterCompletedItem } from '@innovic/shared';
@@ -155,7 +155,7 @@ function respDisplay(vm: CompletedVM): string {
 }
 
 /** Columns that start hidden — the fit engine shows them in the ▸ detail row. */
-export const COMPLETED_HIDDEN = ['vendor', 'response_days', 'log_no', 'deviation_reason', 'report'];
+export const COMPLETED_HIDDEN = ['vendor', 'response_days', 'log_no', 'deviation_reason'];
 
 export function completedColumns(firstRowNo: number): DataTableColumn<CompletedVM>[] {
   return [
@@ -268,6 +268,18 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
       filterValue: (vm) => verdictText(vm),
     },
     {
+      id: 'report',
+      header: 'Report',
+      nowrap: true,
+      stopRowClick: true,
+      render: (vm) =>
+        vm.kind === 'pgrn' ? (
+          <span className="text3">—</span>
+        ) : (
+          <QcReportsCell row={vm.row} empty={<span className="text3">—</span>} />
+        ),
+    },
+    {
       id: 'attended',
       sortFilterField: 'attended',
       kind: 'date',
@@ -318,18 +330,6 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
       render: (vm) => (vm.kind === 'op' ? vm.row.logNo : '—'),
     },
     ...remarkColumns(),
-    {
-      id: 'report',
-      header: 'Report',
-      nowrap: true,
-      stopRowClick: true,
-      render: (vm) =>
-        vm.kind === 'pgrn' ? (
-          <span className="text3">—</span>
-        ) : (
-          <QcReportsCell row={vm.row} empty={<span className="text3">—</span>} />
-        ),
-    },
     // Created By = the created_by of the same record as Created On (op log /
     // GRN line / Party GRN line, each feed's own row).
     createdByColumn<CompletedVM>({

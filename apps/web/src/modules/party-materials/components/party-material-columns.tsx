@@ -136,7 +136,7 @@ export function PartyMaterialDetails({ pm }: { pm: PartyMaterialListItem }): Rea
         valueStyle={{ color: pm.returnedQty > 0 ? 'var(--purple)' : 'var(--text3)' }}
         mono
       />
-      <DetailField label="Recorded By" value={pm.createdBy} mono />
+      <DetailField label="Recorded By" value={pm.createdByName ?? '—'} />
       <DetailField label="Recorded On" value={fmtDate(pm.createdAt)} />
     </div>
   );
