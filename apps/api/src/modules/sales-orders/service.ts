@@ -2001,6 +2001,8 @@ async function refuseIfNowForApproval(
         isNull(salesOrderLines.deletedAt),
       ),
     )
+    // Id order, as the cancel and the plan batch lock them (ADR-369).
+    .orderBy(asc(salesOrderLines.id))
     .for('update');
   const { soEditGoesForApproval } = await import('./so-edit-registry');
   if (await soEditGoesForApproval(tx, companyId, hdr.id, hdr.status)) {

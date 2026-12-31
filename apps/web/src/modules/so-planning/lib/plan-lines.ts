@@ -19,7 +19,9 @@ export const PLAN_BATCH_MAX = 200;
  *  line itself, so a refresh can bring new figures without touching it (SAV-8). */
 export interface PlanLineEntry {
   checked: boolean;
-  qtyText: string;
+  /** Plan Qty as typed. null = not touched: the line's full To Plan, also after a
+   *  refresh changed it. */
+  qtyText: string | null;
   /** Customer Dispatch Date. null = not set here: the line's own Due Date. */
   date: string | null;
 }
@@ -50,15 +52,11 @@ export function commonDueDate(lines: PlanningLine[]): string {
   return dates.size === 1 ? only : '';
 }
 
-const untouched = (line: PlanningLine): PlanLineEntry => ({
-  checked: false,
-  qtyText: String(line.remaining),
-  date: null,
-});
+const untouched: PlanLineEntry = { checked: false, qtyText: null, date: null };
 
 /** The box as it opens: every line at its full To Plan, ticked if it can be planned. */
 export function openingEntries(lines: PlanningLine[]): PlanLineEntries {
-  const entries = new Map(lines.map((l) => [l.soLineId, untouched(l)]));
+  const entries = new Map(lines.map((l) => [l.soLineId, untouched]));
   return tickAll(entries, lines, true, commonDueDate(lines));
 }
 
@@ -70,7 +68,7 @@ export function syncEntries(entries: PlanLineEntries, lines: PlanningLine[]): Pl
   for (const line of lines) {
     const was = entries.get(line.soLineId);
     const now = !was
-      ? untouched(line)
+      ? untouched
       : was.checked && !isTickable(line)
         ? { ...was, checked: false }
         : was;
@@ -136,6 +134,10 @@ export function dispatchDateOf(line: PlanningLine, entry: PlanLineEntry): string
   return entry.date ?? dueDateOf(line);
 }
 
+export function qtyTextOf(line: PlanningLine, entry: PlanLineEntry): string {
+  return entry.qtyText ?? String(line.remaining);
+}
+
 export function tickedLines(lines: PlanningLine[], entries: PlanLineEntries): PlanningLine[] {
   return lines.filter((l) => isTickable(l) && entries.get(l.soLineId)?.checked);
 }
@@ -175,7 +177,8 @@ export function boxProblems(
     out.push('Planned End Date cannot be before Planned Start Date.');
   }
   for (const line of ticked) {
-    const problem = qtyProblem(line, entries.get(line.soLineId)?.qtyText ?? '');
+    const entry = entries.get(line.soLineId);
+    const problem = entry ? qtyProblem(line, qtyTextOf(line, entry)) : null;
     if (problem) out.push(`${lineLabel(line)}: ${problem}`);
   }
   return out;
@@ -204,9 +207,10 @@ export function planPayloads(
       lineNo: line.lineNo,
       itemId: line.itemId ?? null,
       itemCodeText: line.itemCode ?? '',
-      itemNameText: line.itemName ?? '',
+      // The Plan keeps 200 characters of the name; Item Master allows 255.
+      itemNameText: (line.itemName ?? '').slice(0, 200),
       orderQty: line.orderQty,
-      planQty: Number(entry.qtyText.trim()),
+      planQty: Number(qtyTextOf(line, entry).trim()),
       plannedStartDate: common.startDate,
       plannedEndDate: common.endDate,
       customerDispatchDate: dispatchDateOf(line, entry) || null,

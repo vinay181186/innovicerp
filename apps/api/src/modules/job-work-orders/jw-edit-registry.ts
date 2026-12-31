@@ -295,8 +295,10 @@ export const jwEditRegistryEntry: DocEditRegistryEntry = {
           isNull(jobWorkOrderLines.deletedAt),
         ),
       )
-      .orderBy(asc(jobWorkOrderLines.lineNo))
+      // Locked in id order, as the cancel and the plan batch do (ADR-369).
+      .orderBy(asc(jobWorkOrderLines.id))
       .for('update');
+    lineRows.sort((a, b) => a.lineNo - b.lineNo);
     const codeById = await resolveItemCodesById(
       tx,
       lineRows.map((l) => l.itemId),

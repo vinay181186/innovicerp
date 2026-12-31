@@ -28,6 +28,7 @@ import {
   planCount,
   planPayloads,
   qtyProblem,
+  qtyTextOf,
   rcStatusOf,
   savedMessage,
   syncEntries,
@@ -62,6 +63,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
   const saveKey = useSaveKey();
   const createPlans = useCreatePlansBatch(saveKey);
   const sending = useRef(false);
+  const lastSent = useRef('');
   const toast = useToast();
 
   const busy = createPlans.isPending;
@@ -80,9 +82,14 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
     setError(null);
     sending.current = true;
     try {
-      const { plans } = await createPlans.mutateAsync({
-        plans: planPayloads(so, lines, entries, common, todayLocal()),
-      });
+      const input = { plans: planPayloads(so, lines, entries, common, todayLocal()) };
+      // After a lost answer the key is kept, so the same save cannot run twice. Different
+      // lines or dates are a NEW save: with the old key the server would answer with the
+      // first one and these would never be planned.
+      const body = JSON.stringify(input);
+      if (lastSent.current && lastSent.current !== body) saveKey.rotate();
+      lastSent.current = body;
+      const { plans } = await createPlans.mutateAsync(input);
       toast.ok(savedMessage(plans));
       onSaved();
     } catch (e) {
@@ -194,7 +201,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             step={1}
             max={l.remaining}
             disabled={busy || !entry?.checked}
-            value={entry?.qtyText ?? ''}
+            value={entry ? qtyTextOf(l, entry) : ''}
             onChange={(e) => {
               const qtyText = e.target.value;
               setStored((prev) => editEntry(prev, l.soLineId, { qtyText }));
@@ -229,7 +236,8 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
   /** Under the row, in words: why it cannot be planned, or what is wrong with its qty. */
   const rowNote = (l: PlanningLine): JSX.Element | null => {
     const entry = entries.get(l.soLineId);
-    const note = l.planBlockedReason ?? (entry?.checked ? qtyProblem(l, entry.qtyText) : null);
+    const note =
+      l.planBlockedReason ?? (entry?.checked ? qtyProblem(l, qtyTextOf(l, entry)) : null);
     if (!note) return null;
     return (
       <div

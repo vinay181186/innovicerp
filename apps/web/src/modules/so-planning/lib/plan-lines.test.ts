@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement as h, type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api';
 import { ToastProvider } from '@/ui/feedback';
 import { PlanLinesModal } from '../components/plan-lines-modal';
 import {
@@ -22,6 +23,7 @@ import {
   openingEntries,
   planPayloads,
   qtyProblem,
+  qtyTextOf,
   rcStatusOf,
   savedMessage,
   syncEntries,
@@ -120,7 +122,7 @@ describe('which lines', () => {
     expect(lines.filter(isTickable)).toHaveLength(77);
     expect(tickedLines(lines, entries)).toHaveLength(77);
     expect(entries.get(id(41))?.checked).toBe(false);
-    expect(entries.get(id(1))?.qtyText).toBe('10');
+    expect(qtyTextOf(line(1), entries.get(id(1))!)).toBe('10');
   });
 
   it('ticks the first 200 only, on opening and on tick-all', () => {
@@ -197,6 +199,17 @@ describe('a refresh behind the open box', () => {
     expect(entries.get(id(4))?.checked).toBe(false);
   });
 
+  it('a Plan Qty nobody typed follows To Plan, up and down', () => {
+    const entries = openingEntries([line(1)]);
+    for (const remaining of [15, 6]) {
+      const now = line(1, { remaining });
+      const synced = syncEntries(entries, [now]);
+      expect(boxProblems([now], synced, COMMON)).toEqual([]);
+      const so = { source: 'so', soCode: 'S' } as const;
+      expect(planPayloads(so, [now], synced, COMMON, '2027-01-01')[0]?.planQty).toBe(remaining);
+    }
+  });
+
   it('gives the same map back when nothing moved', () => {
     const entries = openingEntries([line(1), line(2)]);
     expect(syncEntries(entries, [line(1), line(2)])).toBe(entries);
@@ -268,6 +281,13 @@ describe('what is sent', () => {
       customerDispatchDate: '2027-01-31',
       remarks: 'urgent',
     });
+    expect(createPlansBatchInputSchema.safeParse({ plans }).success).toBe(true);
+  });
+
+  it('cuts a 255-character Item Name to what a Plan keeps', () => {
+    const long = [line(1, { itemName: 'x'.repeat(255) })];
+    const so = { source: 'so', soCode: 'S' } as const;
+    const plans = planPayloads(so, long, openingEntries(long), COMMON, '2027-01-01');
     expect(createPlansBatchInputSchema.safeParse({ plans }).success).toBe(true);
   });
 
@@ -368,5 +388,26 @@ describe('the box', () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(input('Plan Qty Ln 1 · PART-1/1').value).toBe('7');
     expect(input(/^Planned End Date/).value).toBe('2099-01-01');
+  });
+
+  it('after a lost answer: the same save keeps its key, a different one gets a new key', async () => {
+    render(box([line(1), line(2)]));
+    type(/^Planned End Date/, '2099-01-01');
+    api.fetch.mockRejectedValue(new ApiError(0, 'network_error', 'No connection'));
+    const key = (n: number): string =>
+      (api.fetch.mock.calls[n] as [string, { headers: Record<string, string> }])[1].headers[
+        'idempotency-key'
+      ]!;
+    for (const [n, label] of [
+      [1, 'Save 2 Plans'],
+      [2, 'Save 2 Plans'],
+      [3, 'Save 1 Plan'],
+    ] as const) {
+      if (n === 3) fireEvent.click(input('Plan Ln 2 · PART-2/1'));
+      fireEvent.click(await screen.findByText(label));
+      await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(n));
+    }
+    expect(key(1)).toBe(key(0));
+    expect(key(2)).not.toBe(key(0));
   });
 });

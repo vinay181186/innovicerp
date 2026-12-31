@@ -1,5 +1,5 @@
 ---
-features: plan, bom-assembly
+features: plan, bom-assembly, sales-order, job-work-sales-order
 adr: ADR-369
 what: All pending lines of one SO or JWSO can be planned in one save from the Planning page
 ---
