@@ -178,6 +178,7 @@ async function claim(
   status: 'approved' | 'rejected' | 'withdrawn',
   user: AuthContext,
   note?: string,
+  decidedAt: Date = new Date(),
 ): Promise<void> {
   const moved = await tx
     .update(cancelRequests)
@@ -186,7 +187,7 @@ async function claim(
       // Withdraw records who pulled it back, and when, so a second decider's
       // 409 names them.
       decidedBy: user.id,
-      decidedAt: new Date(),
+      decidedAt,
       ...(note !== undefined ? { decisionNote: note } : {}),
       updatedBy: user.id,
       updatedAt: new Date(),
@@ -238,6 +239,7 @@ async function approveInTx(
   companyId: string,
   req: { id: string; docType: string; docId: string; reason: string },
   user: AuthContext,
+  decidedAt?: Date,
 ): Promise<void> {
   const docType = req.docType as CancelDocType;
   // 1. The document lock (re-entrant within approveNow's transaction). A
@@ -246,7 +248,7 @@ async function approveInTx(
   const doc = await CANCEL_HANDLERS[docType].lock(tx, companyId, req.docId, true);
   if (!doc) throw new NotFoundError('Document not found. Refresh the page.');
   // 2. Claim the request — only a still-pending row moves to approved.
-  await claim(tx, companyId, req.id, 'approved', user);
+  await claim(tx, companyId, req.id, 'approved', user, undefined, decidedAt);
   if (doc.cancelled) throw new ConflictError(`${doc.code} is already Cancelled. Reload the page.`);
   const docCode = doc.code;
   // 3. Re-check what blocks — a downstream document may have appeared since the
@@ -258,6 +260,80 @@ async function approveInTx(
 }
 
 // ─── Request ────────────────────────────────────────────────────────────────
+
+/**
+ * One Cancel Request inside the caller's transaction: lock, refuse, insert the
+ * request, log it and, with `approveNow`, approve and cancel at once. The caller
+ * has checked the rights. Used by requestCancel and by Cancel Plans (ADR-373).
+ */
+export async function requestCancelInTx(
+  tx: DbTransaction,
+  companyId: string,
+  input: {
+    docType: CancelDocType;
+    docId: string;
+    reason: string;
+    approveNow: boolean;
+    /** Requests of one batch share it: Home groups them by this time. */
+    decidedAt?: Date;
+  },
+  user: AuthContext,
+): Promise<{ requestId: string; docCode: string }> {
+  const { docType, docId, reason, approveNow, decidedAt } = input;
+  // Document first (lock order), then the request row via the insert.
+  const docCode = await lockDocument(tx, companyId, docType, docId);
+  // approveNow: approveInTx re-checks the same rule under the same locks in
+  // this transaction, before anything moves — read it once, not twice.
+  if (!approveNow) await refuseIfBlocked(tx, companyId, docType, docId, docCode);
+
+  let requestId: string;
+  try {
+    // Savepoint: a 23505 aborts only this insert, so the 409 below can still
+    // read who holds the open request.
+    requestId = await tx.transaction(async (sp) => {
+      const [ins] = await sp
+        .insert(cancelRequests)
+        .values({
+          companyId,
+          docType,
+          docId,
+          docCode,
+          reason,
+          status: 'pending',
+          requestedBy: user.id,
+          createdBy: user.id,
+          updatedBy: user.id,
+        })
+        .returning({ id: cancelRequests.id });
+      return ins!.id;
+    });
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    const open = await pendingFor(tx, companyId, docType, docId);
+    throw new ConflictError(alreadyPendingMessage(docCode, open?.requestedByName ?? null), {
+      request: open,
+    });
+  }
+
+  await emitActivityLog(
+    tx,
+    {
+      action: ActivityAction.Request,
+      entity: ACTIVITY_ENTITY[docType],
+      entityId: await activityEntityId(tx, docType, docId),
+      refId: docCode,
+      reason,
+      detail: `${docCode} — cancel requested`,
+    },
+    companyId,
+    user,
+  );
+
+  if (approveNow) {
+    await approveInTx(tx, companyId, { id: requestId, docType, docId, reason }, user, decidedAt);
+  }
+  return { requestId, docCode };
+}
 
 export async function requestCancel(
   docType: CancelDocType,
@@ -273,63 +349,12 @@ export async function requestCancel(
   if (approveNow) await requireFormAccess(user, formKey, cancelDeciderRight(docType));
 
   return withUserContext(user, async (tx) => {
-    // Document first (lock order), then the request row via the insert.
-    const docCode = await lockDocument(tx, companyId, docType, docId);
-    // approveNow: approveInTx re-checks the same rule under the same locks in
-    // this transaction, before anything moves — read it once, not twice.
-    if (!approveNow) await refuseIfBlocked(tx, companyId, docType, docId, docCode);
-
-    let requestId: string;
-    try {
-      // Savepoint: a 23505 aborts only this insert, so the 409 below can still
-      // read who holds the open request.
-      requestId = await tx.transaction(async (sp) => {
-        const [ins] = await sp
-          .insert(cancelRequests)
-          .values({
-            companyId,
-            docType,
-            docId,
-            docCode,
-            reason: input.reason,
-            status: 'pending',
-            requestedBy: user.id,
-            createdBy: user.id,
-            updatedBy: user.id,
-          })
-          .returning({ id: cancelRequests.id });
-        return ins!.id;
-      });
-    } catch (e) {
-      if (!isUniqueViolation(e)) throw e;
-      const open = await pendingFor(tx, companyId, docType, docId);
-      throw new ConflictError(alreadyPendingMessage(docCode, open?.requestedByName ?? null), {
-        request: open,
-      });
-    }
-
-    await emitActivityLog(
+    const { requestId } = await requestCancelInTx(
       tx,
-      {
-        action: ActivityAction.Request,
-        entity: ACTIVITY_ENTITY[docType],
-        entityId: await activityEntityId(tx, docType, docId),
-        refId: docCode,
-        reason: input.reason,
-        detail: `${docCode} — cancel requested`,
-      },
       companyId,
+      { docType, docId, reason: input.reason, approveNow },
       user,
     );
-
-    if (approveNow) {
-      await approveInTx(
-        tx,
-        companyId,
-        { id: requestId, docType, docId, reason: input.reason },
-        user,
-      );
-    }
     return { request: await rowById(tx, companyId, requestId), cancelled: approveNow };
   });
 }
