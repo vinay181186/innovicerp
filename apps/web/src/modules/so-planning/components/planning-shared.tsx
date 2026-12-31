@@ -21,6 +21,8 @@ export function sourceNoun(src: SourceFilter): string {
 export type ModalState =
   | { kind: 'none' }
   | { kind: 'create'; soLineId: string }
+  /** ADR-369 — every pending line of the order in one box. */
+  | { kind: 'plan-lines' }
   | { kind: 'raise-pr'; soLineId: string }
   | { kind: 'allocate'; soLineId: string }
   | { kind: 'release'; soLineId: string }

@@ -88,6 +88,7 @@ import {
   routeCardPlanFields,
 } from './plan-summaries';
 import { nextSeriesCode } from '../op-entry/osp-cascade';
+import { NO_LINE_PLAN_FACTS, readLinePlanFacts } from './line-plan-block';
 
 function classifyPlanningPct(pct: number): 'fully_planned' | 'partial' | 'unplanned' {
   if (pct >= 100) return 'fully_planned';
@@ -628,6 +629,9 @@ export async function getPlanningSoDetail(
     // 7e. ADR-171 — purchase requests raised from the line (buy items).
     const prsByLine = await loadPrsByLine(tx, companyId, lineIds);
 
+    // 7f. ADR-369 — why a line cannot be planned, and its Route Card's approval.
+    const planFactsByLine = await readLinePlanFacts(tx, companyId, 'so', lineIds);
+
     // 8. Compose lines.
     const lines: PlanningLine[] = lineRows.map((r) => {
       const linePlans = plansByLine.get(r.line.id) ?? [];
@@ -746,6 +750,7 @@ export async function getPlanningSoDetail(
         bomPartsCount: activeBomParts,
         // ADR-279 — a Party GRN is only ever on a JWSO line.
         partyGrnStatus: 'none',
+        ...(planFactsByLine.get(r.line.id) ?? NO_LINE_PLAN_FACTS),
       };
     });
 
@@ -849,6 +854,9 @@ async function getJwPlanningDetail(
   // 6d. ADR-279 — the same Customer RM read and rule as the first Planning list.
   const grnStatusByLine = await partyGrnStatusByLine(tx, companyId, [jwId]);
 
+  // 6e. ADR-369 — why a line cannot be planned, and its Route Card's approval.
+  const planFactsByLine = await readLinePlanFacts(tx, companyId, 'jw', lineIds);
+
   // 7. Compose lines. JW lines have no BOM master → BOM branches always off.
   const lines: PlanningLine[] = lineRows.map((r) => {
     const linePlans = plansByLine.get(r.line.id) ?? [];
@@ -877,6 +885,7 @@ async function getJwPlanningDetail(
     return {
       soLineId: r.line.id,
       partyGrnStatus: grnStatusByLine.get(r.line.id) ?? 'none',
+      ...(planFactsByLine.get(r.line.id) ?? NO_LINE_PLAN_FACTS),
       itemRevisionId: r.drawingRev ? r.line.itemRevisionId : null,
       drawingRev: r.drawingRev ?? null,
       lineNo: r.line.lineNo,

@@ -885,9 +885,7 @@ async function assertPlanQtyWithinRemaining(
     assertSoAcceptsWork(line.soStatus, line.soCode, 'it cannot be planned');
     // ADR-196 — a line closed short wants nothing more planned.
     if (line.shortClosed) {
-      throw new ValidationError(
-        `${line.soCode} line ${line.lineNo} was closed short — it cannot be planned.`,
-      );
+      throw new ValidationError(soLineClosedShortMessage(line.soCode, line.lineNo));
     }
     const covered = Number(line.covered) - Number(line.own);
     const toPlan = Math.max(0, Number(line.orderQty) - covered);
@@ -946,12 +944,56 @@ export async function createPlan(input: CreatePlanInput, user: AuthContext): Pro
   return withUserContext(user, (tx) => createPlanInTx(tx, companyId, input, user));
 }
 
+/** What a refused plan is called in the batch message: a BOM part by its code,
+ *  an order line as "Ln 12 · CODE", else the item code. */
+function batchPlanLabel(one: CreatePlanInput): string {
+  if (one.bomChildCode) return one.bomChildCode;
+  if (one.lineNo != null) {
+    return one.itemCodeText ? `Ln ${one.lineNo} · ${one.itemCodeText}` : `Ln ${one.lineNo}`;
+  }
+  return one.itemCodeText ?? 'a plan';
+}
+
+/** Take every lock a batch needs before its first plan. ORDER MATTERS:
+ *    1. the plan number series — a single createPlan takes it first too;
+ *    2. the SO lines, then the JWSO lines, each ORDER BY id — the order the
+ *       SO / JWSO cancel locks them in.
+ *  Locking line by line in screen order could deadlock two savers. A line that
+ *  is gone is not refused here: createPlanInTx says so, with its label. */
+async function lockForPlansBatch(
+  tx: DbTransaction,
+  companyId: string,
+  input: CreatePlansBatchInput,
+): Promise<void> {
+  await lockDocSeries(tx, companyId, 'plans');
+  const soLineIds = [...new Set(input.plans.flatMap((p) => (p.soLineId ? [p.soLineId] : [])))];
+  if (soLineIds.length > 0) {
+    await tx.execute(sql`
+      SELECT sol.id FROM public.sales_order_lines sol
+      WHERE sol.id = ANY(${sql.param(soLineIds)}::uuid[]) AND sol.company_id = ${companyId}::uuid
+      ORDER BY sol.id
+      FOR UPDATE OF sol
+    `);
+  }
+  const jwLineIds = [...new Set(input.plans.flatMap((p) => (p.jwLineId ? [p.jwLineId] : [])))];
+  if (jwLineIds.length > 0) {
+    await tx.execute(sql`
+      SELECT l.id FROM public.job_work_order_lines l
+      WHERE l.id = ANY(${sql.param(jwLineIds)}::uuid[]) AND l.company_id = ${companyId}::uuid
+        AND l.deleted_at IS NULL
+      ORDER BY l.id
+      FOR UPDATE OF l
+    `);
+  }
+}
+
 /**
- * BOM Planning "Save N Plans" — every child plan (and the assembly plan) in
- * ONE transaction. Each goes through exactly the same rules as a single
- * createPlan; if any one is refused the whole batch rolls back, so the planner
- * never ends up with rows 1–2 saved and row 3 missing. The error names the
- * item that was refused.
+ * Many plans in ONE transaction: BOM Planning "Save N Plans" and, ADR-369, the
+ * pending lines of one SO / JWSO. Each goes through exactly the same rules as a
+ * single createPlan; if any one is refused the whole batch rolls back, so the
+ * planner never ends up with rows 1–2 saved and row 3 missing. EVERY refused
+ * plan is named in one error. Plans are created in input order, so their
+ * numbers follow the screen.
  */
 export async function createPlansBatch(
   input: CreatePlansBatchInput,
@@ -962,19 +1004,39 @@ export async function createPlansBatch(
 
   return withUserContext(user, async (tx) => {
     const out: PlanDetail[] = [];
+    if (input.plans.length === 0) return { plans: out };
+    await lockForPlansBatch(tx, companyId, input);
+
+    const refused: Array<{ label: string; reason: string; one: CreatePlanInput }> = [];
+    let badInput = false;
     for (const one of input.plans) {
       try {
-        out.push(await createPlanInTx(tx, companyId, one, user));
+        // Own savepoint: a plan refused AFTER its row went in (its operations)
+        // must not stay counted, or a later good plan on the same line would
+        // read as over Pending to Plan.
+        out.push(
+          await tx.transaction((sp) => createPlanInTx(sp as DbTransaction, companyId, one, user)),
+        );
       } catch (e) {
-        const label = one.bomChildCode ?? one.itemCodeText ?? 'a plan';
-        if (e instanceof ValidationError) {
-          throw new ValidationError(`${label}: ${e.message} Nothing was saved.`);
-        }
-        if (e instanceof ConflictError) {
-          throw new ConflictError(`${label}: ${e.message} Nothing was saved.`);
-        }
-        throw e;
+        const isRefusal =
+          e instanceof ValidationError || e instanceof ConflictError || e instanceof NotFoundError;
+        if (!isRefusal) throw e;
+        if (e instanceof ValidationError) badInput = true;
+        refused.push({ label: batchPlanLabel(one), reason: e.message, one });
       }
+    }
+    if (refused.length > 0) {
+      const list = refused.map((r) => {
+        const text = `${r.label}: ${r.reason}`;
+        return /[.!?]$/.test(text) ? text : `${text}.`;
+      });
+      const message = `${list.join(' ')} Nothing was saved.`;
+      const details = refused.map((r) => ({
+        lineNo: r.one.lineNo ?? null,
+        itemCode: r.one.bomChildCode ?? r.one.itemCodeText ?? null,
+        reason: r.reason,
+      }));
+      throw badInput ? new ValidationError(message, details) : new ConflictError(message, details);
     }
     return { plans: out };
   });
@@ -1031,6 +1093,17 @@ async function planItemRevisionId(
   return rows[0]?.itemRevisionId ?? null;
 }
 
+// ADR-369 — the words createPlanInTx refuses with. Exported so the Planning
+// screen's planBlockedReason (so-planning/line-plan-block.ts) says the same.
+export const customerSuppliedPartMessage = (code: string): string =>
+  `${code}: the customer supplies this part — receive it on a Party GRN`;
+export const PLAN_NEEDS_ITEM_MESSAGE =
+  'Pick the item from Item Master — a Production Order needs the item to find its Route Card';
+export const buyItemPlanMessage = (itemCode: string | null | undefined): string =>
+  `${itemCode ? `Item ${itemCode}` : 'This item'} is a Buy item — use + PR.`;
+export const soLineClosedShortMessage = (soCode: string, lineNo: number): string =>
+  `${soCode} line ${lineNo} was closed short — it cannot be planned.`;
+
 // ADR-307 — a customer-supplied part is never planned (no plan, no JC, no PR
 // from a plan). Refused two ways: the item itself is a Party Supplied Material,
 // or the plan targets a BOM child whose BOM line is typed Party Supplied. Every
@@ -1043,9 +1116,7 @@ async function assertNotCustomerSuppliedPart(
   input: Pick<CreatePlanInput, 'itemId' | 'bomMasterId' | 'bomChildCode' | 'itemCodeText'>,
 ): Promise<void> {
   const refuse = (code: string): never => {
-    throw new ValidationError(
-      `${code}: the customer supplies this part — receive it on a Party GRN`,
-    );
+    throw new ValidationError(customerSuppliedPartMessage(code));
   };
   if (input.itemId) {
     const r = (await tx.execute(sql`
@@ -1142,9 +1213,7 @@ export async function createPlanInTx(
   let planType = input.planType;
   if (isRouteCardPlan) {
     if (!input.itemId) {
-      throw new ValidationError(
-        'Pick the item from Item Master — a Production Order needs the item to find its Route Card',
-      );
+      throw new ValidationError(PLAN_NEEDS_ITEM_MESSAGE);
     }
     // The card for THIS Item + Rev (an item may now have one card per Rev);
     // no such card yet → the default type.
@@ -1155,9 +1224,7 @@ export async function createPlanInTx(
     // retired "Direct Purchase" tile must not silently become an
     // un-orderable plan.
     if (planType === 'direct_purchase') {
-      throw new ValidationError(
-        `${input.itemCodeText ? `Item ${input.itemCodeText}` : 'This item'} is a Buy item — use + PR.`,
-      );
+      throw new ValidationError(buyItemPlanMessage(input.itemCodeText));
     }
   }
 

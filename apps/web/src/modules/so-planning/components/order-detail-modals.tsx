@@ -6,6 +6,7 @@
 import type { PlanDerivedStatus, PlanningDetailResponse } from '@innovic/shared';
 import { BomPlanningModal } from './bom-planning-modal';
 import { CreatePlanModal } from './create-plan-modal';
+import { PlanLinesModal } from './plan-lines-modal';
 import { RaisePrModal } from './raise-pr-modal';
 import { AllocateStockModal, ReleaseStockModal, lineFacts } from './reservation-modals';
 import type { ModalState } from './planning-shared';
@@ -29,6 +30,7 @@ export interface StockNote {
 
 export function OrderDetailModals({
   so,
+  perms,
   modal,
   setModal,
   refresh,
@@ -36,6 +38,7 @@ export function OrderDetailModals({
   setStockNote,
 }: {
   so: PlanningDetailResponse;
+  perms: { entry: boolean };
   modal: ModalState;
   setModal: (m: ModalState) => void;
   refresh: () => void;
@@ -72,6 +75,19 @@ export function OrderDetailModals({
             />
           );
         })()}
+
+      {modal.kind === 'plan-lines' && (
+        <PlanLinesModal
+          so={so}
+          perms={perms}
+          onClose={() => setModal({ kind: 'none' })}
+          onSaved={() => {
+            setModal({ kind: 'none' });
+            refresh();
+          }}
+          onRefused={refresh}
+        />
+      )}
 
       {modal.kind === 'raise-pr' &&
         (() => {

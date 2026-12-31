@@ -16,13 +16,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { PlanningLine, PlanningPlanSummary } from '@innovic/shared';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { fmtDate } from '@/lib/date';
+import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 import { soNoWithInternal } from '@/lib/so-number';
+import { Button } from '@/ui/core';
 import { DataTable, renderRowMenuLink } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
 import { Banner, useToast } from '@/ui/feedback';
 import { useExecutePlan } from '@/modules/plans/api';
 import { soTypeLabel } from '@/modules/sales-orders/lib/so-status-label';
 import { usePlanningSoDetail } from '../api';
+import { isTickable, linesForBox } from '../lib/plan-lines';
 import { OrderDetailModals, type SavedPlanNote, type StockNote } from './order-detail-modals';
 import { planningLineColumns } from './planning-line-columns';
 import { PlanningLineExpand } from './planning-line-expand';
@@ -154,7 +157,8 @@ export function OrderDetail({
       </>
     );
   }
-  if (detail.error || !detail.data) {
+  // A failed background refresh keeps the page, and the box open on it (SAV-8).
+  if (!detail.data || hardError(detail)) {
     return (
       <>
         <div style={{ marginBottom: 14 }}>{backBtn}</div>
@@ -168,6 +172,7 @@ export function OrderDetail({
   }
 
   const so = detail.data;
+  const toPlanCount = linesForBox(so.lines, perms).filter(isTickable).length;
   const refresh = (): void => {
     onChanged();
     void detail.refetch();
@@ -237,7 +242,17 @@ export function OrderDetail({
         <div className="section-hdr" style={{ marginBottom: 0 }}>
           Planning
         </div>
+        {toPlanCount > 0 ? (
+          <Button
+            size="sm"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setModal({ kind: 'plan-lines' })}
+          >
+            Plan All Pending ({toPlanCount})
+          </Button>
+        ) : null}
       </div>
+      <RefreshFailedNote show={detail.isError} />
       <div
         className="panel"
         style={{
@@ -463,6 +478,7 @@ export function OrderDetail({
       {/* ── Modals ── */}
       <OrderDetailModals
         so={so}
+        perms={perms}
         modal={modal}
         setModal={setModal}
         refresh={refresh}
