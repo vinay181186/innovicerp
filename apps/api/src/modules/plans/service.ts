@@ -966,7 +966,16 @@ async function lockForPlansBatch(
   input: CreatePlansBatchInput,
 ): Promise<void> {
   await lockDocSeries(tx, companyId, 'plans');
-  const soLineIds = [...new Set(input.plans.flatMap((p) => (p.soLineId ? [p.soLineId] : [])))];
+  await lockPlanLines(tx, companyId, input.plans);
+}
+
+/** Lock the SO / JWSO lines new plans hang on, in id order. Refuses nothing. */
+async function lockPlanLines(
+  tx: DbTransaction,
+  companyId: string,
+  forPlans: ReadonlyArray<Pick<CreatePlanInput, 'soLineId' | 'jwLineId'>>,
+): Promise<void> {
+  const soLineIds = [...new Set(forPlans.flatMap((p) => (p.soLineId ? [p.soLineId] : [])))];
   if (soLineIds.length > 0) {
     await tx.execute(sql`
       SELECT sol.id FROM public.sales_order_lines sol
@@ -975,7 +984,7 @@ async function lockForPlansBatch(
       FOR UPDATE OF sol
     `);
   }
-  const jwLineIds = [...new Set(input.plans.flatMap((p) => (p.jwLineId ? [p.jwLineId] : [])))];
+  const jwLineIds = [...new Set(forPlans.flatMap((p) => (p.jwLineId ? [p.jwLineId] : [])))];
   if (jwLineIds.length > 0) {
     await tx.execute(sql`
       SELECT l.id FROM public.job_work_order_lines l
@@ -1207,6 +1216,11 @@ export async function createPlanInTx(
   // Drawing Rev register (owner 2026-10-31) — the plan stores the Item + Rev it
   // is for: the SO/JWSO line's (same item), a BOM child plan's BOM line, or the
   // Multi-Level Plan node's. Ad-hoc plans: null.
+  //
+  // ADR-370 — the order line is locked before the Rev row below (lock order:
+  // order line → plan → Rev). The SO line usually is already; a JWSO line and a
+  // Multi-Level Plan's own SO line were locked only by the qty cap further down.
+  await lockPlanLines(tx, companyId, [input]);
   const itemRevisionId = await planItemRevisionId(tx, companyId, input, opts.mlPlanNodeId);
   // ADR-290 Step 3 — a Plan only on a Rev Design has released (or old data).
   await assertRevReleasedForWork(tx, companyId, itemRevisionId);
@@ -2353,6 +2367,16 @@ export interface JcBuildResult {
   machineIdByCode: Map<string, string>;
 }
 
+/** ADR-370 — before a Job Card is built from a plan: its SO line, ahead of the
+ *  Rev row (lock order: order line → Rev), because the new Job Card's link to
+ *  the line needs that line anyway. FOR SHARE, as Create Production Order takes
+ *  it, so the two never upgrade a lock against each other. */
+async function shareLockSoLine(tx: DbTransaction, soLineId: string | null): Promise<void> {
+  if (!soLineId) return;
+  await tx.execute(sql`
+    SELECT 1 FROM public.sales_order_lines sol WHERE sol.id = ${soLineId}::uuid FOR SHARE OF sol`);
+}
+
 /** Build a Job Card from a plan + a list of operations, inside the caller's
  *  transaction. This is the body of the old `executeManufacture`, lifted out so
  *  a Production Order (ADR-170) builds its Job Card by exactly the same steps:
@@ -2401,6 +2425,7 @@ export async function buildJobCardFromOps(
   },
 ): Promise<JcBuildResult> {
   const { plan, ops, user, companyId } = opts;
+  await shareLockSoLine(tx, plan.soLineId);
   // ADR-290 Step 3 — Execute (Manufacture) and a Production Order both build
   // their Job Card here: only on a Rev whose release status allows work.
   await assertRevReleasedForWork(tx, companyId, plan.itemRevisionId ?? null);
@@ -2783,6 +2808,7 @@ async function executeFullOutsource(
   if (!plan.foProcess) {
     throw new ValidationError('Process is required for a Full Outsource plan.');
   }
+  await shareLockSoLine(tx, plan.soLineId);
   // ADR-290 Step 3 — the seeded Job Card is new work on the plan's Rev.
   await assertRevReleasedForWork(tx, plan.companyId, plan.itemRevisionId ?? null);
   const today = todayIso();

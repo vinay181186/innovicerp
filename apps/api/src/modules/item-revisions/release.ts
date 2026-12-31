@@ -1,5 +1,5 @@
 // ADR-323 — Drawing Register status actions on one Item + Drawing Rev:
-// POST /item-revisions/:id/verify | unverify | obsolete.
+// POST /item-revisions/:id/verify | unverify | obsolete | undo-obsolete.
 // Writers of item_revisions.release_status: this file, resolveItemRevision
 // (inserts 'unverified') and Replace drawing (a different file turns a
 // Verified Rev back to 'unverified').
@@ -10,11 +10,18 @@
 // re-read and answer 409 naming who.
 //
 // Rights (packages/shared drawing-register.ts): Drawing Register Approve tick
-// for all three; self-verify allowed.
+// for all four; self-verify allowed.
 //   verify   — unverified → verified; needs a PDF; stores the file hash and
 //              Verified On / By (released_at / released_by)
 //   unverify — verified → unverified (note ≥ 5)
-//   obsolete — any but obsolete → obsolete (note ≥ 5)
+//   obsolete — any but obsolete → obsolete (note ≥ 5). ADR-370: refused while an
+//              open order line or BOM line whose Rev can still change uses it;
+//              needs confirmOpenWork while work has started on it (usage.ts)
+//   undo-obsolete — obsolete → unverified, never straight to verified (note ≥ 5)
+//
+// Lock order: a line save holds its order line and then waits for the Rev row
+// (resolveItemRevision). Mark Obsolete locks ONLY the Rev row and reads the
+// rest without locks, so the two wait for each other and never deadlock.
 
 import {
   ActivityAction,
@@ -22,6 +29,7 @@ import {
   normalizeRevStatus,
   REV_CHANGE_REASON_MIN,
   REV_RELEASE_STATUS_LABELS,
+  revUsageDocsText,
   type RevReleaseStatus,
   type RevStatusAction,
   type RevStatusActionInput,
@@ -41,6 +49,7 @@ import { revStatusWords } from '../../lib/item-revision';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
 import { emitActivityLog } from '../activity-log/service';
 import { hashDrawingFile } from '../drawing-files/service';
+import { readRevUsage } from './usage';
 
 interface RevRow {
   id: string;
@@ -62,18 +71,29 @@ const MOVES: Record<RevStatusAction, { from: readonly RevReleaseStatus[]; to: Re
     verify: { from: ['unverified'], to: 'verified' },
     unverify: { from: ['verified'], to: 'unverified' },
     obsolete: { from: ['unverified', 'verified'], to: 'obsolete' },
+    'undo-obsolete': { from: ['obsolete'], to: 'unverified' },
   };
 
 const ACTIVITY: Record<RevStatusAction, string> = {
   verify: ActivityAction.Approve,
   unverify: ActivityAction.Edit,
   obsolete: 'OBSOLETE',
+  'undo-obsolete': ActivityAction.Edit,
 };
 
 const VERB: Record<RevStatusAction, string> = {
   verify: 'verified',
   unverify: 'set back to Unverified',
   obsolete: 'made obsolete',
+  'undo-obsolete': 'brought back from Obsolete as Unverified',
+};
+
+/** "Cannot <this>: it is …" */
+const CANNOT: Record<RevStatusAction, (label: string) => string> = {
+  verify: (label) => `verify ${label}`,
+  unverify: (label) => `undo Verify of ${label}`,
+  obsolete: (label) => `mark ${label} Obsolete`,
+  'undo-obsolete': (label) => `undo Obsolete of ${label}`,
 };
 
 const ts = (v: unknown): Date | null =>
@@ -121,6 +141,10 @@ function stamps(action: RevStatusAction, userId: string, fileHash: string | null
       return sql`, released_at = NULL, released_by = NULL, file_hash = NULL`;
     case 'obsolete':
       return sql`, obsoleted_at = now(), obsoleted_by = ${userId}::uuid`;
+    case 'undo-obsolete':
+      // Mark Obsolete leaves the old Verified stamp behind: cleared here too.
+      return sql`, obsoleted_at = NULL, obsoleted_by = NULL,
+                 released_at = NULL, released_by = NULL, file_hash = NULL`;
   }
 }
 
@@ -135,10 +159,7 @@ export async function revStatusAction(
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
   const companyId = user.companyId;
   const note = input.note?.trim() || null;
-  if (
-    (action === 'unverify' || action === 'obsolete') &&
-    (note?.length ?? 0) < REV_CHANGE_REASON_MIN
-  ) {
+  if (action !== 'verify' && (note?.length ?? 0) < REV_CHANGE_REASON_MIN) {
     throw new ValidationError('Reason is required (at least 5 characters)');
   }
   const move = MOVES[action];
@@ -171,11 +192,19 @@ export async function revStatusAction(
   }
 
   await withUserContext(user, async (tx) => {
+    // ADR-370 — a line save holds this row until it commits, so wait for it
+    // here; the usage below is a later statement and then sees its line.
+    if (action === 'obsolete') {
+      await tx.execute(sql`
+        SELECT id FROM public.item_revisions
+         WHERE id = ${id}::uuid AND company_id = ${companyId}::uuid AND deleted_at IS NULL
+           FOR UPDATE`);
+    }
     const cur = await readRev(tx, companyId, id);
     const label = itemRevLabel(cur.itemCode, cur.rev);
     if (!move.from.includes(cur.status)) {
       throw new ConflictError(
-        `Cannot ${action} ${label}: it ${await stateText(tx, cur)}. Reload the page.`,
+        `Cannot ${CANNOT[action](label)}: it ${await stateText(tx, cur)}. Reload the page.`,
       );
     }
     if (editConflicts(cur.updatedAt, input.expectedUpdatedAt)) {
@@ -187,6 +216,24 @@ export async function revStatusAction(
     }
     if (hashedPath && cur.drawingFilePath !== hashedPath) {
       throw new ConflictError('The drawing changed — open it again before verifying.');
+    }
+
+    // ADR-370 — nothing open may be left on a Rev that goes Obsolete unseen.
+    let workGoesOn = '';
+    if (action === 'obsolete') {
+      const usage = await readRevUsage(tx, companyId, id);
+      if (usage.mustMove.length > 0) {
+        throw new ValidationError(
+          `Move these lines to another Drawing Rev first: ${revUsageDocsText(usage.mustMove)}.`,
+        );
+      }
+      if (usage.inWork.length > 0) {
+        const docs = revUsageDocsText(usage.inWork);
+        if (!input.confirmOpenWork) {
+          throw new ValidationError(`Work has already started on ${docs}. Tick the box to go on.`);
+        }
+        workGoesOn = ` — work goes on: ${docs}`;
+      }
     }
 
     // §20.2 + §20.4 — one conditional UPDATE.
@@ -205,7 +252,7 @@ export async function revStatusAction(
         throw new ConflictError('The drawing changed — open it again before verifying.');
       }
       throw new ConflictError(
-        `Cannot ${action} ${label}: it ${await stateText(tx, now)}. Reload the page.`,
+        `Cannot ${CANNOT[action](label)}: it ${await stateText(tx, now)}. Reload the page.`,
       );
     }
 
@@ -225,7 +272,7 @@ export async function revStatusAction(
             after: REV_RELEASE_STATUS_LABELS[move.to],
           },
         ],
-        detail: `${label} ${VERB[action]} by ${user.fullName || user.email}${note ? ` — ${note}` : ''}`,
+        detail: `${label} ${VERB[action]} by ${user.fullName || user.email}${note ? ` — ${note}` : ''}${workGoesOn}`,
       },
       companyId,
       user,

@@ -199,7 +199,7 @@ export function registerRowTarget(r: DrawingRegisterRow): RevActionTarget {
 
 /** The row's ⋯ menu — only what this user may do and the status allows:
  *  Open drawing · ✓ Verify… · ⬆ Upload / Replace drawing… · ↺ Undo verify… ·
- *  Mark Obsolete…. */
+ *  Mark Obsolete… · ↺ Undo Obsolete…. */
 export function drawingRegisterRowMenu(
   r: DrawingRegisterRow,
   opts: {

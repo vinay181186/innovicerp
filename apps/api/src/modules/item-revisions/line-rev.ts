@@ -26,13 +26,13 @@ import {
   itemRevLabel,
   type LineRevChangeState,
   normalizeRevision,
-  REV_RELEASE_STATUS_LABELS,
 } from '@innovic/shared';
 import { inArray, type SQL, sql } from 'drizzle-orm';
 import { itemRevisionChanges, itemRevisions, items } from '../../db/schema';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ConflictError, ValidationError } from '../../lib/errors';
 import {
+  assertRevNotObsoleteOnLine,
   assertRevReleasedForWork,
   fillRevDrawingNo,
   resolveItemRevision,
@@ -556,6 +556,7 @@ export async function resolveLineRevision(
         drawingFilePath: undefined,
         registerDrawingNo: null,
       };
+    await assertRevNotObsoleteOnLine(tx, companyId, input.lineNo, input.itemId!, r);
     await fillRevDrawingNo(tx, companyId, r.id, lineDrawingNo);
     return {
       touched: true,
@@ -605,6 +606,8 @@ export async function resolveLineRevision(
     sourceType,
     sourceRef,
   });
+  // ADR-370 — the item or the Rev changed (an untouched line returned above).
+  if (r) await assertRevNotObsoleteOnLine(tx, companyId, input.lineNo, input.itemId!, r);
   if (!r && st.itemRevisionId) await refuseClearUnderJobCard(tx, companyId, input, st.id);
   const recorded = r !== null && !itemChanged && st.itemRevisionId !== r.id;
   if (revChanged && !recorded) await logRevReasonOnly(tx, user, companyId, input, st);
@@ -770,15 +773,7 @@ export async function applyLineRevChange(
   // ADR-323 — open Plan / PRO / Job Card work moves to the new Rev, so the
   // new Rev must allow work (Verified or Unverified; only Obsolete refused).
   if (hasWork) {
-    await assertRevReleasedForWork(
-      tx,
-      companyId,
-      c.toId,
-      // Names the Drawing Register, where a new Rev is added (POST
-      // /item-revisions) — the way out of a refused save.
-      (label, status) =>
-        `${label} is ${REV_RELEASE_STATUS_LABELS[status]}. Pick another Drawing Rev, or add a new one in the Drawing Register first.`,
-    );
+    await assertRevReleasedForWork(tx, companyId, c.toId, `Ln ${c.lineNo}: `);
   }
   const closedIds = closed.map((j) => j.id);
   const closedArr =

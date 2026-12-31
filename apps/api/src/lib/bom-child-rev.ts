@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { items } from '../db/schema';
 import type { AuthContext, DbTransaction } from '../db/with-user-context';
 import { ValidationError } from './errors';
-import { resolveItemRevision } from './item-revision';
+import { assertRevNotObsoleteOnLine, resolveItemRevision } from './item-revision';
 
 // D2 (owner 2026-10-31): a BOM child line names the child part's Item + Drawing
 // Rev (SHAFT/2). Shared by BOM Master and Multi-Level BOM so the rule lives in
@@ -23,6 +23,8 @@ export interface BomChildRevLine {
  *     stored today with NO Rev may be re-saved without one (owner: existing
  *     BOM lines with no Rev stay valid; no forced backfill).
  *   • Rev not sent at all on an edit → the stored Rev of the same child is kept.
+ *   • ADR-370 — an Obsolete Rev is refused, unless it is the Rev already stored
+ *     for that child (an unchanged line may be saved again).
  *   • BUY child / raw material: always null (a typed Rev is ignored).
  *   • requireRev: false (Excel IMPORTS only): a MAKE child with no Rev is saved
  *     with a null Rev instead of refused — an import is never stopped for a
@@ -84,6 +86,9 @@ export async function resolveBomChildRevs(
       sourceType: opts.sourceType,
       sourceRef: `${opts.bomRef} ln ${i + 1}`,
     });
+    if (resolved && resolved.id !== opts.stored?.get(l.childItemId)) {
+      await assertRevNotObsoleteOnLine(tx, companyId, i + 1, l.childItemId, resolved);
+    }
     out.push(resolved?.id ?? null);
   }
   return out;

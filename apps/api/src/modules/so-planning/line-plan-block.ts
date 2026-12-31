@@ -7,7 +7,8 @@
 // lines (see the contract comment on planningLineSchema). A new refusal in
 // createPlanInTx that does not depend on qty belongs here too.
 //
-// Queries: one for the line facts, plus one for Multi-Level Plans on an SO.
+// Queries: one for the line facts, plus one for Multi-Level Plans on an SO, plus
+// one for the latest Verified Revs when a line is on an Obsolete Rev.
 
 import {
   isRevWorkAllowed,
@@ -19,6 +20,7 @@ import {
 import { sql, type SQL } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
 import { AppError } from '../../lib/errors';
+import { readLatestVerifiedRevs } from '../../lib/item-revision';
 import { assertJwLineOpenForWork, type LockedJwLine } from '../../lib/jw-line-state';
 import { routeCardForItemRevSql } from '../../lib/route-card-for-rev';
 import { assertSoAcceptsWork } from '../../lib/so-accepts-work';
@@ -84,7 +86,27 @@ function refusalOf(check: () => void): string | null {
   }
 }
 
-function itemRefusal(f: ItemFacts, mlPlanCode: string | null): string | null {
+/** Latest Verified Rev label by item id, read once for the lines whose Rev
+ *  refuses work (ADR-370); no query when there is none. */
+async function readLatestLabels(
+  tx: DbTransaction,
+  companyId: string,
+  facts: readonly ItemFacts[],
+): Promise<Map<string, string>> {
+  const itemIds = facts.flatMap((f) =>
+    f.itemId && f.rev !== null && !isRevWorkAllowed(normalizeRevStatus(f.revStatus))
+      ? [f.itemId]
+      : [],
+  );
+  const latest = await readLatestVerifiedRevs(tx, companyId, itemIds);
+  return new Map([...latest].map(([itemId, r]) => [itemId, r.label]));
+}
+
+function itemRefusal(
+  f: ItemFacts,
+  mlPlanCode: string | null,
+  latestLabels: ReadonlyMap<string, string>,
+): string | null {
   if (f.itemType === 'party_supplied_material') {
     return customerSuppliedPartMessage(f.masterCode ?? '');
   }
@@ -92,7 +114,11 @@ function itemRefusal(f: ItemFacts, mlPlanCode: string | null): string | null {
   if (f.itemId && f.rev !== null) {
     const status = normalizeRevStatus(f.revStatus);
     if (!isRevWorkAllowed(status)) {
-      return revNotReleasedMessage(itemRevLabel(f.masterCode, f.rev), status);
+      return revNotReleasedMessage(
+        itemRevLabel(f.masterCode, f.rev),
+        status,
+        latestLabels.get(f.itemId),
+      );
     }
   }
   if (!f.itemId) return PLAN_NEEDS_ITEM_MESSAGE;
@@ -121,10 +147,11 @@ export async function readLinePlanFacts(
         ${itemFactJoins()}
        WHERE l.id = ANY(${ids}) AND l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL
     `)) as unknown as SoLineFacts[];
+    const latest = await readLatestLabels(tx, companyId, rows);
     for (const f of rows) {
       out.set(f.id, {
         planBlockedReason:
-          itemRefusal(f, mlPlans.get(f.id)?.code ?? null) ??
+          itemRefusal(f, mlPlans.get(f.id)?.code ?? null, latest) ??
           refusalOf(() => assertSoAcceptsWork(f.soStatus, f.soCode, 'it cannot be planned')) ??
           (f.shortClosed ? soLineClosedShortMessage(f.soCode, f.lineNo) : null),
         routeCardApprovalStatus: f.rcApprovalStatus,
@@ -146,10 +173,11 @@ export async function readLinePlanFacts(
       ${itemFactJoins()}
      WHERE l.id = ANY(${ids}) AND l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL
   `)) as unknown as JwLineFacts[];
+  const latest = await readLatestLabels(tx, companyId, rows);
   for (const f of rows) {
     out.set(f.id, {
       planBlockedReason:
-        itemRefusal(f, null) ?? refusalOf(() => assertJwLineOpenForWork(f, 'plan it')),
+        itemRefusal(f, null, latest) ?? refusalOf(() => assertJwLineOpenForWork(f, 'plan it')),
       routeCardApprovalStatus: f.rcApprovalStatus,
     });
   }
