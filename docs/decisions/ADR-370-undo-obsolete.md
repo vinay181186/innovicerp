@@ -3,16 +3,16 @@ id: ADR-370
 topic: 'Files and attachments'
 subject: 'Undo Obsolete, and no Obsolete Drawing Rev on an order'
 rev: R7
-status: Proposed
+status: Latest
 decided: 31-12-2026
 replaces:
 partly_replaces: ADR-323, ADR-317, ADR-353
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 31-12-2026 06:46 PM, version 37be34c9'
 ---
 
-> **Proposed.** Decided, not on the main site yet.
+> **Latest.** This is still the rule.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

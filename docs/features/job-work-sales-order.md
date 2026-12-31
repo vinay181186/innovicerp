@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 31-12-2026 03:21 PM, version 7dd52ead                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
 | **Basis**             | 8 rules from the owner, 27 from the live code or live records |
 
 ## 1. Scope
@@ -90,6 +90,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 33  | The Due Date on the JWSO header fills the lines; each line has its own Due Date box.                                            | ADR-056 | Live code |
 | 34  | A JWSO can be read with View on JWSO Master, Customer Material, Invoices or OSP Outward DC. Saving still needs the JWSO rights. | ADR-237 | Live code |
 | 35  | Someone who reads a JWSO without JWSO Master View sees its rates only if they may see prices on Invoices.                       | ADR-237 | Live code |
+| 36  | A new line, or a line whose item or Drawing Rev is changed, cannot take an Obsolete Drawing Rev.                                | ADR-370 | Live code |
 
 ## 3. Revision history
 
@@ -97,6 +98,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | ------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
 | **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                       | -        | Release by the owner |
 | R1     | 31-12-2026 03:21 PM (7dd52ead)          | No rule changed. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369. | -        | Release by the owner |
+| R2     | 31-12-2026 06:46 PM (37be34c9)          | Rule 36 new. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.   | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 25. The ERP did not change, so the Rev stays the same.
 

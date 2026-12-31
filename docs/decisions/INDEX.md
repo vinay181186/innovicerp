@@ -5,10 +5,9 @@ Made by `node scripts/decisions.mjs`. Do not type in this file.
 The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the history.
 
 - Latest: 160
-- Partly replaced: 168
+- Partly replaced: 170
 - Replaced: 29
 - Finished work: 2
-- Proposed: 2
 
 <!-- prettier-ignore -->
 | ADR | Topic | Subject | Rev | Decided | Status | Replaced by |
@@ -257,7 +256,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-249](ADR-249-edit-approval-covers-every-type.md) | Approvals | Edit approval covers every type | R1 | 22-10-2026 | Partly replaced | ADR-262, ADR-265 |
 | [ADR-250](ADR-250-one-home-by-rights.md) | Home and dashboard | One Home by rights | R1 | 22-10-2026 | Partly replaced | ADR-264, ADR-312, ADR-327 |
 | [ADR-251](ADR-251-what-incoming-qc-lists.md) | Quality | What Incoming QC lists | R1 | 23-10-2026 | Partly replaced | ADR-286 |
-| [ADR-252](ADR-252-qc-dossier-and-compulsory-report.md) | Quality | QC Dossier and compulsory report | R1 | 23-10-2026 | Partly replaced | ADR-263 |
+| [ADR-252](ADR-252-qc-dossier-and-compulsory-report.md) | Quality | QC Dossier and compulsory report | R1 | 23-10-2026 | Partly replaced | ADR-263, ADR-371 |
 | [ADR-253](ADR-253-new-route-card-needs-approval.md) | Route Card | New Route Card needs approval | R1 | 24-10-2026 | Partly replaced | ADR-277, ADR-329 |
 | [ADR-254](ADR-254-my-to-do-is-private.md) | Tasks and Day Log | My To-Do is private | R2 | 29-10-2026 | Latest |  |
 | [ADR-255](ADR-255-working-on-edits-and-replies.md) | Tasks and Day Log | Working On edits and replies | R1 | 29-10-2026 | Partly replaced | ADR-256, ADR-266 |
@@ -322,13 +321,13 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-314](ADR-314-desktop-pop-ups-switch-per-person.md) | Alerts and messages | Desktop pop-ups switch per person | R1 | 23-11-2026 | Latest |  |
 | [ADR-315](ADR-315-so-no-on-drawing-register.md) | Lists and tables | SO No. on Drawing Register | R0 | 24-11-2026 | Latest |  |
 | [ADR-316](ADR-316-one-po-one-vendor-one-so.md) | Purchase | One PO, one vendor, one SO | R1 | 24-11-2026 | Latest |  |
-| [ADR-317](ADR-317-drawing-checks-on-design-home.md) | Home and dashboard | Drawing checks on Design home | R0 | 24-11-2026 | Partly replaced | ADR-323 |
+| [ADR-317](ADR-317-drawing-checks-on-design-home.md) | Home and dashboard | Drawing checks on Design home | R0 | 24-11-2026 | Partly replaced | ADR-323, ADR-370 |
 | [ADR-318](ADR-318-lists-open-newest-first.md) | Lists and tables | Lists open newest first | R1 | 24-11-2026 | Latest |  |
 | [ADR-319](ADR-319-first-drawing-upload-in-register.md) | Files and attachments | First drawing upload in Register | R1 | 24-11-2026 | Partly replaced | ADR-323 |
 | [ADR-320](ADR-320-so-status-qty-figures.md) | Sales orders | SO Status qty figures | R0 | 24-11-2026 | Latest |  |
 | [ADR-321](ADR-321-drawing-file-optional-on-so.md) | Sales orders | Drawing file optional on SO | R3 | 24-11-2026 | Replaced | ADR-323 |
 | [ADR-322](ADR-322-drawing-file-optional-on-jwso.md) | Job work orders | Drawing file optional on JWSO | R3 | 26-11-2026 | Replaced | ADR-323 |
-| [ADR-323](ADR-323-drawing-register-unverified-verified.md) | Files and attachments | Drawing Register: Unverified / Verified | R4 | 26-11-2026 | Latest |  |
+| [ADR-323](ADR-323-drawing-register-unverified-verified.md) | Files and attachments | Drawing Register: Unverified / Verified | R4 | 26-11-2026 | Partly replaced | ADR-370 |
 | [ADR-324](ADR-324-undo-a-wrong-jwso-line.md) | Cancel and delete | Undo a wrong JWSO line | R5 | 27-11-2026 | Partly replaced | ADR-353 |
 | [ADR-325](ADR-325-so-jwso-status-by-day.md) | Reports | SO / JWSO Status by day | R0 | 27-11-2026 | Partly replaced | ADR-326, ADR-330 |
 | [ADR-326](ADR-326-so-jwso-status-show-filter.md) | Reports | SO / JWSO Status Show filter | R1 | 28-11-2026 | Partly replaced | ADR-330 |
@@ -355,7 +354,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-350](ADR-350-store-and-qc-work-messages.md) | Alerts and messages | Store and QC work messages | R1 | 24-12-2026 | Latest |  |
 | [ADR-351](ADR-351-osp-filter-on-job-cards-list.md) | Job Card | OSP filter on Job Cards list | R0 | 24-12-2026 | Latest |  |
 | [ADR-352](ADR-352-drawing-rev-up-or-down.md) | Sales orders | Drawing Rev up or down | R4 | 24-12-2026 | Latest |  |
-| [ADR-353](ADR-353-one-word-cancel.md) | Cancel and delete | One word: Cancel | R6 | 24-12-2026 | Latest |  |
+| [ADR-353](ADR-353-one-word-cancel.md) | Cancel and delete | One word: Cancel | R6 | 24-12-2026 | Partly replaced | ADR-370 |
 | [ADR-354](ADR-354-so-and-jwso-sales-report.md) | Reports | SO and JWSO Sales Report | R0 | 25-12-2026 | Latest |  |
 | [ADR-355](ADR-355-file-name-of-filtered-reports.md) | Print, PDF and Excel | File name of filtered reports | R0 | 25-12-2026 | Latest |  |
 | [ADR-356](ADR-356-new-and-duplicate-route-cards-pending.md) | Reports | New and duplicate Route Cards pending | R1 | 25-12-2026 | Latest |  |
@@ -372,8 +371,8 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-367](ADR-367-erp-runs-on-our-own-server.md) | Hosting and backup | ERP runs on our own server | R1 | 29-12-2026 | Latest |  |
 | [ADR-368](ADR-368-vendor-return-uses-the-original-po.md) | Outsourcing (OSP) | Vendor return uses the original PO | R5 | 29-12-2026 | Latest |  |
 | [ADR-369](ADR-369-plan-all-pending-lines.md) | Planning | Plan all pending lines of an order in one save | R0 | 31-12-2026 | Latest |  |
-| [ADR-370](ADR-370-undo-obsolete.md) | Files and attachments | Undo Obsolete, and no Obsolete Drawing Rev on an order | R7 | 31-12-2026 | Proposed |  |
-| [ADR-371](ADR-371-several-qc-reports.md) | QC | Several reports on one QC entry | R2 | 31-12-2026 | Proposed |  |
+| [ADR-370](ADR-370-undo-obsolete.md) | Files and attachments | Undo Obsolete, and no Obsolete Drawing Rev on an order | R7 | 31-12-2026 | Latest |  |
+| [ADR-371](ADR-371-several-qc-reports.md) | QC | Several reports on one QC entry | R2 | 31-12-2026 | Latest |  |
 
 ## Numbers with no decision file
 

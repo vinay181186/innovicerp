@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
 | **Basis**             | 3 rules from the owner, 60 from the live code or live records |
 
 ## 1. Scope
@@ -64,11 +64,11 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Cancel and rights
 
-| No. | Rule                                                                                                                                                                                                                                | Source                 | Basis     |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------- |
-| 25  | A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. | ADR-235                | Live code |
-| 26  | A Job Card made by a PRO is cancelled by cancelling the PRO, not on its own.                                                                                                                                                        | ADR-235                | Live code |
-| 27  | On the Job Card page, creating needs the Entry right; editing needs the Edit right.                                                                                                                                                 | `job-cards/service.ts` | Live code |
+| No. | Rule                                                                                                                                                                                                                                                                                 | Source                 | Basis     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | --------- |
+| 25  | A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. A report of a cancelled QC entry does not count. | ADR-371                | Live code |
+| 26  | A Job Card made by a PRO is cancelled by cancelling the PRO, not on its own.                                                                                                                                                                                                         | ADR-235                | Live code |
+| 27  | On the Job Card page, creating needs the Entry right; editing needs the Edit right.                                                                                                                                                                                                  | `job-cards/service.ts` | Live code |
 
 ### Added from the check of all decisions, 29-12-2026
 
@@ -111,23 +111,25 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                                                                | Replaced                                                                          | Approved by          |
-| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------- |
-| **R0** | 28-12-2026 11:58 AM (a6f4d389)          | First issue: rules 1 to 21. Rules 23 to 27 were already true then, written down later the same day.                                                                                                                                         | -                                                                                 | Release by the owner |
-| **R1** | 28-12-2026 04:10 PM (28f13d72)          | Rule 22 new: Add Op, QC Op and Outsource Op Above on Job Card Edit. Rule 7: reversed or cancelled work no longer counts as started; a cancelled NC no longer blocks Remove. Rule 11: any live PR blocks Remove and change of type. ADR-366. | Add below only; reversed operations stayed locked; only the newest PR was checked | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                                                                | Replaced                                                                                                                                                                                                                            | Approved by          |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **R0** | 28-12-2026 11:58 AM (a6f4d389)          | First issue: rules 1 to 21. Rules 23 to 27 were already true then, written down later the same day.                                                                                                                                         | -                                                                                                                                                                                                                                   | Release by the owner |
+| **R1** | 28-12-2026 04:10 PM (28f13d72)          | Rule 22 new: Add Op, QC Op and Outsource Op Above on Job Card Edit. Rule 7: reversed or cancelled work no longer counts as started; a cancelled NC no longer blocks Remove. Rule 11: any live PR blocks Remove and change of type. ADR-366. | Add below only; reversed operations stayed locked; only the newest PR was checked                                                                                                                                                   | Release by the owner |
+| R2     | 31-12-2026 06:46 PM (37be34c9)          | Rule 25 changed. One QC entry can hold several reports, for example one for each piece. ADR-371.                                                                                                                                            | A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 28, 29. The ERP did not change, so the Rev stays the same.
 
 ## 4. Old, not to be used
 
-| Old rule                                                                                                                               | Replaced by | Replaced on         |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------- |
-| A normal Job Card can be raised by hand without a PRO. Its wording is still in the New Job Card screen; removing it is a separate job. | Rule 1      | 17-09-2026, ADR-170 |
-| DIR is the default last QC.                                                                                                            | Rule 5      | 17-09-2026, ADR-168 |
-| The number of an OSP operation is locked at PR / PO.                                                                                   | Rule 12     | 26-12-2026, ADR-362 |
-| An operation whose entries were all reversed stays locked.                                                                             | Rule 7      | 28-12-2026, ADR-366 |
-| The machine of a started operation cannot be changed.                                                                                  | Rule 7      | 16-08-2026, ADR-125 |
-| JWSO first operation is limited to customer material received.                                                                         | Rule 17     | 05-08-2026, ADR-103 |
+| Old rule                                                                                                                                                                                                                            | Replaced by | Replaced on         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------- |
+| A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. | Rule 25     | 31-12-2026, ADR-371 |
+| A normal Job Card can be raised by hand without a PRO. Its wording is still in the New Job Card screen; removing it is a separate job.                                                                                              | Rule 1      | 17-09-2026, ADR-170 |
+| DIR is the default last QC.                                                                                                                                                                                                         | Rule 5      | 17-09-2026, ADR-168 |
+| The number of an OSP operation is locked at PR / PO.                                                                                                                                                                                | Rule 12     | 26-12-2026, ADR-362 |
+| An operation whose entries were all reversed stays locked.                                                                                                                                                                          | Rule 7      | 28-12-2026, ADR-366 |
+| The machine of a started operation cannot be changed.                                                                                                                                                                               | Rule 7      | 16-08-2026, ADR-125 |
+| JWSO first operation is limited to customer material received.                                                                                                                                                                      | Rule 17     | 05-08-2026, ADR-103 |
 
 ## 5. Before R0 (background only, never use as a rule)
 

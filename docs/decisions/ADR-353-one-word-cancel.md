@@ -3,16 +3,16 @@ id: ADR-353
 topic: 'Cancel and delete'
 subject: 'One word: Cancel'
 rev: R6
-status: Latest
+status: Partly replaced
 decided: 24-12-2026
 replaces:
 partly_replaces: ADR-235, ADR-324
 replaced_by:
-partly_replaced_by:
+partly_replaced_by: ADR-370
 checked: '29-12-2026, live version 28f13d72: apps/web/src/modules/op-log/routes/list.tsx:326; apps/web/src/modules/nc-register/routes/detail.tsx:385; apps/web/src/modules/party-grn/components/party-grn-line-table.tsx:200'
 ---
 
-> **Latest.** This is still the rule.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-370.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

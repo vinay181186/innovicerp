@@ -2,8 +2,8 @@
 
 |                       |                                                                |
 | --------------------- | -------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                             |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                          |
+| **Latest Rev**        | R1                                                             |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                          |
 | **Basis**             | 10 rules from the owner, 27 from the live code or live records |
 
 ## 1. Scope
@@ -31,8 +31,8 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------- |
 | 5   | The drawing PDF is uploaded only in the Drawing Register. An SO or JWSO is saved without a drawing file.                                      | ADR-323                    | **Owner, 26-11-2026** |
 | 6   | A Rev is Unverified, Verified or Obsolete. A new Rev starts as Unverified.                                                                    | ADR-323                    | **Owner, 26-11-2026** |
-| 7   | Verify needs the PDF. Verify, Undo Verify and Mark Obsolete need the Approve right on Drawing Register.                                       | ADR-323                    | **Owner, 26-11-2026** |
-| 8   | Undo Verify and Mark Obsolete need a reason. An Obsolete Rev cannot be brought back.                                                          | ADR-323                    | Live code             |
+| 7   | Verify needs the PDF. Verify, Undo Verify, Mark Obsolete and Undo Obsolete need the Approve right on Drawing Register.                        | ADR-370                    | Live code             |
+| 8   | Undo Verify, Mark Obsolete and Undo Obsolete need a reason. Undo Obsolete brings the Rev back as Unverified, never straight to Verified.      | ADR-370                    | Live code             |
 | 9   | The first PDF needs the Entry right. Replacing it needs the Edit right and a reason.                                                          | `item-revision-drawing.ts` | Live code             |
 | 10  | A replaced drawing applies at once to every order line on that Rev. A different file turns Verified back to Unverified. The old file is kept. | ADR-323                    | Live code             |
 
@@ -77,29 +77,34 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                                                  | Source  | Basis     |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 30  | Drawing links are given only by the server, which checks the person and logs every view and save.                                                     | ADR-032 | Live code |
-| 31  | Printing a drawing needs the person's Drawing Print button right, and every print is logged. A print from the browser's own viewer cannot be stopped. | ADR-289 | Live code |
-| 32  | Changing the Drawing Rev of an order line that has a Plan or PR needs a reason.                                                                       | ADR-289 | Live code |
-| 33  | There is one Drawing Register record for each Item and Drawing Rev. The history of its drawings is never changed or deleted.                          | ADR-323 | Live code |
-| 34  | The Drawing Rev strict switch is off unless the owner turns it on. When on, a Make item with no Drawing Rev cannot get a PRO or Job Card.             | ADR-292 | Live code |
-| 35  | The Drawing Register shows every SO / JWSO that names the Rev: the newest number, and +N for the others.                                              | ADR-315 | Live code |
-| 36  | The Drawing Register starts with the standard columns: Sr No, SO No., Created On, Item Code, Item Name.                                               | ADR-317 | Live code |
-| 37  | A Rev with no PDF shows 'Upload drawing…'; one with a PDF shows 'Replace drawing…'. The first upload needs no reason, a replace does.                 | ADR-319 | Live code |
+| No. | Rule                                                                                                                                                                                                                                                                                 | Source  | Basis     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | --------- |
+| 30  | Drawing links are given only by the server, which checks the person and logs every view and save.                                                                                                                                                                                    | ADR-032 | Live code |
+| 31  | Printing a drawing needs the person's Drawing Print button right, and every print is logged. A print from the browser's own viewer cannot be stopped.                                                                                                                                | ADR-289 | Live code |
+| 32  | Changing the Drawing Rev of an order line that has a Plan or PR needs a reason.                                                                                                                                                                                                      | ADR-289 | Live code |
+| 33  | There is one Drawing Register record for each Item and Drawing Rev. The history of its drawings is never changed or deleted.                                                                                                                                                         | ADR-323 | Live code |
+| 34  | The Drawing Rev strict switch is off unless the owner turns it on. When on, a Make item with no Drawing Rev cannot get a PRO or Job Card.                                                                                                                                            | ADR-292 | Live code |
+| 35  | The Drawing Register shows every SO / JWSO that names the Rev: the newest number, and +N for the others.                                                                                                                                                                             | ADR-315 | Live code |
+| 36  | The Drawing Register starts with the standard columns: Sr No, SO No., Created On, Item Code, Item Name.                                                                                                                                                                              | ADR-317 | Live code |
+| 37  | A Rev with no PDF shows 'Upload drawing…'; one with a PDF shows 'Replace drawing…'. The first upload needs no reason, a replace does.                                                                                                                                                | ADR-319 | Live code |
+| 38  | Mark Obsolete is refused while an open SO / JWSO line or a BOM line uses the Rev and that line's Rev can still be changed. If work has already started, the documents are listed (Multi-Level Plans too) and a tick is needed. A Plan that still needs a PRO or Job Card then stops. | ADR-370 | Live code |
+| 39  | A new or changed SO, JWSO or BOM line cannot take an Obsolete Rev. The message names the latest Verified Rev. A line that is not changed can still be saved.                                                                                                                         | ADR-370 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                | Replaced | Approved by          |
-| ------ | --------------------------------------- | --------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 29. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                                                                                                                 | Replaced                                                                                                                                                                                     | Approved by          |
+| ------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 29.                                                                                                                                                                                                                                                                  | -                                                                                                                                                                                            | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | Rule 7 changed, Rule 8 changed, Rule 38 new, Rule 39 new. In the Verify, Undo Verify, Mark Obsolete and Undo Obsolete boxes, the lines are one below the other, not side by side. ADR-370. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | Verify needs the PDF. Verify, Undo Verify and Mark Obsolete need the Approve right on Drawing Register. Undo Verify and Mark Obsolete need a reason. An Obsolete Rev cannot be brought back. | Release by the owner |
 
 ## 4. Old, not to be used
 
-| Old rule                                                            | Replaced by     | Replaced on                                             |
-| ------------------------------------------------------------------- | --------------- | ------------------------------------------------------- |
-| A Rev can only go up, never back.                                   | Rule 15         | 24-12-2026, ADR-352                                     |
-| Changing the Rev on a line moves its open Job Cards to the new Rev. | Rules 17 and 23 | 14-11-2026, ADR-291                                     |
-| The drawing file is compulsory on a new SO / JWSO line.             | Rule 5          | 24-11-2026 (SO, ADR-321) and 26-11-2026 (JWSO, ADR-322) |
-| A drawing passes Review, Approve and Release before work can start. | Rules 6 and 11  | 26-11-2026, ADR-323                                     |
-| A JWSO line with a blank Rev is saved as Rev 0.                     | Rule 1          | 26-12-2026, ADR-359                                     |
+| Old rule                                                                                                | Replaced by     | Replaced on                                             |
+| ------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------- |
+| Verify needs the PDF. Verify, Undo Verify and Mark Obsolete need the Approve right on Drawing Register. | Rule 7          | 31-12-2026, ADR-370                                     |
+| Undo Verify and Mark Obsolete need a reason. An Obsolete Rev cannot be brought back.                    | Rule 8          | 31-12-2026, ADR-370                                     |
+| A Rev can only go up, never back.                                                                       | Rule 15         | 24-12-2026, ADR-352                                     |
+| Changing the Rev on a line moves its open Job Cards to the new Rev.                                     | Rules 17 and 23 | 14-11-2026, ADR-291                                     |
+| The drawing file is compulsory on a new SO / JWSO line.                                                 | Rule 5          | 24-11-2026 (SO, ADR-321) and 26-11-2026 (JWSO, ADR-322) |
+| A drawing passes Review, Approve and Release before work can start.                                     | Rules 6 and 11  | 26-11-2026, ADR-323                                     |
+| A JWSO line with a blank Rev is saved as Rev 0.                                                         | Rule 1          | 26-12-2026, ADR-359                                     |
