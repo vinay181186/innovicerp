@@ -10,6 +10,14 @@
 import { z } from 'zod';
 import { sfRawParamSchema } from './list-query';
 import {
+  FIRST_REPORT_ISSUE,
+  REPORT_TWICE_ISSUE,
+  extraQcReportsInputSchema,
+  firstReportGiven,
+  qcEntryReportSchema,
+  reportsAllDifferent,
+} from './qc-entry-report';
+import {
   QC_HOLD_REASON_ISSUE,
   qcHoldInputFields,
   qcHoldReasonGiven,
@@ -104,6 +112,9 @@ export const incomingQcCompletedRowSchema = z.object({
   // inspection report on this GRN line (legacy _viewQCReport, HTML L23860).
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-372: every report of the GRN line, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
   /** ADR-261 lead columns, filled by the QC Call Register (optional so other
    *  feeds need not send them): the SO this line traces back to (job card's SO
    *  line, else the PO line's source SO line), its Internal SO No., and the
@@ -192,10 +203,15 @@ export const submitIncomingQcInputSchema = z
     qcRemarks: z.string().max(2000).optional(),
     qcReportPath: z.string().optional(),
     qcReportName: z.string().optional(),
+    /** ADR-372: every report after the first one (qcReportPath). Saved in the same
+     *  transaction as the inspection. Left out by a browser tab opened before the change. */
+    extraReports: extraQcReportsInputSchema.optional(),
     ...qcHoldInputFields,
   })
   .refine(qcHoldReasonGiven, QC_HOLD_REASON_ISSUE)
   .refine((v) => v.acceptedQty + v.rejectedQty + (v.holdQty ?? 0) > 0, {
     message: 'Enter an accepted, deviated and/or hold quantity',
-  });
+  })
+  .refine(firstReportGiven, FIRST_REPORT_ISSUE)
+  .refine(reportsAllDifferent, REPORT_TWICE_ISSUE);
 export type SubmitIncomingQcInput = z.infer<typeof submitIncomingQcInputSchema>;

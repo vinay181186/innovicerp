@@ -12,7 +12,13 @@
 //   - query: filter params for the lists.
 
 import { z } from 'zod';
-import { extraQcReportsInputSchema } from './qc-entry-report';
+import {
+  FIRST_REPORT_ISSUE,
+  REPORT_TWICE_ISSUE,
+  extraQcReportsInputSchema,
+  firstReportGiven,
+  reportsAllDifferent,
+} from './qc-entry-report';
 import { sfRawParamSchema } from './list-query';
 import { OP_LOG_CHANGE_STATUSES } from '../enums/op-log-change-status';
 import { OP_LOG_TYPES } from '../enums/op-log-type';
@@ -660,17 +666,8 @@ export const submitQcLogInputSchema = z
   .refine((i) => i.qty + i.rejectQty > 0, {
     message: 'Enter accepted qty and/or deviated qty (legacy line 3895)',
   })
-  .refine((i) => !i.extraReports?.length || Boolean(i.qcReportPath?.trim()), {
-    message: 'Send the first report as qcReportPath',
-    path: ['extraReports'],
-  })
-  .refine(
-    (i) => {
-      const paths = [i.qcReportPath, ...(i.extraReports ?? []).map((r) => r.storagePath)];
-      return !i.extraReports?.length || new Set(paths).size === paths.length;
-    },
-    { message: 'The same report is attached twice. Remove one of them.', path: ['extraReports'] },
-  );
+  .refine(firstReportGiven, FIRST_REPORT_ISSUE)
+  .refine(reportsAllDifferent, REPORT_TWICE_ISSUE);
 export type SubmitQcLogInput = z.infer<typeof submitQcLogInputSchema>;
 
 // OSP auto-PR generation (ADR-039). Mirror of legacy _autoGenerateOspPR
