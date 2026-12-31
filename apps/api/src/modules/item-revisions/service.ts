@@ -29,7 +29,11 @@ import {
 import { type SQL, sql } from 'drizzle-orm';
 import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
-import { itemNeedsRev, replaceItemRevisionDrawing, revStatusWords } from '../../lib/item-revision';
+import {
+  itemNeedsRev,
+  readLatestVerifiedRevs,
+  replaceItemRevisionDrawing,
+} from '../../lib/item-revision';
 import { hashDrawingFile } from '../drawing-files/service';
 import { likeEscape } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
@@ -153,21 +157,7 @@ async function revReleaseInfo(
   itemId: string,
   revision: ItemRevision | null,
 ): Promise<RevReleaseInfo> {
-  const released = (await tx.execute(sql`
-    SELECT ir.id, ir.rev, i.code FROM public.item_revisions ir
-      JOIN public.items i ON i.id = ir.item_id
-     WHERE ir.company_id = ${companyId}::uuid AND ir.item_id = ${itemId}::uuid
-       AND ir.deleted_at IS NULL
-       AND ir.release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])`)) as unknown as Array<{
-    id: string;
-    rev: string;
-    code: string;
-  }>;
-  // Highest by compareRevision; a Rev that cannot be compared keeps the first.
-  let top: { id: string; rev: string; code: string } | null = null;
-  for (const r of released) {
-    if (!top || (compareRevision(r.rev, top.rev) ?? 0) > 0) top = r;
-  }
+  const top = (await readLatestVerifiedRevs(tx, companyId, [itemId])).get(itemId);
   // Named only when it is really newer: it compares HIGHER than this Rev, or
   // this Rev is Obsolete. A Rev newer than the latest verified (ABC/3 typed
   // while ABC/2 is verified) gets no "latest verified" note.
@@ -181,7 +171,7 @@ async function revReleaseInfo(
   return {
     releaseStatus: revision?.releaseStatus ?? null,
     latestReleasedRev: other?.rev ?? null,
-    latestReleasedLabel: other ? itemRevLabel(other.code, other.rev) : null,
+    latestReleasedLabel: other?.label ?? null,
   };
 }
 
