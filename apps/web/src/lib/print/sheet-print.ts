@@ -445,7 +445,8 @@ const PAGINATE_SCRIPT = `
       var MM = 96/25.4;
       var art = document.querySelector('.sheet');
       var wide = !!art && art.hasAttribute('data-landscape');
-      var PAGE_H = (wide ? 210 : 297)*MM;
+      // Opt-in: data-page-mm = a page height below the paper's, to leave spare room.
+      var PAGE_H = (Number(art && art.getAttribute('data-page-mm')) || (wide ? 210 : 297))*MM;
       var table = art && art.querySelector('table.doc');
       if(!art || !table || !table.tHead || !table.tBodies[0]) return;
       var thead = table.tHead, tbody = table.tBodies[0], tfoot = table.tFoot;

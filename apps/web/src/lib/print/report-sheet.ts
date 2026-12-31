@@ -84,6 +84,12 @@ const MIN_PT = 5.5;
 const BOX_MM = 1.9;
 /** Bold is wider than regular. */
 const BOLD = 1.07;
+/** Spare width (em) of a heading, so a short word never breaks ("JC Qt / y"). */
+const HEAD_SPARE = 0.1;
+/** Height a landscape page is filled to. The print box may add margins (up to
+ *  15 mm); the browser then shrinks the fixed-width sheet by the width it lost,
+ *  and a full 210 mm page would run over on to a nearly empty one. */
+const LANDSCAPE_PAGE_MM = 192;
 
 /** Width of a text in Times, in em (close enough to share out columns). */
 export function textEm(text: string): number {
@@ -109,7 +115,7 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
     const texts = [...body.map((r) => r[i]?.text ?? ''), ...totals.map((t) => t[i] ?? '')];
     const full = widestOf(texts, textEm);
     const word = Math.min(9, widestOf(texts, longestWord));
-    const min = Math.max(longestWord(c.label) * BOLD, c.whole ? full : word);
+    const min = Math.max(longestWord(c.label) * BOLD + HEAD_SPARE, c.whole ? full : word);
     return { min, want: Math.max(min, Math.min(16, full)) };
   });
   const min = sumOf(need.map((x) => x.min));
@@ -294,6 +300,11 @@ const REPORT_STYLE = `
   .sheet[data-report] .fact{margin-left:8mm}
   .sheet[data-report] table.doc > tbody > tr.tot > td{font-weight:700;background:#fafafa}
   .sheet[data-report] table.doc > tbody > tr.grand > td{background:#f1f1f1}
+  @media print{
+    .sheet[data-report]{width:210mm}
+    .sheet[data-report][data-landscape]{width:297mm}
+    .sheet[data-report][data-landscape][data-page-foot] .page{min-height:${LANDSCAPE_PAGE_MM - 1}mm}
+  }
 `;
 
 export function reportSheetHtml(
@@ -309,7 +320,7 @@ export function reportSheetHtml(
     .join('');
   const foot = `${r.title} · Printed ${fmtDateTime(now.toISOString())} · Innovic ERP`;
   const pageMm = (r.portrait ? 210 : 297) - 18;
-  return `<article class="sheet" data-report${attr('data-landscape', !r.portrait)} data-page-foot="${esc(foot)}">
+  return `<article class="sheet" data-report${attr(`data-landscape data-page-mm="${LANDSCAPE_PAGE_MM}"`, !r.portrait)} data-page-foot="${esc(foot)}">
     <table class="doc">
       <colgroup>${`<col style="width:${100 / UNITS}%">`.repeat(UNITS)}</colgroup>
       <thead><tr><th class="lh" colspan="${UNITS}"><div class="lh-pad">
