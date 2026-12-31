@@ -9,7 +9,7 @@ import { soNoWithInternal } from '@/lib/so-number';
 import { Badge } from '@/ui/core';
 import { DataTable, dynamicColumns, type DataTableColumn } from '@/ui/data';
 import { TABLE_KEYS } from '@/ui/data/table-keys';
-import { folderFiles, onlyOptionalMissing } from './dossier-model';
+import { currentFileCount, folderFiles, onlyOptionalMissing } from './dossier-model';
 import { polLabel } from './dossier-tree';
 
 /** Report names in the order they first appear on the order's lines. */
@@ -26,7 +26,7 @@ export function reportColumns(lines: QcDossierLine[]): string[] {
 }
 
 function ReportCell({ folder }: { folder: QcDossierFolder | undefined }): React.JSX.Element {
-  const n = folder ? folderFiles(folder).length : 0;
+  const n = folder ? currentFileCount(folder) : 0;
   if (!folder || (!folder.isStep && n === 0)) {
     return <span className="text3">— not a step</span>;
   }

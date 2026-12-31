@@ -6,6 +6,7 @@ import type {
 } from '@innovic/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  currentFileCount,
   entryLabel,
   firstFileRowKeys,
   folderChip,
@@ -187,6 +188,9 @@ describe('several reports on one QC entry (ADR-371)', () => {
     );
     expect(rows[0]?.entry).toBeNull();
     expect([...firstFileRowKeys(rows)]).toEqual(['qc_entry:op4']);
+  });
+  it('counts a folder without the replaced files', () => {
+    expect(l.folders.map(currentFileCount)).toEqual([4]);
   });
   it('keeps every current report in the ZIP under its own name', () => {
     const plan = zipPlan({ code: 'IN-SO-00042', internalSoNo: null }, [l], []);

@@ -95,6 +95,11 @@ export function folderFiles(folder: QcDossierFolder): QcDossierFile[] {
   return [...folder.entries.flatMap((e) => e.files), ...folder.files];
 }
 
+/** Reports in a folder without the replaced ones, so the folders add up to Files. */
+export function currentFileCount(folder: QcDossierFolder): number {
+  return folderFiles(folder).filter((f) => f.current).length;
+}
+
 export const SOURCE_LABEL: Record<QcDossierFileSource, string> = {
   qc_entry: 'Op Entry / TPI',
   qc_document: 'QC Documents',
