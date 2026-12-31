@@ -6,6 +6,15 @@ import type { ReportColumn } from '@innovic/shared';
 export const WORK_PLACES = ['OSP', 'In-house'] as const;
 export type WorkPlace = (typeof WORK_PLACES)[number];
 
+/** Show filter: the kind of order the Job Card was made from. */
+export const OP_QTY_SHOW = ['SO', 'JWSO'] as const;
+export type OpQtyShow = (typeof OP_QTY_SHOW)[number];
+
+/** No Show picked = every row. A Job Card without an order shows only then. */
+export function opQtyMatchesShow(orderKind: string | null, show: OpQtyShow | null): boolean {
+  return !show || orderKind === show;
+}
+
 /** The stage columns, in the owner's order. */
 export const OP_QTY_STAGES = [
   { key: 'ready_to_start_qty', label: 'Ready to Start', header: 'Ready to\nStart' },

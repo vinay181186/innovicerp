@@ -50,12 +50,17 @@ export interface DossierEntryRow {
   createdAt: string;
   createdByName: string | null;
 }
-/** A registered file: qc_documents ('qc_document') or file_registry 'qc-docs'
- *  on a job card ('job_card'). */
+/** A registered file: qc_documents ('qc_document'), file_registry 'qc-docs' on a job
+ *  card ('job_card'), or the main report of an entry on an operation that is no QC
+ *  step, inspected in place ('qc_entry', id = the op_log id). */
 export interface DossierDocRow {
-  source: Exclude<QcDossierFileSource, 'qc_entry'>;
+  source: QcDossierFileSource;
   id: string;
   opLogId: string | null;
+  /** ADR-371: which report of the entry (null = the main one), and when that
+   *  report's first file was saved. */
+  reportSlotId: string | null;
+  slotCreatedAt: string | null;
   jcOpId: string | null;
   jobCardId: string | null;
   jcCodeText: string | null;
@@ -67,6 +72,8 @@ export interface DossierDocRow {
   storagePath: string;
   uploadedByName: string | null;
   createdAt: string;
+  /** Attached at Submit QC, so "Added From" reads Op Entry / TPI. */
+  atSubmit: boolean;
 }
 export interface DossierReportTypeRow {
   id: string;

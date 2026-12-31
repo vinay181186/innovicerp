@@ -30,6 +30,11 @@ import { type AuthContext, withUserContext } from '../../db/with-user-context';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import { newestFirst } from '../../lib/list-order';
+import {
+  entryReportsJsonSql,
+  opLogNotCancelledSql,
+  toEntryReports,
+} from '../../lib/qc-entry-reports';
 import { buildOrderDossier } from '../qc-documents/dossier';
 
 function requireCompany(user: AuthContext): string {
@@ -249,7 +254,7 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
     }
 
     // ── Per-line TPI aggregate + detail (op_log.is_tpi on JCs sourced from
-    // the SO's lines). ──
+    // the SO's lines; cancelled entries left out). ──
     const tpiRows = await tx.execute(sql`
       SELECT
         jc.source_so_line_id AS "soLineId",
@@ -260,13 +265,15 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
         ol.reject_qty AS "rejected",
         ol.log_date AS "date",
         ol.qc_report_path AS "qcReportPath",
-        ol.qc_report_name AS "qcReportName"
+        ol.qc_report_name AS "qcReportName",
+        ${entryReportsJsonSql('ol')} AS "reports"
       FROM public.op_log ol
       JOIN public.jc_ops jo ON jo.id = ol.jc_op_id
       JOIN public.job_cards jc ON jc.id = jo.job_card_id AND jc.deleted_at IS NULL
       JOIN public.sales_order_lines sol2 ON sol2.id = jc.source_so_line_id
       WHERE ol.company_id = ${companyId}::uuid
         AND ol.is_tpi = true
+        AND ${opLogNotCancelledSql('ol')}
         AND sol2.sales_order_id = ${soId}::uuid
       ORDER BY jc.code, ol.log_date
     `);
@@ -284,6 +291,7 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
         status: rejected > 0 ? 'partial' : 'passed',
         qcReportPath: (r['qcReportPath'] as string | null) ?? null,
         qcReportName: (r['qcReportName'] as string | null) ?? null,
+        reports: toEntryReports(r['reports']),
       };
       const arr = tpiByLine.get(lineId);
       if (arr) arr.push(detail);
@@ -380,22 +388,28 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
 
     // ── Per-line QC reports (ADR-252) — from the QC Dossier helper, so this
     // screen, the Dossier and the QC Matrix count the same reports. One row
-    // per QC entry that accepted pieces on a report-producing step (uploaded =
-    // it carries its report), plus every extra file in the line's folders. ──
+    // per report of a QC entry that accepted pieces on a report-producing step
+    // (one "not uploaded" row when it has none), plus every extra file in the
+    // line's folders. ──
     const dossier = await buildOrderDossier(tx, companyId, 'so', soId);
     const docByLine = new Map<string, SoQcDocDetail[]>();
     for (const l of dossier.lines) {
       const detail: SoQcDocDetail[] = [];
       for (const f of l.folders) {
         for (const e of f.entries) {
-          detail.push({
-            jcCode: e.jcCode,
-            docType: f.reportName,
-            fileName: e.files[0]?.fileName ?? null,
-            uploaded: e.files.length > 0,
-          });
+          // ADR-371: one row per current report; one "not uploaded" row when none.
+          const names = e.files.filter((x) => x.current).map((x) => x.fileName);
+          for (const fileName of names.length > 0 ? names : [null]) {
+            detail.push({
+              jcCode: e.jcCode,
+              docType: f.reportName,
+              fileName,
+              uploaded: fileName !== null,
+            });
+          }
         }
         for (const file of f.files) {
+          if (!file.current) continue; // replaced (ADR-371): not another report
           detail.push({
             jcCode: file.jcCode ?? '',
             docType: f.reportName,

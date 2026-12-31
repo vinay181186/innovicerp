@@ -238,6 +238,18 @@ export async function createRecoveryJobCard(
   // ADR-182 — a stopped order spawns no rework / repair child: the pieces it
   // would recover belong to work that has been abandoned.
   await assertProductionOrderNotShortClosed(tx, parent.id);
+  // ADR-370 — lock order: order line → Rev row. The child's link to its order
+  // line takes this same lock at the insert below; it is taken before the Rev.
+  if (parent.sourceSoLineId) {
+    await tx.execute(sql`
+      SELECT 1 FROM public.sales_order_lines
+       WHERE id = ${parent.sourceSoLineId}::uuid FOR KEY SHARE`);
+  }
+  if (parent.sourceJwLineId) {
+    await tx.execute(sql`
+      SELECT 1 FROM public.job_work_order_lines
+       WHERE id = ${parent.sourceJwLineId}::uuid FOR KEY SHARE`);
+  }
   // ADR-291 — the child is made on the parent's Rev; refused while that Rev is
   // not released (the op hold itself is checked by disposeNcCascade).
   await assertRevReleasedForWork(tx, nc.companyId, parent.itemRevisionId);

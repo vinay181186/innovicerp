@@ -16,9 +16,11 @@ import type { RegisteredReport } from '../registry';
 import {
   buildOpQtyRows,
   OP_QTY_COLUMNS,
+  OP_QTY_SHOW,
   OP_QTY_STAGES,
   type OpQtyFacts,
   opQtyMatchesSearch,
+  opQtyMatchesShow,
   opQtyStageKey,
   WORK_PLACES,
 } from './op-qty-status-rows';
@@ -40,6 +42,7 @@ export const opQtyStatusReport: RegisteredReport = {
         kind: 'text',
         placeholder: 'Search SO, POL, item, JC, operation, vendor, machine…',
       },
+      { key: 'show', label: 'Show', kind: 'enum', options: [...OP_QTY_SHOW] },
       { key: 'order', label: 'SO / JWSO', kind: 'search', source: 'order' },
       { key: 'place', label: 'OSP / In-house', kind: 'enum', options: [...WORK_PLACES] },
       { key: 'stage', label: 'Stage', kind: 'enum', options: OP_QTY_STAGES.map((s) => s.label) },
@@ -49,6 +52,7 @@ export const opQtyStatusReport: RegisteredReport = {
   async run({ tx, companyId, filters }) {
     const search = filters['search'] ?? '';
     const order = filters['order']?.trim();
+    const show = enumFilter(filters['show'], OP_QTY_SHOW);
     const place = enumFilter(filters['place'], WORK_PLACES);
     const stage = opQtyStageKey(filters['stage']);
 
@@ -119,6 +123,8 @@ export const opQtyStatusReport: RegisteredReport = {
         jc.order_qty                                 AS jc_qty,
         COALESCE(so.code, jwo.code)                  AS so_code,
         so.internal_so_no                            AS so_internal_no,
+        CASE WHEN jc.source_so_line_id IS NOT NULL THEN 'SO'
+             WHEN jc.source_jw_line_id IS NOT NULL THEN 'JWSO' END AS order_kind,
         ${polSql('sol', 'jwl')}                      AS client_po_line_no,
         (it.code
           || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
@@ -161,7 +167,9 @@ export const opQtyStatusReport: RegisteredReport = {
         ${order ? sql`AND (COALESCE(so.code, jwo.code) = ${order} OR so.internal_so_no = ${order})` : sql``}
       ORDER BY jc.created_at DESC, jc.id, o.op_seq
     `);
-    const raw = result as unknown as SqlRow[];
+    const raw = (result as unknown as SqlRow[]).filter((r) =>
+      opQtyMatchesShow(textCell(r['order_kind']), show),
+    );
     const atVendor = await loadAtVendorByOp(tx, companyId, [
       ...new Set(raw.map((r) => String(r['jc_id']))),
     ]);

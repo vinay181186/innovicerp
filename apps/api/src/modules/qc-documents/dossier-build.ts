@@ -10,8 +10,8 @@
 //     file is MISSING unless it was stamped report_required = false
 //     (entryReportMissing below). A step with no entry yet is "QC not done" — grey, not
 //     missing. Reversed entries never reach here (the SQL drops them).
-//   - Several files on one entry: newest is current, older ones are earlier
-//     revisions (D4).
+//   - An entry can hold several current reports; only a file that was replaced is
+//     an earlier version (ADR-371, replaces D4). The rule is lib/qc-entry-reports.ts.
 //   - Line state: no_jc -> no_qc_steps -> report_missing -> qc_pending ->
 //     complete (D2: complete only when every step has entries and every entry
 //     with accepted qty has its report).
@@ -25,6 +25,7 @@ import {
   type QcDossierResponse,
   qcProcessKey,
 } from '@innovic/shared';
+import { type EntryReportVersion, orderEntryReports } from '../../lib/qc-entry-reports';
 import type {
   DossierDocRow,
   DossierEntryRow,
@@ -82,8 +83,14 @@ export function stepReportMandatory(
 }
 
 const OTHER = '__other';
+/** Newest first. Files saved in one Submit QC share the time: a current one before a
+ *  replaced one, then the entry's own report, then by key. */
 const newestFirst = (a: QcDossierFile, b: QcDossierFile) =>
-  b.uploadedAt.localeCompare(a.uploadedAt) || a.key.localeCompare(b.key);
+  b.uploadedAt.localeCompare(a.uploadedAt) ||
+  Number(b.current) - Number(a.current) ||
+  Number(a.qcDocumentId !== null) - Number(b.qcDocumentId !== null) ||
+  a.key.localeCompare(b.key);
+const currentCount = (files: QcDossierFile[]) => files.filter((f) => f.current).length;
 
 interface FolderAcc {
   folder: QcDossierFolder;
@@ -132,12 +139,23 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
         })
       : null;
 
+  // ADR-371 — the files of each QC entry, collected first: which one is current
+  // can only be told once every file of the entry is known.
+  type EntryVersion = EntryReportVersion & { f: QcDossierFile; doc: DossierDocRow | null };
+  const versions = new Map<string, EntryVersion[]>();
+  const addVersion = (opLogId: string, v: EntryVersion) => {
+    const a = versions.get(opLogId);
+    if (a) a.push(v);
+    else versions.set(opLogId, [v]);
+  };
+
   for (const e of raw.entries) {
     if (!e.qcReportPath?.trim()) continue;
     const f: QcDossierFile = {
       key: `qc_entry:${e.id}`,
       source: 'qc_entry',
       qcDocumentId: null,
+      opLogId: e.id,
       fileName: e.qcReportName?.trim() || e.qcReportPath.split('/').pop() || e.qcReportPath,
       storagePath: e.qcReportPath,
       uploadedByName: e.createdByName,
@@ -145,15 +163,23 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
       jcCode: jcCodeOfOp(e.jcOpId),
       current: false,
     };
-    placeOnEntry(e, f);
+    addVersion(e.id, {
+      docId: null,
+      slotId: null,
+      slotAt: null,
+      savedAt: e.createdAt,
+      f,
+      doc: null,
+    });
   }
 
   for (const d of raw.docs) {
     const jc = d.jobCardId ? jcById.get(d.jobCardId) : undefined;
     const f: QcDossierFile = {
       key: `${d.source}:${d.id}`,
-      source: d.source,
+      source: d.atSubmit ? 'qc_entry' : d.source,
       qcDocumentId: d.source === 'qc_document' ? d.id : null,
+      opLogId: d.opLogId,
       fileName: d.fileName,
       storagePath: d.storagePath,
       uploadedByName: d.uploadedByName,
@@ -161,11 +187,31 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
       jcCode: jc?.code ?? d.jcCodeText,
       current: true,
     };
-    const entry = d.opLogId ? entryById.get(d.opLogId) : undefined;
-    if (entry) {
-      placeOnEntry(entry, f);
-      continue;
+    if (d.opLogId) {
+      addVersion(d.opLogId, {
+        docId: d.source === 'qc_entry' ? null : d.id,
+        slotId: d.reportSlotId,
+        slotAt: d.slotCreatedAt,
+        savedAt: d.createdAt,
+        f,
+        doc: d,
+      });
+    } else placeDoc(d, f);
+  }
+
+  for (const [opLogId, files] of versions) {
+    const entry = entryById.get(opLogId);
+    for (const { file, current } of orderEntryReports(files)) {
+      file.f.current = current;
+      if (entry) placeOnEntry(entry, file.f);
+      // The entry is on a step the Dossier does not list (a process operation
+      // inspected in place): the file goes to its report folder.
+      else if (file.doc) placeDoc(file.doc, file.f);
     }
+  }
+
+  function placeDoc(d: DossierDocRow, f: QcDossierFile) {
+    const jc = d.jobCardId ? jcById.get(d.jobCardId) : undefined;
     // A file on a QC op (legacy jc_op_id link, or a JC file named like one of
     // that card's QC steps) is a file of that step's folder.
     let step = d.jcOpId ? stepById.get(d.jcOpId) : undefined;
@@ -183,7 +229,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
       const rt = stepRt(step) ?? namedRt(d);
       if (lineId) toFolder(lineId, rt, f);
       else unlinked.push(f);
-      continue;
+      return;
     }
     const lineId = d.lineId && lineIds.has(d.lineId) ? d.lineId : (jc?.lineId ?? null);
     if (lineId) toFolder(lineId, namedRt(d), f);
@@ -219,9 +265,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
     else entriesByOp.set(e.jcOpId, [e]);
   }
   const toEntry = (e: DossierEntryRow, s: DossierStepRow): QcDossierEntry => {
-    const files = (entryFiles.get(e.id) ?? [])
-      .sort(newestFirst)
-      .map((f, i) => ({ ...f, current: i === 0 }));
+    const files = entryFiles.get(e.id) ?? []; // already report by report
     const jc = jcById.get(s.jobCardId)!;
     return {
       opLogId: e.id,
@@ -273,7 +317,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
     qcPending: 0,
     noQc: 0,
     missingReports: 0,
-    files: unlinked.length,
+    files: currentCount(unlinked),
   };
   const lines: QcDossierLine[] = [...raw.lines]
     .sort((a, b) => a.lineNo - b.lineNo)
@@ -331,10 +375,10 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
         })
         .map(({ folder, notDone: nd }) => {
           const missing = folder.entries.filter((e) => e.state === 'report_missing').length;
-          // Current files only: an earlier revision is not another report.
+          // Current files only: an earlier version is not another report.
           fileCount +=
-            folder.files.length +
-            folder.entries.reduce((n, e) => n + e.files.filter((f) => f.current).length, 0);
+            currentCount(folder.files) +
+            folder.entries.reduce((n, e) => n + currentCount(e.files), 0);
           if (folder.isStep) {
             missingCount += missing;
             if (nd) notDone = true;

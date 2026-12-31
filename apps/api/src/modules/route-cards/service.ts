@@ -63,7 +63,6 @@ import {
   itemRevLabel,
   normalizeRevision,
   normalizeRevStatus,
-  revNotReleasedMessage,
   type JcRouteCardWriteBack,
   opSrNo,
   ROUTE_CARD_APPROVAL_LABEL,
@@ -110,7 +109,12 @@ import { isRouteCardUsable } from '../../lib/route-card-usable';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { assertRowUpdated } from '../../lib/row-lock';
 import { isUniqueViolation } from '../../lib/db-retry';
-import { findItemRevision, itemNeedsRev, resolveItemRevision } from '../../lib/item-revision';
+import {
+  findItemRevision,
+  itemNeedsRev,
+  resolveItemRevision,
+  revRefusalText,
+} from '../../lib/item-revision';
 import { readCardDrawing, readRouteCardForItemRev } from './lookup';
 import { logger } from '../../lib/logger';
 import { emitActivityLog } from '../activity-log/service';
@@ -1130,7 +1134,9 @@ export async function createRouteCard(
         const reg = await findItemRevision(tx, companyId, input.itemId, revText);
         if (!reg) throw new ValidationError(routeCardRevMissingMessage(revLabel));
         if (normalizeRevStatus(reg.releaseStatus) === 'obsolete') {
-          throw new ValidationError(revNotReleasedMessage(revLabel, 'obsolete'));
+          throw new ValidationError(
+            await revRefusalText(tx, companyId, input.itemId, revLabel, 'obsolete'),
+          );
         }
         if (!reg.drawingFilePath?.trim()) {
           throw new ValidationError(routeCardDrawingMissingMessage(revLabel));

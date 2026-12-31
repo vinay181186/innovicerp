@@ -18,6 +18,7 @@ import { saveQcDoc, useDeleteQcDocument } from '../api';
 import {
   entryLabel,
   entryRemarks,
+  firstFileRowKeys,
   folderFiles,
   missingEntryText,
   onlyOptionalMissing,
@@ -181,6 +182,8 @@ export function DossierFileSheet({
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const [delErr, setDelErr] = useState<string | null>(null);
 
+  const firstKeys = useMemo(() => firstFileRowKeys(rows), [rows]);
+
   const columns = useMemo<DataTableColumn<DossierRow>[]>(() => {
     const cols: DataTableColumn<DossierRow>[] = [
       {
@@ -284,12 +287,18 @@ export function DossierFileSheet({
         render: (r) => (
           <span className="qd-acts">
             {r.kind === 'missing' ? (
-              refreshing.has(uploadSlotKey({ opLogId: r.entry.opLogId })) ? (
+              refreshing.has(uploadSlotKey({ opLogId: r.entry.opLogId, additional: true })) ? (
                 <Refreshing />
               ) : rights.canUpload ? (
                 <Sym
                   title={`Upload ${r.reportName} report`}
-                  onClick={() => onUpload({ opLogId: r.entry.opLogId, label: r.reportName })}
+                  onClick={() =>
+                    onUpload({
+                      opLogId: r.entry.opLogId,
+                      additional: true,
+                      label: r.reportName,
+                    })
+                  }
                 >
                   <Icon name="plus" size={12} />
                 </Sym>
@@ -320,19 +329,45 @@ export function DossierFileSheet({
                     <Icon name="download" size={12} />
                   </Sym>
                 ) : null}
-                {r.entry &&
+                {r.file.opLogId &&
                 r.file.current &&
-                refreshing.has(uploadSlotKey({ opLogId: opLogIdOf(r) })) ? (
+                refreshing.has(
+                  uploadSlotKey({ opLogId: r.file.opLogId, replacesKey: r.file.key }),
+                ) ? (
                   <Refreshing />
-                ) : rights.canUpload && r.entry && r.file.current ? (
+                ) : rights.canUpload && r.file.opLogId && r.file.current ? (
                   <Sym
                     title="Replace — upload a newer file; this one stays as earlier"
-                    onClick={() => onUpload({ opLogId: opLogIdOf(r), label: r.reportName })}
+                    onClick={() =>
+                      onUpload({
+                        opLogId: r.file.opLogId ?? '',
+                        replacesKey: r.file.key,
+                        label: r.reportName,
+                      })
+                    }
                   >
                     <Icon name="refresh-cw" size={12} />
                   </Sym>
                 ) : null}
-                {rights.canDelete && r.file.source === 'qc_document' && r.file.qcDocumentId ? (
+                {r.file.opLogId && firstKeys.has(r.key) ? (
+                  refreshing.has(uploadSlotKey({ opLogId: r.file.opLogId, additional: true })) ? (
+                    <Refreshing />
+                  ) : rights.canUpload ? (
+                    <Sym
+                      title="Add report"
+                      onClick={() =>
+                        onUpload({
+                          opLogId: r.file.opLogId ?? '',
+                          additional: true,
+                          label: r.reportName,
+                        })
+                      }
+                    >
+                      <Icon name="plus" size={12} />
+                    </Sym>
+                  ) : null
+                ) : null}
+                {rights.canDelete && r.file.qcDocumentId ? (
                   <Sym
                     title="Delete"
                     onClick={() =>
@@ -349,7 +384,7 @@ export function DossierFileSheet({
       },
     ];
     return showReport ? cols : cols.filter((c) => c.id !== 'report');
-  }, [showReport, rights, onUpload, orderCode, refreshing]);
+  }, [showReport, rights, onUpload, orderCode, refreshing, firstKeys]);
 
   return (
     <>
@@ -390,10 +425,6 @@ export function DossierFileSheet({
       ) : null}
     </>
   );
-}
-
-function opLogIdOf(r: DossierRow): string {
-  return r.entry?.opLogId ?? '';
 }
 
 /** File count of one line (for the ZIP button). */

@@ -23,6 +23,7 @@ import type {
   ReplaceItemRevisionDrawingInput,
   RevStatusAction,
   RevStatusActionInput,
+  RevUsage,
   SetStockRevInput,
 } from '@innovic/shared';
 import { REVISION_PATTERN, normalizeRevision } from '@innovic/shared';
@@ -55,6 +56,8 @@ export const itemRevisionKeys = {
   lookup: (itemId: string, rev: string) => [...itemRevisionKeys.lookups(), itemId, rev] as const,
   details: () => [...itemRevisionKeys.all, 'detail'] as const,
   detail: (id: string) => [...itemRevisionKeys.details(), id] as const,
+  usages: () => [...itemRevisionKeys.all, 'usage'] as const,
+  usage: (id: string) => [...itemRevisionKeys.usages(), id] as const,
   changes: (q: ItemRevisionChangesQuery) => [...itemRevisionKeys.all, 'changes', q] as const,
   /** Phase D — the Drawing Rev Fix List (three hand-fix lists in one read). */
   fixList: () => [...itemRevisionKeys.all, 'fix-list'] as const,
@@ -110,9 +113,24 @@ export interface RevStatusActionVars {
   input: RevStatusActionInput;
 }
 
-/** POST /item-revisions/:id/{verify|unverify|obsolete}. A 409
+/** GET /item-revisions/:id/usage (ADR-370) — what still uses this Rev. Never
+ *  answered from the cache: each opening of the dialog reads it, and so does
+ *  coming back from the tab where a line was moved to another Rev. */
+export function useRevUsage(id: string | undefined) {
+  return useQuery<RevUsage>({
+    queryKey: itemRevisionKeys.usage(id ?? '__missing__'),
+    queryFn: () => apiFetch<RevUsage>(`/item-revisions/${id}/usage`),
+    enabled: Boolean(id),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: 'always',
+  });
+}
+
+/** POST /item-revisions/:id/{verify|unverify|obsolete|undo-obsolete}. A 409
  *  means someone acted first: the error message is shown by the caller and
- *  the lists are re-read so the screen shows what actually happened. */
+ *  the lists are re-read so the screen shows what actually happened. Any other
+ *  refusal re-reads what uses the Rev (a new order may have appeared). */
 export function useRevStatusAction() {
   const qc = useQueryClient();
   return useMutation<ItemRevision, Error, RevStatusActionVars>({
@@ -125,8 +143,9 @@ export function useRevStatusAction() {
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
       await qc.invalidateQueries({ queryKey: itemRevisionKeys.all });
     },
-    onError: (e) => {
+    onError: (e, { id }) => {
       if (e instanceof ApiError && e.status === 409) invalidateReleaseViews(qc);
+      else void qc.invalidateQueries({ queryKey: itemRevisionKeys.usage(id) });
     },
   });
 }

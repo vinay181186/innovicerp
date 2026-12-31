@@ -5,12 +5,16 @@
 
 import {
   BOM_LINE_TYPE_LABEL,
+  itemRevLabel,
   type MlBomImportBom,
   type MlBomImportResult,
   type MlBomImportRowResult,
   type MlBomLineInput,
+  revNotReleasedMessage,
 } from '@innovic/shared';
+import { sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
+import { readLatestVerifiedRevs, revStatusWords } from '../../lib/item-revision';
 import { type GraphLine, checkFileGraph } from './import-graph';
 import {
   type CheckedRow,
@@ -63,6 +67,63 @@ function markDuplicateChildren(checked: CheckedRow[]): void {
   }
 }
 
+/**
+ * ADR-370 — an Obsolete Drawing Rev is an error on its own row, in the words the
+ * save refuses with (lib/bom-child-rev.ts). As there, the Rev already stored for
+ * the child in the BOM being revised is allowed; a Rev not in the register yet
+ * is new. One query for the whole file, one more only to name the latest Verified.
+ */
+async function markObsoleteRevs(
+  tx: DbTransaction,
+  companyId: string,
+  checked: CheckedRow[],
+  defaults: ReadonlyMap<string, ExistingDefault>,
+): Promise<void> {
+  const typed = checked.filter((c) => c.childItem && c.drawingRev);
+  if (typed.length === 0) return;
+  const childIds = [...new Set(typed.map((c) => c.childItem!.id))];
+  const bomIds = [...defaults.values()].map((d) => d.id);
+  const rows = (await tx.execute(sql`
+    SELECT ir.item_id AS "itemId", ir.rev, l.ml_bom_id AS "storedIn"
+      FROM public.item_revisions ir
+      LEFT JOIN public.ml_bom_lines l
+        ON l.child_item_revision_id = ir.id AND l.child_item_id = ir.item_id
+       AND l.deleted_at IS NULL AND l.ml_bom_id = ANY(${sql.param(bomIds)}::uuid[])
+     WHERE ir.company_id = ${companyId}::uuid AND ir.deleted_at IS NULL
+       AND ir.item_id = ANY(${sql.param(childIds)}::uuid[])
+       AND ir.release_status = ANY(${sql.param(revStatusWords('obsolete'))}::text[])
+  `)) as unknown as Array<{ itemId: string; rev: string; storedIn: string | null }>;
+  /** "item|rev" of an Obsolete Rev → the BOMs that already hold it. */
+  const obsolete = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const key = `${r.itemId}|${r.rev}`;
+    const boms = obsolete.get(key) ?? new Set<string>();
+    if (r.storedIn) boms.add(r.storedIn);
+    obsolete.set(key, boms);
+  }
+  const bad = typed.filter((c) => {
+    const boms = obsolete.get(`${c.childItem!.id}|${c.drawingRev}`);
+    const bom = c.bomItem ? defaults.get(c.bomItem.id) : undefined;
+    return boms !== undefined && !(bom && boms.has(bom.id));
+  });
+  if (bad.length === 0) return;
+  const latest = await readLatestVerifiedRevs(
+    tx,
+    companyId,
+    bad.map((c) => c.childItem!.id),
+  );
+  for (const c of bad) {
+    const child = c.childItem!;
+    c.errors.push(
+      revNotReleasedMessage(
+        itemRevLabel(child.code, c.drawingRev!),
+        'obsolete',
+        latest.get(child.id)?.label,
+      ),
+    );
+  }
+}
+
 export async function validateImport(
   tx: DbTransaction,
   companyId: string,
@@ -93,6 +154,7 @@ export async function validateImport(
   const defaults = await loadExistingDefaults(tx, companyId, [...itemsById.keys()]);
 
   markDuplicateChildren(checked);
+  await markObsoleteRevs(tx, companyId, checked, defaults);
 
   // The file's BOMs, in sheet order, and the links the loop / depth check walks.
   const graph = new Map<string, GraphLine[]>();

@@ -165,12 +165,10 @@ export function revReviewSql(c: CheckCtx): SQL {
       AND NULLIF(btrim(ir.drawing_file_path), '') IS NOT NULL`;
 }
 
-/** "Open lines with no drawing PDF": one row per OPEN SO / JWSO line whose
- *  Rev has no PDF (Obsolete left out — that one needs a new Rev). The order
+/** One row per OPEN SO / JWSO line whose Rev `ir` meets `revCond`. The order
  *  number opens the order (x2 = order id, x3 = 'so' | 'jw'); the Drawing Rev
- *  opens the drawing page (id). Kept out of the Design badge. */
-export function revBlockingSql(c: CheckCtx): SQL {
-  const noPdf = sql`NULLIF(btrim(ir.drawing_file_path), '') IS NULL AND ir.release_status <> 'obsolete'`;
+ *  opens the drawing page (id). */
+function openLinesOnRevSql(c: CheckCtx, revCond: SQL): SQL {
   return sql`
     SELECT x.* FROM (
       SELECT l.id::text AS row_key, ir.id, h.code::text AS code, 'so_line'::text AS kind,
@@ -187,7 +185,7 @@ export function revBlockingSql(c: CheckCtx): SQL {
         JOIN public.items i ON i.id = ir.item_id
        WHERE h.company_id = ${c.cid}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
          AND h.status::text NOT IN ${NOT_OPEN} AND l.status::text NOT IN ${NOT_OPEN}
-         AND ${noPdf}
+         AND ${revCond}
       UNION ALL
       SELECT l.id::text, ir.id, h.code::text, 'jw_line'::text,
              ${istDate('h.created_at')}, l.due_date::text,
@@ -203,9 +201,22 @@ export function revBlockingSql(c: CheckCtx): SQL {
         JOIN public.items i ON i.id = ir.item_id
        WHERE h.company_id = ${c.cid}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
          AND h.status::text NOT IN ${NOT_OPEN} AND l.status::text NOT IN ${NOT_OPEN}
-         AND ${noPdf}
+         AND ${revCond}
     ) x`;
 }
+
+/** "Open lines with no drawing PDF" (Obsolete left out — des_rev_obsolete has
+ *  those). Kept out of the Design badge. */
+export const revBlockingSql = (c: CheckCtx): SQL =>
+  openLinesOnRevSql(
+    c,
+    sql`NULLIF(btrim(ir.drawing_file_path), '') IS NULL AND ir.release_status <> 'obsolete'`,
+  );
+
+/** ADR-370 — "Open lines on an Obsolete drawing", with or without a PDF. Kept
+ *  out of the Design badge. */
+export const revObsoleteSql = (c: CheckCtx): SQL =>
+  openLinesOnRevSql(c, sql`ir.release_status = 'obsolete'`);
 
 /** "PDF replaced on a Verified drawing": one row per Rev that a Replace
  *  drawing turned Verified → Unverified in the last 7 days (the activity row
@@ -324,6 +335,18 @@ export const DESIGN_CHECKS: readonly CheckDef[] = [
     head: ['SO No.', 'Drawing Rev', 'Due Date'],
     href: '/drawing-register',
     query: revBlockingSql,
+    docHref: orderHref,
+    refCode: (r) => r.x1,
+    refHref: drawingHref,
+    dated: true,
+  },
+  {
+    key: 'des_rev_obsolete',
+    dept: 'design',
+    label: 'Open lines on an Obsolete drawing',
+    head: ['SO No.', 'Drawing Rev', 'Due Date'],
+    href: '/drawing-register',
+    query: revObsoleteSql,
     docHref: orderHref,
     refCode: (r) => r.x1,
     refHref: drawingHref,

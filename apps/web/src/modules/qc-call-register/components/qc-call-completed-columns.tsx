@@ -11,7 +11,7 @@
 
 import type { QcRegisterCompletedItem } from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
-import { QcReportLink } from '@/components/shared/qc-report-attach';
+import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { createdByColumn, leadColumns, type DataTableColumn } from '@/ui/data';
 import { factColumns } from './qc-call-fact-columns';
@@ -324,10 +324,10 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
       nowrap: true,
       stopRowClick: true,
       render: (vm) =>
-        vm.kind !== 'pgrn' && vm.row.qcReportPath ? (
-          <QcReportLink path={vm.row.qcReportPath} name={vm.row.qcReportName} label="Report" />
-        ) : (
+        vm.kind === 'pgrn' ? (
           <span className="text3">—</span>
+        ) : (
+          <QcReportsCell row={vm.row} empty={<span className="text3">—</span>} />
         ),
     },
     // Created By = the created_by of the same record as Created On (op log /

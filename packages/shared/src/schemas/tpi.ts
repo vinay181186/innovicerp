@@ -5,6 +5,7 @@
 // with isTpi + tpi metadata (persisted on op_log, migration 0037).
 
 import { z } from 'zod';
+import { qcEntryReportSchema } from './qc-entry-report';
 
 export const tpiPendingRowSchema = z.object({
   jcOpId: z.string().uuid(),
@@ -81,6 +82,9 @@ export const tpiCompletedRowSchema = z.object({
   // TPI report (legacy _tpiAttachReport, HTML L21492).
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-371: every current report of the entry, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
   /** ADR-261 lead Created On — the TPI log row's own created_at (op_log). */
   createdAt: z.string().nullable().default(null),
   /** Created By (ADR-261 rev): name of the user who entered the SAME record as createdAt (full name, else e-mail before @); null when unknown. */

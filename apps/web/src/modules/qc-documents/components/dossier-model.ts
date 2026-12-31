@@ -95,6 +95,11 @@ export function folderFiles(folder: QcDossierFolder): QcDossierFile[] {
   return [...folder.entries.flatMap((e) => e.files), ...folder.files];
 }
 
+/** Reports in a folder without the replaced ones, so the folders add up to Files. */
+export function currentFileCount(folder: QcDossierFolder): number {
+  return folderFiles(folder).filter((f) => f.current).length;
+}
+
 export const SOURCE_LABEL: Record<QcDossierFileSource, string> = {
   qc_entry: 'Op Entry / TPI',
   qc_document: 'QC Documents',
@@ -180,6 +185,18 @@ export function lineRows(line: QcDossierLine, folderName?: string): DossierRow[]
     }
   }
   return rows;
+}
+
+/** Row keys of the first file shown of each QC entry: its "Add report" sits there. */
+export function firstFileRowKeys(rows: readonly DossierRow[]): ReadonlySet<string> {
+  const entries = new Set<string>();
+  const keys = new Set<string>();
+  for (const r of rows) {
+    if (r.kind !== 'file' || !r.file.opLogId || entries.has(r.file.opLogId)) continue;
+    entries.add(r.file.opLogId);
+    keys.add(r.key);
+  }
+  return keys;
 }
 
 /** Rows for files that trace to no line. */

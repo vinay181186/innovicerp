@@ -50,6 +50,7 @@ import {
   findStoppedProductionOrder,
   productionOrderStoppedMessage,
 } from '../../lib/production-order-stop';
+import { docEntryNotCancelledSql } from '../../lib/qc-entry-reports';
 import { emitActivityLog } from '../activity-log/service';
 import { blockerRefusal } from '../cancel-requests/messages';
 import { assertNoPendingCancel } from '../cancel-requests/pending-guard';
@@ -403,13 +404,15 @@ export async function jobCardCancelBlockers(
     });
   }
 
-  // QC reports uploaded against the card, one of its ops or one of its entries.
+  // QC reports uploaded against the card, one of its ops or one of its entries. A
+  // report on a cancelled QC entry does not block (ADR-371).
   for (const r of await rows<{ fileName: string; docType: string }>(
     tx,
     sql`
       SELECT d.file_name AS "fileName", d.doc_type AS "docType"
         FROM public.qc_documents d
        WHERE d.company_id = ${c} AND d.deleted_at IS NULL
+         AND ${docEntryNotCancelledSql('d')}
          AND (d.job_card_id = ${id}::uuid
               OR d.jc_op_id IN (SELECT o.id FROM public.jc_ops o WHERE o.job_card_id = ${id}::uuid)
               OR d.op_log_id IN (

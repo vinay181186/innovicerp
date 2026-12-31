@@ -13,6 +13,12 @@ import type { QcDossierOrderKind } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
+import {
+  docEntryNotCancelledSql,
+  docSavedWithEntrySql,
+  entryReportDocType,
+  opLogNotCancelledSql,
+} from '../../lib/qc-entry-reports';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { qcProcessReportJoin } from '../../lib/qc-process-report';
 import type {
@@ -196,8 +202,7 @@ export async function loadDossierRaw(
             LEFT JOIN public.users u ON u.id = ol.created_by
             WHERE ol.company_id = ${cid}::uuid AND ol.log_type = 'qc'
               AND ol.jc_op_id = ANY(${sql.param(opIds)}::uuid[])
-              AND ol.reversal_of_id IS NULL
-              AND NOT EXISTS (SELECT 1 FROM public.op_log rv WHERE rv.reversal_of_id = ol.id)
+              AND ${opLogNotCancelledSql('ol')}
             ORDER BY ol.log_date, ol.created_at`),
         ).map((r) => ({
           id: String(r['id']),
@@ -215,34 +220,59 @@ export async function loadDossierRaw(
         }));
   const entryIds = entries.map((e) => e.id);
 
-  // 5. Registered files: QC Documents + the Job Card form's QC files.
+  // 5. Registered files: QC Documents + the Job Card form's QC files + the main report
+  //    of an entry step 4 does not read (an operation inspected in place, ADR-371).
+  //    The files of a cancelled QC entry are left out like the entry itself.
   const soOnly = kind === 'so' ? sql`OR qd.sales_order_id = ${orderId}::uuid` : sql``;
   const docs: DossierDocRow[] = rowsOf(
     await tx.execute(sql`
-      SELECT 'qc_document' AS source, qd.id, qd.op_log_id, qd.jc_op_id, qd.job_card_id,
+      SELECT 'qc_document' AS source, qd.id, qd.op_log_id, qd.report_slot_id,
+             qf.created_at AS slot_created_at, qd.jc_op_id, qd.job_card_id,
              qd.jc_code_text, ${docLine} AS line_id, qd.report_type_id, qd.qc_op_name,
              qd.doc_type, qd.file_name, qd.storage_path,
-             COALESCE(u.full_name, qd.uploaded_by_text) AS uploaded_by_name, qd.created_at
+             COALESCE(u.full_name, qd.uploaded_by_text) AS uploaded_by_name, qd.created_at,
+             ${docSavedWithEntrySql('qd')} AS at_submit
       FROM public.qc_documents qd
       LEFT JOIN public.users u ON u.id = qd.created_by
+      LEFT JOIN public.qc_documents qf ON qf.id = qd.report_slot_id
       WHERE qd.company_id = ${cid}::uuid AND qd.deleted_at IS NULL
+        AND ${docEntryNotCancelledSql('qd')}
         AND (qd.job_card_id = ANY(${sql.param(jcIds)}::uuid[])
              OR ${docLine} = ANY(${sql.param(lineIds)}::uuid[])
              OR qd.op_log_id = ANY(${sql.param(entryIds)}::uuid[])
              ${soOnly})
       UNION ALL
-      SELECT 'job_card' AS source, fr.id, NULL::uuid, NULL::uuid, fr.job_card_id,
+      SELECT 'job_card' AS source, fr.id, NULL::uuid, NULL::uuid, NULL::timestamptz, NULL::uuid,
+             fr.job_card_id,
              fr.jc_code_text, NULL::uuid, NULL::uuid, NULL::text,
              fr.doc_type, fr.file_name, fr.storage_path,
-             COALESCE(u.full_name, fr.uploaded_by_text), fr.created_at
+             COALESCE(u.full_name, fr.uploaded_by_text), fr.created_at, false
       FROM public.file_registry fr
       LEFT JOIN public.users u ON u.id = fr.created_by
       WHERE fr.company_id = ${cid}::uuid AND fr.deleted_at IS NULL AND fr.category = 'qc-docs'
-        AND fr.job_card_id = ANY(${sql.param(jcIds)}::uuid[])`),
+        AND fr.job_card_id = ANY(${sql.param(jcIds)}::uuid[])
+      UNION ALL
+      SELECT 'qc_entry' AS source, ol.id, ol.id, NULL::uuid, NULL::timestamptz, ol.jc_op_id,
+             jo.job_card_id, NULL::text, NULL::uuid, NULL::uuid, jo.operation,
+             CASE WHEN ol.is_tpi THEN ${entryReportDocType(true)}::text
+                  ELSE ${entryReportDocType(false)}::text END,
+             COALESCE(NULLIF(btrim(ol.qc_report_name), ''),
+                      regexp_replace(ol.qc_report_path, '^.*/', '')),
+             ol.qc_report_path, u.full_name, ol.created_at, true
+      FROM public.op_log ol
+      JOIN public.jc_ops jo ON jo.id = ol.jc_op_id
+      LEFT JOIN public.users u ON u.id = ol.created_by
+      WHERE ol.company_id = ${cid}::uuid AND ol.log_type = 'qc'
+        AND NOT (jo.op_type = 'qc' AND jo.deleted_at IS NULL)
+        AND NULLIF(btrim(ol.qc_report_path), '') IS NOT NULL
+        AND ${opLogNotCancelledSql('ol')}
+        AND jo.job_card_id = ANY(${sql.param(jcIds)}::uuid[])`),
   ).map((r) => ({
-    source: r['source'] === 'job_card' ? ('job_card' as const) : ('qc_document' as const),
+    source: r['source'] as DossierDocRow['source'],
     id: String(r['id']),
     opLogId: s(r['op_log_id']),
+    reportSlotId: s(r['report_slot_id']),
+    slotCreatedAt: r['slot_created_at'] == null ? null : iso(r['slot_created_at']),
     jcOpId: s(r['jc_op_id']),
     jobCardId: s(r['job_card_id']),
     jcCodeText: s(r['jc_code_text']),
@@ -254,6 +284,7 @@ export async function loadDossierRaw(
     storagePath: String(r['storage_path'] ?? ''),
     uploadedByName: s(r['uploaded_by_name']),
     createdAt: iso(r['created_at']),
+    atSubmit: r['at_submit'] === true,
   }));
 
   // 6. The company's live report types (folder names for extra files).

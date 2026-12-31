@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { soNoWithInternal } from '@/lib/so-number';
 import { Badge } from '@/ui/core';
-import { folderChip, folderFiles, lineChip, onlyOptionalMissing } from './dossier-model';
+import { currentFileCount, folderChip, lineChip, onlyOptionalMissing } from './dossier-model';
 
 /** lineId for the "files on no line" node. */
 export const UNLINKED_ID = 'unlinked';
@@ -139,7 +139,7 @@ function FolderList({
   return (
     <ul>
       {line.folders.map((f) => {
-        const n = folderFiles(f).length;
+        const n = currentFileCount(f);
         const chip = folderChip(f, n);
         return (
           <li key={f.reportName} className="qd-d2">

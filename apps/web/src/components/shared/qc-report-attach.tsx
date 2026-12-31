@@ -1,6 +1,7 @@
 // Cross-cutting "QC report attachment" controls (migration 0043, ADR-032
 // Storage). Two small presentational pieces reused by every QC submit form and
 // completed table/card:
+//     (several reports on one entry: qc-reports-attach.tsx, ADR-371)
 //   • QcReportAttach  — file <input> that uploads to the shared qc-docs bucket
 //                        and reports back { path, name }. Mirrors legacy
 //                        _qcdAttachReport / _tpiAttachReport.
@@ -119,6 +120,13 @@ export function QcReportAttach({
   );
 }
 
+/** The stored name is what the preview shows in its header and saves as; it
+ *  also decides image-vs-PDF. A legacy row whose name carries no extension
+ *  falls back to the file name inside the storage path, which always has one. */
+export function reportPreviewName(path: string, name: string | null | undefined): string {
+  return name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : fileNameFromPath(path);
+}
+
 /** "📄 Report" button. Opens the report in the shared FilePreviewModal —
  *  image or PDF shown in-page, Download beside it (QC reports are plain files,
  *  `kind="file"`, so Download stays visible to everyone as it always was; the
@@ -137,10 +145,7 @@ export function QcReportLink({
   const [open, setOpen] = useState(false);
   if (!path) return null;
 
-  // The stored name is what the preview shows in its header and saves as; it
-  // also decides image-vs-PDF. A legacy row whose name carries no extension
-  // falls back to the file name inside the storage path, which always has one.
-  const fileName = name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : fileNameFromPath(path);
+  const fileName = reportPreviewName(path, name);
 
   return (
     <>

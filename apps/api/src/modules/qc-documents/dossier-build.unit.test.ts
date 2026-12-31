@@ -51,6 +51,8 @@ const doc = (over: Partial<DossierDocRow>): DossierDocRow => ({
   source: 'qc_document',
   id: 'd1',
   opLogId: null,
+  reportSlotId: null,
+  slotCreatedAt: null,
   jcOpId: null,
   jobCardId: null,
   jcCodeText: null,
@@ -62,6 +64,7 @@ const doc = (over: Partial<DossierDocRow>): DossierDocRow => ({
   storagePath: 'c1/qc/f.pdf',
   uploadedByName: 'Jinal',
   createdAt: '2026-10-21T05:00:00.000Z',
+  atSubmit: false,
   ...over,
 });
 const raw = (over: Partial<DossierRaw>): DossierRaw => ({
@@ -172,27 +175,6 @@ describe('QC Dossier line / folder state', () => {
     expect(l.missingCount).toBe(1);
   });
 
-  it('several files on one entry → newest is current (D4)', () => {
-    const b = buildDossier(
-      raw({
-        entries: [entry({ qcReportPath: 'c1/old.pdf', createdAt: '2026-10-20T05:00:00.000Z' })],
-        docs: [
-          doc({
-            id: 'new',
-            opLogId: 'e1',
-            storagePath: 'c1/new.pdf',
-            createdAt: '2026-10-22T05:00:00.000Z',
-          }),
-        ],
-      }),
-    );
-    const files = b.lines[0]!.folders[0]!.entries[0]!.files;
-    expect(files.map((f) => [f.storagePath, f.current])).toEqual([
-      ['c1/new.pdf', true],
-      ['c1/old.pdf', false],
-    ]);
-  });
-
   it('extra files: own folder (no_step), Other last, SO-only file unlinked', () => {
     const b = buildDossier(
       raw({
@@ -252,6 +234,167 @@ describe('QC Dossier line / folder state', () => {
       }),
     );
     expect(b.lines[0]!.folders.map((f) => f.reportName)).toEqual(['DIR', 'Final Inspection']);
+  });
+});
+
+describe('ADR-371 several reports on one QC entry', () => {
+  const main = entry({ qcReportPath: 'c1/main.pdf', createdAt: '2026-10-20T05:00:00.000Z' });
+  /** A file on entry e1: `slot` null = a version of the main report. */
+  const rep = (id: string, slot: string | null, day: number, over: Partial<DossierDocRow> = {}) =>
+    doc({
+      id,
+      opLogId: 'e1',
+      jcOpId: 'op1',
+      jobCardId: 'jc1',
+      reportSlotId: slot,
+      slotCreatedAt: slot ? '2026-10-20T05:00:00.000Z' : null,
+      storagePath: `c1/${id}.pdf`,
+      createdAt: `2026-10-${day}T05:00:00.000Z`,
+      ...over,
+    });
+  const filesOf = (over: Partial<DossierRaw>) => {
+    const b = buildDossier(raw(over));
+    const files = b.lines[0]!.folders[0]!.entries[0]!.files;
+    return { b, files: files.map((f) => [f.storagePath, f.current]) };
+  };
+
+  it('an entry inspected in place on a process operation: every report in one folder', () => {
+    const inPlace = { opLogId: 'e9', jcOpId: 'turning', jobCardId: 'jc1', lineId: 'L1' };
+    const type = { qcOpName: 'Turning', docType: 'Inspection Report' };
+    const b = buildDossier(
+      raw({
+        docs: [
+          doc({ ...inPlace, ...type, id: 'x', reportSlotId: 'x', storagePath: 'c1/x.pdf' }),
+          doc({ ...inPlace, ...type, id: 'e9', source: 'qc_entry', lineId: null }),
+        ],
+      }),
+    );
+    const files = b.lines[0]!.folders.find((f) => f.reportTypeId === null)!.files;
+    expect(files.map((f) => [f.key, f.opLogId, f.current]).sort()).toEqual([
+      ['qc_document:x', 'e9', true],
+      ['qc_entry:e9', 'e9', true],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(2);
+  });
+
+  it('a report attached at Submit QC reads Op Entry / TPI, an upload reads QC Documents', () => {
+    const b = buildDossier(
+      raw({ entries: [main], docs: [rep('a', 'a', 20, { atSubmit: true }), rep('b', 'b', 25)] }),
+    );
+    const files = b.lines[0]!.folders[0]!.entries[0]!.files;
+    expect(files.map((f) => [f.key, f.source, f.qcDocumentId])).toEqual([
+      ['qc_entry:e1', 'qc_entry', null],
+      ['qc_document:a', 'qc_entry', 'a'],
+      ['qc_document:b', 'qc_document', 'b'],
+    ]);
+  });
+
+  it('main report + two added ones → three current reports, in the order they were added', () => {
+    // All three saved in one Submit QC: the same time, so the slot id decides.
+    const { b, files } = filesOf({ entries: [main], docs: [rep('b', 'b', 20), rep('a', 'a', 20)] });
+    expect(files).toEqual([
+      ['c1/main.pdf', true],
+      ['c1/a.pdf', true],
+      ['c1/b.pdf', true],
+    ]);
+    expect(b.lines[0]).toMatchObject({ state: 'complete', missingCount: 0, fileCount: 3 });
+    expect(b.totals.files).toBe(3);
+    // The Matrix link opens the entry's own report first.
+    expect(b.opIndex.get('op1')!.files[0]!.storagePath).toBe('c1/main.pdf');
+  });
+
+  it('an added report with a later slot comes after an earlier one, whatever its id', () => {
+    const { files } = filesOf({
+      entries: [main],
+      docs: [rep('a', 'a', 22, { slotCreatedAt: '2026-10-22T05:00:00.000Z' }), rep('z', 'z', 20)],
+    });
+    expect(files.map((f) => f[0])).toEqual(['c1/main.pdf', 'c1/z.pdf', 'c1/a.pdf']);
+  });
+
+  it('replacing only the second report leaves the others current, everywhere', () => {
+    const { b, files } = filesOf({
+      entries: [main],
+      docs: [rep('a', 'a', 20), rep('b', 'b', 20), rep('a2', 'a', 23)],
+    });
+    expect(files).toEqual([
+      ['c1/main.pdf', true],
+      ['c1/a2.pdf', true],
+      ['c1/a.pdf', false],
+      ['c1/b.pdf', true],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(3);
+    const op = b.opIndex.get('op1')!.files;
+    expect(op.filter((f) => !f.current).map((f) => f.storagePath)).toEqual(['c1/a.pdf']);
+  });
+
+  it('a file deleted in the middle of a chain does not free the older version', () => {
+    // a → a2 (deleted) → a3; and b (deleted) → b2.
+    const { files } = filesOf({
+      entries: [main],
+      docs: [rep('a', 'a', 20), rep('a3', 'a', 24), rep('b2', 'b', 23)],
+    });
+    expect(files).toEqual([
+      ['c1/main.pdf', true],
+      ['c1/a3.pdf', true],
+      ['c1/a.pdf', false],
+      ['c1/b2.pdf', true],
+    ]);
+  });
+
+  it('files saved before the change (no slot) → the newest is current, as before', () => {
+    const { b, files } = filesOf({
+      entries: [main],
+      docs: [rep('old', null, 21), rep('new', null, 22)],
+    });
+    expect(files).toEqual([
+      ['c1/new.pdf', true],
+      ['c1/old.pdf', false],
+      ['c1/main.pdf', false],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(1);
+  });
+
+  it('entry with no file of its own and one added report → report in', () => {
+    const { b, files } = filesOf({ entries: [entry({})], docs: [rep('a', 'a', 22)] });
+    expect(files).toEqual([['c1/a.pdf', true]]);
+    expect(b.lines[0]).toMatchObject({ state: 'complete', missingCount: 0, fileCount: 1 });
+  });
+
+  it('the missing rule is unchanged: another entry of the step still owes its report', () => {
+    const b = buildDossier(
+      raw({ entries: [main, entry({ id: 'e2' })], docs: [rep('a', 'a', 20), rep('b', 'b', 20)] }),
+    );
+    expect(b.lines[0]).toMatchObject({ state: 'report_missing', missingCount: 1, fileCount: 3 });
+    expect(b.opIndex.get('op1')).toMatchObject({ entries: 2, missing: 1 });
+  });
+
+  it('a replaced file shown in a folder (entry that accepted nothing) is not current or counted', () => {
+    const b = buildDossier(
+      raw({ entries: [{ ...main, qty: 0, rejectQty: 5 }], docs: [rep('new', null, 22)] }),
+    );
+    const f = b.lines[0]!.folders[0]!.files;
+    expect(f.map((x) => [x.storagePath, x.current])).toEqual([
+      ['c1/new.pdf', true],
+      ['c1/main.pdf', false],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(1);
+  });
+
+  it('entry on a step the Dossier does not list → its replaced file is not current', () => {
+    const b = buildDossier(
+      raw({
+        steps: [],
+        docs: [
+          rep('v1', null, 21, { jcOpId: 'turning', docType: 'Inspection Report' }),
+          rep('v2', null, 22, { jcOpId: 'turning', docType: 'Inspection Report' }),
+        ],
+      }),
+    );
+    expect(b.lines[0]!.folders[0]!.files.map((x) => [x.storagePath, x.current])).toEqual([
+      ['c1/v2.pdf', true],
+      ['c1/v1.pdf', false],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(1);
   });
 });
 

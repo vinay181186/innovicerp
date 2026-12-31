@@ -30,7 +30,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { QcReportAttach } from '@/components/shared/qc-report-attach';
+import { QcReportsAttach } from '@/components/shared/qc-reports-attach';
+import { type QcReports, useQcReports } from '@/components/shared/use-qc-reports';
 import { SearchableSelect } from '@/ui/forms';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { todayIst } from '@/lib/date';
@@ -69,9 +70,8 @@ export interface QcCallInspectState {
   o: QcHistoryPendingRow;
   canEntry: boolean;
   /** True while any field differs from its opening value or a report is
-   *  attached. */
+   *  picked. */
   dirty: boolean;
-  companyId: string | null;
   logDate: string;
   setLogDate: (v: string) => void;
   shift: Shift;
@@ -95,8 +95,7 @@ export interface QcCallInspectState {
   qcOptionsLoading: boolean;
   remarks: string;
   setRemarks: (v: string) => void;
-  qcReportName: string | null;
-  setReport: (path: string | null, name: string | null) => void;
+  reports: QcReports;
   err: string | null;
   submitting: boolean;
   doSubmit: () => Promise<void>;
@@ -169,8 +168,7 @@ export function useQcCallInspect(props: {
     [qcUsers.data?.options],
   );
   const [remarks, setRemarks] = useState('');
-  const [qcReportPath, setQcReportPath] = useState<string | null>(null);
-  const [qcReportName, setQcReportName] = useState<string | null>(null);
+  const reports = useQcReports(companyId);
   const [err, setErr] = useState<string | null>(null);
 
   // DIRTY = anything moved off its opening value. The opening values are the
@@ -187,7 +185,7 @@ export function useQcCallInspect(props: {
     holdReason !== '' ||
     inspectorId !== null ||
     remarks !== '' ||
-    qcReportPath !== null;
+    reports.list.length > 0;
 
   function pickInspector(id: string | null): void {
     setInspectorId(id);
@@ -195,15 +193,10 @@ export function useQcCallInspect(props: {
     setInspector(picked ? qcSelectedLabel(picked) : '');
   }
 
-  function setReport(path: string | null, name: string | null): void {
-    setQcReportPath(path);
-    setQcReportName(name);
-  }
-
   /** ADR-340 — nothing accepted or deviated: not an inspection, so no QC date,
    *  inspector or report goes with it. */
   async function saveHoldOnly(holdQty: number, reason: string): Promise<void> {
-    if (remarks.trim() || qcReportPath) {
+    if (remarks.trim() || reports.list.length > 0) {
       setErr(HOLD_ONLY_KEEPS_NO_REMARKS);
       return;
     }
@@ -272,7 +265,7 @@ export function useQcCallInspect(props: {
       operatorName: inspector.trim(),
       ...(qcUserId ? { qcUserId } : {}),
       ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
-      ...(qcReportPath ? { qcReportPath, qcReportName } : {}),
+      ...reports.fields,
       ...(held > 0 ? { holdQty: held, holdReason: reason } : {}),
     };
     inFlight.current = true;
@@ -301,7 +294,6 @@ export function useQcCallInspect(props: {
     o,
     canEntry,
     dirty,
-    companyId,
     logDate,
     setLogDate,
     shift,
@@ -323,8 +315,7 @@ export function useQcCallInspect(props: {
     qcOptionsLoading: qcUsers.isFetching,
     remarks,
     setRemarks,
-    qcReportName,
-    setReport,
+    reports,
     err,
     submitting: submitQc.isPending || placeHold.isPending,
     doSubmit,
@@ -351,7 +342,7 @@ export function QcCallInspectForm(props: {
     o,
     onDone: (nc) => {
       // `form` is this render's state — the values the user submitted.
-      if (rule.optionalHere && Number(form.accept || '0') > 0 && form.qcReportName === null)
+      if (rule.optionalHere && Number(form.accept || '0') > 0 && !form.reports.hasReport)
         setLater({ nc });
       else onDone(nc);
     },
@@ -385,8 +376,8 @@ export function QcCallInspectFormView(props: {
   const allHeld = inspectable <= 0;
   // ADR-252 — this QC step's report may be compulsory.
   const qcReportRule = useQcReportRule(o.operation, Number(form.accept || '0'), o.isLastOp);
-  const hasReport = form.qcReportName !== null;
-  const qcReportMissing = reportMissingReason(qcReportRule, hasReport);
+  const { hasReport, notReady } = form.reports;
+  const qcReportMissing = notReady ?? reportMissingReason(qcReportRule, hasReport);
 
   return (
     <div style={{ padding: '14px 16px', borderTop: '2px solid var(--green)' }}>
@@ -511,12 +502,7 @@ export function QcCallInspectFormView(props: {
         </div>
         <div className="form-grp form-full">
           <QcReportRequiredNote rule={qcReportRule} hasReport={hasReport} />
-          <QcReportAttach
-            companyId={form.companyId}
-            fileName={form.qcReportName}
-            onUploaded={(path, name) => form.setReport(path, name)}
-            onClear={() => form.setReport(null, null)}
-          />
+          <QcReportsAttach reports={form.reports} disabled={form.submitting} />
         </div>
       </div>
       {form.err ? (

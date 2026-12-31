@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 03:21 PM, version 7dd52ead                         |
 | **Basis**             | 5 rules from the owner, 25 from the live code or live records |
 
 ## 1. Scope
@@ -72,15 +72,17 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                 | Source  | Basis     |
-| --- | -------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 30  | The Item form says while typing that a code is used or has a wrong symbol, and Save stays off until it is corrected. | ADR-297 | Live code |
+| No. | Rule                                                                                                                                            | Source  | Basis                 |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------- |
+| 30  | The Item form says while typing that a code is used or has a wrong symbol, and Save stays off until it is corrected.                            | ADR-297 | Live code             |
+| 31  | The unit of an item can be changed at any time by a person with the Edit right on Item Master, also when it has stock or is used on a document. | Owner   | **Owner, 29-12-2026** |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                | Replaced | Approved by          |
-| ------ | --------------------------------------- | --------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                   | Replaced | Approved by          |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------ | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28.                                                    | -        | Release by the owner |
+| R1     | 31-12-2026 03:21 PM (7dd52ead)          | Rule 31 new. Two rules confirmed by the owner. Nothing changes on the screens. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 29. The ERP did not change, so the Rev stays the same.
 

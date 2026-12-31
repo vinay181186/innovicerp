@@ -10,7 +10,8 @@
 // ADR-323: the Drawing Rev Status chip, change note, Verified On / By and the
 // "File check" (first 12 characters of the file hash stored at Verify); the
 // same actions as the Drawing Register's row ⋯ (Verify, Undo verify, Upload /
-// Replace, Mark Obsolete); an orange strip while the Rev is Unverified.
+// Replace, Mark Obsolete, Undo Obsolete); an orange strip while the Rev is
+// Unverified, a red one while it is Obsolete (ADR-370).
 // `?upload=1` (Route Card "Click here to upload it") opens Upload at once.
 
 import type { RevStatusAction } from '@innovic/shared';
@@ -249,6 +250,14 @@ function DrawingPage(): React.JSX.Element {
             {path
               ? 'Unverified — open the PDF, check it, then click Verify.'
               : 'Unverified — no drawing PDF yet. Upload it, then Design checks it and clicks Verify.'}
+          </Banner>
+        </div>
+      ) : null}
+
+      {rev.releaseStatus === 'obsolete' ? (
+        <div style={{ marginBottom: 'var(--panel-gap)' }}>
+          <Banner tone="error" flush>
+            Obsolete. No new order, Plan, PRO or Job Card can use this Drawing Rev.
           </Banner>
         </div>
       ) : null}

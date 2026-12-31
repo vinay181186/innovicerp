@@ -278,6 +278,7 @@ describe('phase 2 departments', () => {
       'des_dcr',
       'des_rev_review',
       'des_rev_blocking',
+      'des_rev_obsolete',
       'des_rev_replaced',
     ]);
   });

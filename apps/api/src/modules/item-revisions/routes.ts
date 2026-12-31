@@ -17,6 +17,7 @@ import { createDrawingRev, listDrawingRegister } from './register';
 import { revStatusAction } from './release';
 import * as service from './service';
 import { setStockRev } from './stock-set-rev';
+import { getRevUsage } from './usage';
 
 const idParamSchema = z.object({ id: z.string().uuid() });
 
@@ -71,6 +72,13 @@ export async function itemRevisionRoutes(app: FastifyInstance): Promise<void> {
     return service.getItemRevision(id, req.user);
   });
 
+  // ADR-370 — what still uses this Rev (Mark Obsolete / Undo Obsolete dialogs).
+  app.get('/item-revisions/:id/usage', async (req) => {
+    if (!req.user) throw new AuthenticationError();
+    const { id } = idParamSchema.parse(req.params);
+    return getRevUsage(id, req.user);
+  });
+
   app.post('/item-revisions/:id/replace-drawing', async (req) => {
     if (!req.user) throw new AuthenticationError();
     const { id } = idParamSchema.parse(req.params);
@@ -78,7 +86,7 @@ export async function itemRevisionRoutes(app: FastifyInstance): Promise<void> {
     return service.replaceDrawing(id, input, req.user);
   });
 
-  // ADR-323 — verify | unverify | obsolete (release.ts).
+  // ADR-323 / ADR-370 — verify | unverify | obsolete | undo-obsolete (release.ts).
   for (const action of REV_STATUS_ACTIONS) {
     app.post(`/item-revisions/:id/${action}`, async (req) => {
       if (!req.user) throw new AuthenticationError();

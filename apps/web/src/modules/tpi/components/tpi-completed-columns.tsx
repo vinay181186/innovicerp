@@ -3,7 +3,7 @@
 // white now (the standard); the legacy inline odd/even stripe is gone.
 
 import { opSrNo, type TpiCompletedRow } from '@innovic/shared';
-import { QcReportLink } from '@/components/shared/qc-report-attach';
+import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { createdByColumn, leadColumns, type DataTableColumn } from '@/ui/data';
 
@@ -137,12 +137,7 @@ export function tpiCompletedColumns(firstRowNo: number): DataTableColumn<TpiComp
       kind: 'code',
       header: 'Report',
       stopRowClick: true,
-      render: (l) =>
-        l.qcReportPath ? (
-          <QcReportLink path={l.qcReportPath} name={l.qcReportName} label="Report" />
-        ) : (
-          '—'
-        ),
+      render: (l) => <QcReportsCell row={l} />,
     },
     createdByColumn<TpiCompletedRow>({ createdByName: (l) => l.createdByName }),
   ];
