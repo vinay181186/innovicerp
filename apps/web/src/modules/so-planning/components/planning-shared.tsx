@@ -23,6 +23,8 @@ export type ModalState =
   | { kind: 'create'; soLineId: string }
   /** ADR-369 — every pending line of the order in one box. */
   | { kind: 'plan-lines' }
+  /** ADR-373 — cancel the ticked Plans of the order in one save. */
+  | { kind: 'cancel-plans' }
   | { kind: 'raise-pr'; soLineId: string }
   | { kind: 'allocate'; soLineId: string }
   | { kind: 'release'; soLineId: string }

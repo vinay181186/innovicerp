@@ -8,6 +8,7 @@
 // if the two ever meet, the database stops one and the user is asked to try again.
 
 import type {
+  CancelBlocker,
   CancelPlansInput,
   CancelPlansRefusal,
   CancelPlansResult,
@@ -19,9 +20,23 @@ import { requireFormAccess } from '../../lib/access';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { planCancelBlockersByPlan } from '../plans/cancel';
 import { planCancelHandler } from '../plans/cancel-handler';
-import { alreadyPendingMessage, blockerRefusal, stagedEditMessage } from './messages';
+import { alreadyPendingMessage, stagedEditMessage } from './messages';
 import { requireCompany, selectRows } from './rows';
 import { requestCancelInTx } from './service';
+
+/** "PLN-00012 cannot be cancelled: it has Production Order IN-PRO-00031." Short,
+ *  because one box can show many; it does not say "cancel it first", which is
+ *  impossible for a Short Closed order. */
+export function planBlockedText(planCode: string, blockers: readonly CancelBlocker[]): string {
+  const docs = blockers.map((b) => `${b.docLabel} ${b.docNo}`).join(', ');
+  return `${planCode} cannot be cancelled: it has ${docs}.`;
+}
+
+/** The blockers the standard cancel refused with, if that is why it refused. */
+function blockersOf(e: ConflictError | ValidationError | NotFoundError): CancelBlocker[] {
+  const details = e.details as { blockers?: CancelBlocker[] } | undefined;
+  return details?.blockers ?? [];
+}
 
 /** Is `orderId` an SO or a JWSO of this company? 404 when it is neither. */
 async function readOrderKind(
@@ -96,7 +111,7 @@ export async function getPlanCancelChecks(
       if (pending.has(id)) return alreadyPendingMessage(code, pending.get(id) ?? null);
       if (staged.has(id)) return stagedEditMessage(code);
       const found = blockers.get(id) ?? [];
-      return found.length > 0 ? blockerRefusal(code, found) : null;
+      return found.length > 0 ? planBlockedText(code, found) : null;
     };
     return {
       plans: rows.map((r) => ({
@@ -209,13 +224,15 @@ export async function cancelPlans(
         const isRefusal =
           e instanceof ValidationError || e instanceof ConflictError || e instanceof NotFoundError;
         if (!isRefusal) throw e;
-        refuse(e.message);
+        const blockers = blockersOf(e);
+        refuse(blockers.length > 0 ? planBlockedText(plan.code, blockers) : e.message);
       }
     }
 
     if (refused.length > 0) {
+      // One line each: the box shows the message as it is.
       const sentences = [...new Set(refused.map(refusalText))];
-      throw new ConflictError(`${sentences.join(' ')} Nothing was cancelled.`, refused);
+      throw new ConflictError(['Nothing was cancelled.', ...sentences].join('\n'), refused);
     }
     return { cancelled };
   });

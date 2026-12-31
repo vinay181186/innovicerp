@@ -351,7 +351,7 @@ describe('cancelPlans (ADR-373)', () => {
     expect(e.message).toContain(all[1]!.code);
     expect(e.message).toContain(pro);
     expect(e.message).not.toContain(`${all[1]!.code}: ${all[1]!.code}`);
-    expect(e.message.endsWith(' Nothing was cancelled.')).toBe(true);
+    expect(e.message.startsWith('Nothing was cancelled.\n')).toBe(true);
     const details = e.details as CancelPlansRefusal[];
     expect(details.map((d) => [d.planId, d.planCode])).toEqual([[all[1]!.id, all[1]!.code]]);
     expect(await statusOf(all)).toEqual(['planned', 'planned', 'planned']);
@@ -378,7 +378,7 @@ describe('cancelPlans (ADR-373)', () => {
     await db.update(plans).set({ planQty: 7 }).where(eq(plans.id, all[1]!.id));
     const e = await refusal(soId, all);
     expect(e.message).toBe(
-      `${all[1]!.code}: Plan Qty is now 7, it was 10. Check it and save again. Nothing was cancelled.`,
+      `Nothing was cancelled.\n${all[1]!.code}: Plan Qty is now 7, it was 10. Check it and save again.`,
     );
     expect(await statusOf(all)).toEqual(['planned', 'planned']);
   });
@@ -389,7 +389,7 @@ describe('cancelPlans (ADR-373)', () => {
     const gone: TestPlan = { id: randomUUID(), code: '', planQty: 1 };
     const e = await refusal(soId, [mine!, other, gone]);
     expect(e.message).toBe(
-      `${other.code} is not on this order. A ticked Plan was not found. Refresh the page. Nothing was cancelled.`,
+      `Nothing was cancelled.\n${other.code} is not on this order.\nA ticked Plan was not found. Refresh the page.`,
     );
     expect((e.details as CancelPlansRefusal[]).map((d) => d.planCode)).toEqual([other.code, null]);
     expect(await statusOf([mine!, other])).toEqual(['planned', 'planned']);

@@ -5,6 +5,7 @@
 
 import type { PlanDerivedStatus, PlanningDetailResponse } from '@innovic/shared';
 import { BomPlanningModal } from './bom-planning-modal';
+import { CancelPlansModal } from './cancel-plans-modal';
 import { CreatePlanModal } from './create-plan-modal';
 import { PlanLinesModal } from './plan-lines-modal';
 import { RaisePrModal } from './raise-pr-modal';
@@ -80,6 +81,18 @@ export function OrderDetailModals({
         <PlanLinesModal
           so={so}
           perms={perms}
+          onClose={() => setModal({ kind: 'none' })}
+          onSaved={() => {
+            setModal({ kind: 'none' });
+            refresh();
+          }}
+          onRefused={refresh}
+        />
+      )}
+
+      {modal.kind === 'cancel-plans' && (
+        <CancelPlansModal
+          so={so}
           onClose={() => setModal({ kind: 'none' })}
           onSaved={() => {
             setModal({ kind: 'none' });
