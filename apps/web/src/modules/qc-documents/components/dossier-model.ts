@@ -187,8 +187,8 @@ export function firstFileRowKeys(rows: readonly DossierRow[]): ReadonlySet<strin
   const entries = new Set<string>();
   const keys = new Set<string>();
   for (const r of rows) {
-    if (r.kind !== 'file' || !r.entry || entries.has(r.entry.opLogId)) continue;
-    entries.add(r.entry.opLogId);
+    if (r.kind !== 'file' || !r.file.opLogId || entries.has(r.file.opLogId)) continue;
+    entries.add(r.file.opLogId);
     keys.add(r.key);
   }
   return keys;

@@ -117,6 +117,15 @@ export function fetchQcDossierUrls(input: QcDossierUrlsInput): Promise<QcDossier
   });
 }
 
+/** The screens that show the reports of a QC entry and no entry figures: a QC save or
+ *  Cancel entry refreshes them beside its own screens (ADR-371). */
+export const QC_ENTRY_REPORT_VIEWS = [
+  qcDocumentsKeys.all,
+  soDocumentsKeys.all,
+  soQcStatusKeys.all,
+  tpiKeys.all,
+] as const;
+
 /** Every screen that reads qc_documents: QC Docs + Dossier, SO Documents, the
  *  Job Card's reports, the home dashboard's "report missing" rows, and the
  *  Reports of QC History, the QC Call Register, TPI and SO QC Status (ADR-371). Used by

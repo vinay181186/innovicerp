@@ -70,6 +70,12 @@ describe('uploading', () => {
     expect(reportsNotReady(removeReport(failed, key(failed, 1)))).toBeNull();
     expect(reportsNotReady([])).toBeNull();
   });
+  it('waits for an answer when the same file is attached twice', () => {
+    let list = attach(attach(pick('a.pdf', 'a.pdf'), 0, 'p1'), 1, 'p2');
+    expect(reportsNotReady(list)).toContain('attached twice');
+    list = updateReport(list, key(list, 1), { kept: true });
+    expect(reportsNotReady(list)).toBeNull();
+  });
 });
 
 describe('reportFields', () => {

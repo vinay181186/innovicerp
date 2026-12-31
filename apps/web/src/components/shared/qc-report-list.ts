@@ -100,6 +100,9 @@ export function hasAttachedReport(list: QcReportList): boolean {
 export function reportsNotReady(list: QcReportList): string | null {
   const failed = list.find((r) => r.state === 'failed');
   if (failed) return `${failed.file.name} is not attached. Retry or remove it.`;
+  const twice = duplicateKeys(list);
+  const dup = list.find((r) => twice.has(r.key));
+  if (dup) return `${dup.file.name} is attached twice. Keep both or remove one.`;
   if (list.some((r) => r.state !== 'attached')) return 'Wait: a QC report is still uploading.';
   return null;
 }

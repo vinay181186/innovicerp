@@ -35,7 +35,7 @@ import { productionOrdersKeys } from '@/modules/production-orders/api';
 import { purchaseOrdersKeys } from '@/modules/purchase-orders/api';
 import { purchaseRequestsKeys } from '@/modules/purchase-requests/api';
 import { qcCommandKeys } from '@/modules/qc-command/api';
-import { QC_DOCUMENT_VIEWS } from '@/modules/qc-documents/api';
+import { QC_DOCUMENT_VIEWS, QC_ENTRY_REPORT_VIEWS } from '@/modules/qc-documents/api';
 import { qcHistoryKeys } from '@/modules/qc-history/api';
 import { orderOptionKeys } from '@/modules/order-options/api';
 import { routeCardsKeys } from '@/modules/route-cards/api';
@@ -157,7 +157,9 @@ export const LIVE_TABLE_KEYS: Readonly<Record<LiveTable, readonly QueryKey[]>> =
   // Not approvalsKeys: queueing a time change writes only
   // op_log_time_change_requests (not live), and every op entry save would
   // re-read every user's Approvals badge — the 60 s poll covers it (ADR-265).
-  op_log: OP_VIEWS,
+  // ADR-371: a QC entry carries its first report, and Cancel entry takes its reports
+  // off the QC Documents, SO Documents, SO QC Status and TPI screens.
+  op_log: [...OP_VIEWS, ...QC_ENTRY_REPORT_VIEWS],
   sales_orders: SALES_ORDER_VIEWS,
   // ADR-268: the Planning list is one row per line. job_cards stays on its 60 s
   // poll on purpose: a card changes at every op log, this list reads every open line.
