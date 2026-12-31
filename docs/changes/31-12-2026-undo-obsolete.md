@@ -1,5 +1,5 @@
 ---
-features: drawing-revision, sales-order, job-work-sales-order, bom-assembly, plan, route-card, other-screens, common
+features: drawing-revision, sales-order, job-work-sales-order, bom-assembly, plan, production-order, non-conformance, route-card, other-screens, common
 adr: ADR-370
 what: An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one
 ---

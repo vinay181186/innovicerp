@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 03:21 PM, version 7dd52ead                         |
 | **Basis**             | 3 rules from the owner, 30 from the live code or live records |
 
 ## 1. Scope
@@ -78,17 +78,19 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                                                             | Source  | Basis     |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 31  | The JW Invoice prints on the shared sheet and says that only labour is charged, not the customer's material. Special Notes in Print Templates replace this text. | ADR-157 | Live code |
-| 32  | A user who may not see prices still gets the JW Invoice print, without Rate, Amount and totals.                                                                  | ADR-157 | Live code |
-| 33  | An invoice made before round-off existed still shows and prints exactly as it was issued, with no Round-off line.                                                | ADR-248 | Live code |
+| No. | Rule                                                                                                                                                             | Source  | Basis                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------- |
+| 31  | The JW Invoice prints on the shared sheet and says that only labour is charged, not the customer's material. Special Notes in Print Templates replace this text. | ADR-157 | Live code             |
+| 32  | A user who may not see prices still gets the JW Invoice print, without Rate, Amount and totals.                                                                  | ADR-157 | Live code             |
+| 33  | An invoice made before round-off existed still shows and prints exactly as it was issued, with no Round-off line.                                                | ADR-248 | Live code             |
+| 34  | An Invoice can have any date, also a future date or a date before the dispatch.                                                                                  | Owner   | **Owner, 29-12-2026** |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| ------ | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30 | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                   | Replaced | Approved by          |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------ | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                     | -        | Release by the owner |
+| R1     | 31-12-2026 03:21 PM (7dd52ead)          | Rule 34 new. Two rules confirmed by the owner. Nothing changes on the screens. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 12. The ERP did not change, so the Rev stays the same.
 
