@@ -121,7 +121,16 @@ export type RevStatusActionInput = z.infer<typeof revStatusActionInputSchema>;
 // under the Rev's row lock before it marks the Rev Obsolete. Open documents only:
 // closed, dispatched, cancelled and deleted ones are left out.
 
-export const REV_USAGE_KINDS = ['so', 'jw', 'bom', 'ml_bom', 'plan', 'pro', 'jc'] as const;
+export const REV_USAGE_KINDS = [
+  'so',
+  'jw',
+  'bom',
+  'ml_bom',
+  'plan',
+  'ml_plan',
+  'pro',
+  'jc',
+] as const;
 export type RevUsageKind = (typeof REV_USAGE_KINDS)[number];
 
 export const revUsageDocSchema = z.object({
@@ -129,7 +138,7 @@ export const revUsageDocSchema = z.object({
   /** The document (for 'so' / 'jw' / 'bom' / 'ml_bom' the header, not the line). */
   id: z.string().uuid(),
   code: z.string(),
-  /** Our line no; null on a Plan, PRO and Job Card. */
+  /** Our line no; null on a Plan, Multi-Level Plan, PRO and Job Card. */
   lineNo: z.number().int().nullable(),
 });
 export type RevUsageDoc = z.infer<typeof revUsageDocSchema>;
@@ -141,7 +150,8 @@ export const revUsageSchema = z.object({
    *  and every BOM line): move them first, so Mark Obsolete is refused. */
   mustMove: z.array(revUsageDocSchema),
   /** Lines whose Rev is locked by work already made, and open Plans, PROs and Job
-   *  Cards on this Rev that hang on no line listed here: shown, allowed with a tick. */
+   *  Cards on this Rev that hang on no line listed here, and Multi-Level Plans with
+   *  a part on this Rev still to raise: shown, allowed with a tick. */
   inWork: z.array(revUsageDocSchema),
 });
 export type RevUsage = z.infer<typeof revUsageSchema>;
