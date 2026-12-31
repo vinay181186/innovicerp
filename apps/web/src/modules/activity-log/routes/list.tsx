@@ -116,8 +116,7 @@ function ActivityLogListPage() {
     [columns, search, userName, sf.param],
   );
 
-  // ▸ reveal — the full Detail / remarks for a row. The caller owns the open set;
-  // the fit engine's ▸ is the one toggle (onToggleExpanded).
+  // The rows whose full Detail / remarks are open: a row click opens and closes them.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggleExpand = useCallback((id: string): void => {
     setExpanded((prev) => {
@@ -238,9 +237,8 @@ function ActivityLogListPage() {
           }
         />
       ) : (
-        // THE shared FIT table (ADR-199). First column (Log Date) is pinned; no
-        // detail page for a log row, so a row is not clickable — the ▸ reveals
-        // its full Detail / remarks.
+        // THE shared FIT table (ADR-199). A log row has no detail page: a row
+        // click opens its full Detail / remarks under it.
         <Panel fill bodyPadding="none">
           <DataTable
             tableKey={TABLE_KEYS.activityLog}
@@ -261,7 +259,8 @@ function ActivityLogListPage() {
                 : 'No entries yet.'
             }
             renderExpanded={(e) => (expanded.has(e.id) ? <ActivityLogExpand entry={e} /> : null)}
-            onToggleExpanded={(e) => toggleExpand(e.id)}
+            wholeRowClick
+            onRowClick={(e) => toggleExpand(e.id)}
           />
         </Panel>
       )}

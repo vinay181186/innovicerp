@@ -154,9 +154,9 @@ export function GrnLineMore({
             <ClusterFact
               label="QC Report"
               span={2}
-              value={qc.qcReportName ?? '—'}
-              empty={!qc.qcReportName}
-              {...(qc.qcReportName ? { title: qc.qcReportName } : {})}
+              value={qc.qcReportNames ?? '—'}
+              empty={!qc.qcReportNames}
+              {...(qc.qcReportNames ? { title: qc.qcReportNames } : {})}
             />
           </Cluster>
         </>

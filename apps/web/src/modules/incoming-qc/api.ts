@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
+import { qcHistoryKeys } from '@/modules/qc-history/api';
+import { soQcStatusKeys } from '@/modules/so-qc-status/api';
 
 export const incomingQcKeys = {
   all: ['incoming-qc'] as const,
@@ -71,6 +73,10 @@ export function useSubmitIncomingQc(saveKey?: SaveKey) {
       void qc.invalidateQueries({ queryKey: ['store-inventory'] });
       // A reject raises an NC — the NC Register must show it.
       void qc.invalidateQueries({ queryKey: ['nc-register'] });
+      // QC History, the QC Call Register and SO Status in QC Documents show this
+      // line's QC and its reports (ADR-372).
+      void qc.invalidateQueries({ queryKey: qcHistoryKeys.all });
+      void qc.invalidateQueries({ queryKey: soQcStatusKeys.all });
       // The inspection is a QC row on the GRN's History (ADR-197).
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
     },
