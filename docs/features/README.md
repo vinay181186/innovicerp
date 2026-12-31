@@ -25,12 +25,12 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 
 | Feature                          | File                      | Rev | Rules | From the owner |
 | -------------------------------- | ------------------------- | --- | ----- | -------------- |
-| Sales Order (SO)                 | `sales-order.md`          | R0  | 45    | 10             |
-| Job Work Sales Order (JWSO)      | `job-work-sales-order.md` | R0  | 35    | 8              |
-| Item Master                      | `item-master.md`          | R0  | 30    | 5              |
+| Sales Order (SO)                 | `sales-order.md`          | R1  | 45    | 10             |
+| Job Work Sales Order (JWSO)      | `job-work-sales-order.md` | R1  | 35    | 8              |
+| Item Master                      | `item-master.md`          | R1  | 31    | 6              |
 | Drawing and Rev                  | `drawing-revision.md`     | R0  | 37    | 10             |
-| BOM and Assembly                 | `bom-assembly.md`         | R0  | 37    | 6              |
-| Plan                             | `plan.md`                 | R0  | 43    | 1              |
+| BOM and Assembly                 | `bom-assembly.md`         | R1  | 37    | 6              |
+| Plan                             | `plan.md`                 | R1  | 46    | 1              |
 | Route Card                       | `route-card.md`           | R0  | 40    | 8              |
 | Production Order (PRO)           | `production-order.md`     | R0  | 34    | 2              |
 | Job Card                         | `job-card.md`             | R1  | 63    | 3              |
@@ -44,4 +44,4 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Non-Conformance (NC)             | `non-conformance.md`      | R0  | 37    | 4              |
 | Store Issue and Stock            | `store-issue.md`          | R0  | 35    | 5              |
 | Customer Dispatch                | `customer-dispatch.md`    | R0  | 33    | 2              |
-| Invoice                          | `invoice.md`              | R0  | 33    | 3              |
+| Invoice                          | `invoice.md`              | R1  | 34    | 4              |

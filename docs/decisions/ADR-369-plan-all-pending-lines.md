@@ -3,16 +3,16 @@ id: ADR-369
 topic: 'Planning'
 subject: 'Plan all pending lines of an order in one save'
 rev: R0
-status: Proposed
+status: Latest
 decided: 31-12-2026
 replaces:
 partly_replaces:
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 31-12-2026 03:21 PM, version 7dd52ead'
 ---
 
-> **Proposed.** Decided, not on the main site yet.
+> **Latest.** This is still the rule.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 
