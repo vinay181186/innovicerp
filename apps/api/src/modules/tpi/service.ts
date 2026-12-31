@@ -23,6 +23,7 @@ import { createdByNameSql } from '../../lib/created-by-sql';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
 import { soOrJwCodeSql } from '../../lib/order-code';
 import { polSql } from '../../lib/pol';
+import { entryReportsJsonSql, toEntryReports } from '../../lib/qc-entry-reports';
 import { AuthorizationError } from '../../lib/errors';
 import { likeEscape } from '../../lib/list-query';
 import { PEND_IS_LAST, tsOrNull } from '../qc-history/sql';
@@ -104,6 +105,7 @@ const COMPLETED_SELECT = sql`
   ol.tpi_inspector AS "inspector", ol.tpi_organization AS "organization",
   ol.tpi_cert_no AS "certNo", ${OP_LOG_QC_REMARKS} AS "remarks",
   ol.qc_report_path AS "qcReportPath", ol.qc_report_name AS "qcReportName",
+  ${entryReportsJsonSql('ol')} AS "reports",
   ol.created_at AS "createdAt", ${createdByNameSql(sql`ol.created_by`)} AS "createdByName"`;
 const COMPLETED_ORDER = sql`ol.log_date DESC, ol.id DESC`;
 
@@ -179,6 +181,7 @@ function toCompleted(r: Raw): TpiCompletedRow {
     remarks: s(r['remarks']),
     qcReportPath: s(r['qcReportPath']),
     qcReportName: s(r['qcReportName']),
+    reports: toEntryReports(r['reports']),
     createdAt: tsOrNull(r['createdAt']),
     createdByName: s(r['createdByName']),
   };

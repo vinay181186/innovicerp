@@ -13,6 +13,7 @@ import type { QcDossierOrderKind } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
+import { docEntryNotCancelledSql, opLogNotCancelledSql } from '../../lib/qc-entry-reports';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { qcProcessReportJoin } from '../../lib/qc-process-report';
 import type {
@@ -196,8 +197,7 @@ export async function loadDossierRaw(
             LEFT JOIN public.users u ON u.id = ol.created_by
             WHERE ol.company_id = ${cid}::uuid AND ol.log_type = 'qc'
               AND ol.jc_op_id = ANY(${sql.param(opIds)}::uuid[])
-              AND ol.reversal_of_id IS NULL
-              AND NOT EXISTS (SELECT 1 FROM public.op_log rv WHERE rv.reversal_of_id = ol.id)
+              AND ${opLogNotCancelledSql('ol')}
             ORDER BY ol.log_date, ol.created_at`),
         ).map((r) => ({
           id: String(r['id']),
@@ -215,23 +215,28 @@ export async function loadDossierRaw(
         }));
   const entryIds = entries.map((e) => e.id);
 
-  // 5. Registered files: QC Documents + the Job Card form's QC files.
+  // 5. Registered files: QC Documents + the Job Card form's QC files. The files of
+  //    a cancelled QC entry are left out like the entry itself (ADR-371).
   const soOnly = kind === 'so' ? sql`OR qd.sales_order_id = ${orderId}::uuid` : sql``;
   const docs: DossierDocRow[] = rowsOf(
     await tx.execute(sql`
-      SELECT 'qc_document' AS source, qd.id, qd.op_log_id, qd.jc_op_id, qd.job_card_id,
+      SELECT 'qc_document' AS source, qd.id, qd.op_log_id, qd.report_slot_id,
+             qf.created_at AS slot_created_at, qd.jc_op_id, qd.job_card_id,
              qd.jc_code_text, ${docLine} AS line_id, qd.report_type_id, qd.qc_op_name,
              qd.doc_type, qd.file_name, qd.storage_path,
              COALESCE(u.full_name, qd.uploaded_by_text) AS uploaded_by_name, qd.created_at
       FROM public.qc_documents qd
       LEFT JOIN public.users u ON u.id = qd.created_by
+      LEFT JOIN public.qc_documents qf ON qf.id = qd.report_slot_id
       WHERE qd.company_id = ${cid}::uuid AND qd.deleted_at IS NULL
+        AND ${docEntryNotCancelledSql('qd')}
         AND (qd.job_card_id = ANY(${sql.param(jcIds)}::uuid[])
              OR ${docLine} = ANY(${sql.param(lineIds)}::uuid[])
              OR qd.op_log_id = ANY(${sql.param(entryIds)}::uuid[])
              ${soOnly})
       UNION ALL
-      SELECT 'job_card' AS source, fr.id, NULL::uuid, NULL::uuid, fr.job_card_id,
+      SELECT 'job_card' AS source, fr.id, NULL::uuid, NULL::uuid, NULL::timestamptz, NULL::uuid,
+             fr.job_card_id,
              fr.jc_code_text, NULL::uuid, NULL::uuid, NULL::text,
              fr.doc_type, fr.file_name, fr.storage_path,
              COALESCE(u.full_name, fr.uploaded_by_text), fr.created_at
@@ -243,6 +248,8 @@ export async function loadDossierRaw(
     source: r['source'] === 'job_card' ? ('job_card' as const) : ('qc_document' as const),
     id: String(r['id']),
     opLogId: s(r['op_log_id']),
+    reportSlotId: s(r['report_slot_id']),
+    slotCreatedAt: r['slot_created_at'] == null ? null : iso(r['slot_created_at']),
     jcOpId: s(r['jc_op_id']),
     jobCardId: s(r['job_card_id']),
     jcCodeText: s(r['jc_code_text']),

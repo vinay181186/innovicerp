@@ -7,8 +7,10 @@
 
 import type { CreateQcDocumentInput } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
-import type { DbTransaction } from '../../db/with-user-context';
+import type { NewQcDocument } from '../../db/schema';
+import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { ValidationError } from '../../lib/errors';
+import { entryReportDocType } from '../../lib/qc-entry-reports';
 import { qcProcessReportJoin } from '../../lib/qc-process-report';
 
 /** Where a new upload belongs, worked out on the server (ADR-252). */
@@ -91,7 +93,7 @@ export async function resolveUploadTarget(
     // The QC entry decides everything: JC, JC op, line, report type.
     const e = await sqlOne(
       tx,
-      sql`SELECT ol.id, ol.jc_op_id, jo.job_card_id, jo.operation, pr.report_type_id
+      sql`SELECT ol.id, ol.jc_op_id, ol.is_tpi, jo.job_card_id, jo.operation, pr.report_type_id
           FROM public.op_log ol
           JOIN public.jc_ops jo ON jo.id = ol.jc_op_id
           ${qcProcessReportJoin(cid, 'jo.operation', 'pr')}
@@ -104,6 +106,8 @@ export async function resolveUploadTarget(
     t.jcOpId = String(e['jc_op_id']);
     t.qcOpName = str(e['operation']);
     t.reportTypeId = str(e['report_type_id']) ?? input.reportTypeId ?? null;
+    // ADR-371: a process operation inspected in place has no report type.
+    if (!t.reportTypeId && !t.docType.trim()) t.docType = entryReportDocType(e['is_tpi'] === true);
   } else {
     t.reportTypeId = input.reportTypeId ?? null;
     if (input.soLineId) {
@@ -155,4 +159,34 @@ export async function resolveUploadTarget(
   if (t.reportTypeId) t.docType = await reportTypeName(tx, cid, t.reportTypeId);
   if (!t.docType.trim()) throw new ValidationError('Pick the report type');
   return t;
+}
+
+/** The qc_documents row of one uploaded file. ONE builder, for the QC Documents
+ *  upload and the added reports of Submit QC (ADR-371). */
+export function qcDocumentValues(
+  t: UploadTarget,
+  file: { fileName: string; storagePath: string; category: string },
+  companyId: string,
+  user: AuthContext,
+): NewQcDocument {
+  return {
+    companyId,
+    jobCardId: t.jobCardId,
+    jcCodeText: t.jcCodeText,
+    salesOrderId: t.salesOrderId,
+    soCodeText: t.soCodeText,
+    category: file.category,
+    docType: t.docType,
+    fileName: file.fileName,
+    storagePath: file.storagePath,
+    uploadedByText: user.email ?? null,
+    jcOpId: t.jcOpId,
+    qcOpName: t.qcOpName,
+    soLineId: t.soLineId,
+    jwLineId: t.jwLineId,
+    opLogId: t.opLogId,
+    reportTypeId: t.reportTypeId,
+    createdBy: user.id,
+    updatedBy: user.id,
+  };
 }

@@ -15,7 +15,10 @@ import { uploadFile } from '@/lib/storage';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { dashboardKeys } from '@/modules/dashboard/api';
 import { jobCardsKeys } from '@/modules/job-cards/api';
+import { qcHistoryKeys } from '@/modules/qc-history/api';
 import { soDocumentsKeys } from '@/modules/so-documents/api';
+import { soQcStatusKeys } from '@/modules/so-qc-status/api';
+import { tpiKeys } from '@/modules/tpi/api';
 
 export const qcDocumentsKeys = {
   all: ['qc-documents'] as const,
@@ -115,13 +118,17 @@ export function fetchQcDossierUrls(input: QcDossierUrlsInput): Promise<QcDossier
 }
 
 /** Every screen that reads qc_documents: QC Docs + Dossier, SO Documents, the
- *  Job Card's reports, and the home dashboard's "report missing" rows. Used by
+ *  Job Card's reports, the home dashboard's "report missing" rows, and the
+ *  Reports of QC History, the QC Call Register, TPI and SO QC Status (ADR-371). Used by
  *  this PC's saves and by live updates (table-keys.ts) — one list. */
 export const QC_DOCUMENT_VIEWS = [
   qcDocumentsKeys.all,
   soDocumentsKeys.all,
   jobCardsKeys.all,
   dashboardKeys.home(),
+  qcHistoryKeys.all,
+  tpiKeys.all,
+  soQcStatusKeys.all,
 ] as const;
 
 function invalidateQcDocViews(qc: ReturnType<typeof useQueryClient>): void {

@@ -2,11 +2,11 @@
 // all-SOs overview with file counts, then per-SO files grouped by line →
 // category. Backed by the unified file_registry (migration 0055). Files live in
 // the `qc-docs` Storage bucket — the client uploads direct, then registers
-// metadata here. QC docs keep their own qc_documents table and are surfaced
-// read-only via UNION (source='qc', no delete here).
+// metadata here. QC reports are surfaced read-only (source='qc', no delete here):
+// soQcFilesSql below is the one list of them, for the count and for the files.
 
 import { ActivityAction } from '@innovic/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type {
   CreateSoDocumentInput,
   SoDocumentDetailResponse,
@@ -20,6 +20,12 @@ import { requireAnyFormAccess, requireDeleteRight, requireFormAccess } from '../
 import { softDeleteStamp } from '../../lib/audit-trail';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import { newestFirst } from '../../lib/list-order';
+import {
+  currentEntryReportsSql,
+  entryReportDocType,
+  opLogNotCancelledSql,
+} from '../../lib/qc-entry-reports';
+import { qcProcessReportJoin } from '../../lib/qc-process-report';
 import { emitActivityLog } from '../activity-log/service';
 
 // ── Which permission gates this screen ─────────────────────────────────────
@@ -55,6 +61,39 @@ function isoLike(v: unknown): string {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+/**
+ * THE QC files of the company's sales orders (ADR-371), one row per file:
+ *   - every live QC document that is on no QC entry, and
+ *   - the CURRENT reports of every QC entry that is not cancelled, the report
+ *     attached at Submit QC included (its id is the entry's own id).
+ * The overview counts these rows and the detail lists them, so the two agree. A
+ * file's SO is the one saved on it, else the SO of its Job Card's order line.
+ */
+function soQcFilesSql(companyId: string): SQL {
+  return sql`
+    SELECT qd.id, qd.sales_order_id, qd.job_card_id, qd.jc_code_text, qd.category,
+           qd.doc_type, qd.file_name, qd.storage_path, qd.uploaded_by_text, qd.created_at,
+           NULL::text AS operation, false AS is_tpi, NULL::uuid AS slot_id
+      FROM public.qc_documents qd
+     WHERE qd.company_id = ${companyId}::uuid AND qd.deleted_at IS NULL
+       AND qd.op_log_id IS NULL AND qd.sales_order_id IS NOT NULL
+    UNION ALL
+    SELECT COALESCE(ed.id, ol.id), COALESCE(ed.sales_order_id, esol.sales_order_id),
+           COALESCE(ed.job_card_id, ejc.id), COALESCE(ed.jc_code_text, ejc.code),
+           COALESCE(ed.category, 'qc-docs'), ed.doc_type, cr.file_name, cr.storage_path,
+           COALESCE(ed.uploaded_by_text, eu.email), COALESCE(ed.created_at, ol.created_at),
+           ejo.operation, ol.is_tpi, cr.slot_id
+      FROM public.op_log ol
+      JOIN public.jc_ops ejo ON ejo.id = ol.jc_op_id
+      LEFT JOIN public.job_cards ejc ON ejc.id = ejo.job_card_id AND ejc.deleted_at IS NULL
+      LEFT JOIN public.sales_order_lines esol ON esol.id = ejc.source_so_line_id
+      LEFT JOIN public.users eu ON eu.id = ol.created_by
+     CROSS JOIN LATERAL (${currentEntryReportsSql('ol')}) cr
+      LEFT JOIN public.qc_documents ed ON ed.id = cr.doc_id
+     WHERE ol.company_id = ${companyId}::uuid AND ol.log_type = 'qc'
+       AND ${opLogNotCancelledSql('ol')}`;
+}
+
 /** All-SOs overview table (legacy L19499-19513): per-SO active file count +
  *  size, archived count, and a read-only QC-doc count. */
 export async function listSoDocumentOverview(
@@ -85,10 +124,10 @@ export async function listSoDocumentOverview(
         GROUP BY sales_order_id
       ) fa ON fa.sales_order_id = so.id
       LEFT JOIN (
-        SELECT sales_order_id, COUNT(*) AS cnt
-        FROM public.qc_documents
-        WHERE company_id = ${companyId}::uuid AND deleted_at IS NULL AND sales_order_id IS NOT NULL
-        GROUP BY sales_order_id
+        SELECT q.sales_order_id, COUNT(*) AS cnt
+        FROM (${soQcFilesSql(companyId)}) q
+        WHERE q.sales_order_id IS NOT NULL
+        GROUP BY q.sales_order_id
       ) qd ON qd.sales_order_id = so.id
       WHERE so.company_id = ${companyId}::uuid AND so.deleted_at IS NULL
       ORDER BY ${newestFirst('so')}
@@ -174,23 +213,28 @@ export async function getSoDocumentDetail(
       `),
     );
 
-    // QC docs for the SO (read-only). Linked to a line via their JC's
-    // source_so_line_id when available, else surfaced at SO level.
+    // QC reports for the SO (read-only), the same rows the overview counts. Linked
+    // to a line via their JC's source_so_line_id when available, else surfaced at
+    // SO level.
     const qcRows = rows(
       await tx.execute(sql`
         SELECT
           qd.id, qd.job_card_id AS "jobCardId", qd.jc_code_text AS "jcCodeText",
-          qd.category, qd.doc_type AS "docType", qd.file_name AS "fileName",
+          qd.category,
+          COALESCE(qd.doc_type, pr.report_name,
+                   CASE WHEN qd.is_tpi THEN ${entryReportDocType(true)}::text
+                        ELSE ${entryReportDocType(false)}::text END) AS "docType",
+          qd.file_name AS "fileName",
           qd.storage_path AS "storagePath", qd.uploaded_by_text AS "uploadedByText",
           qd.created_at AS "createdAt",
           sol.id AS "soLineId", sol.line_no AS "soLineNo"
-        FROM public.qc_documents qd
+        FROM (${soQcFilesSql(companyId)}) qd
         LEFT JOIN public.job_cards jc ON jc.id = qd.job_card_id AND jc.deleted_at IS NULL
         LEFT JOIN public.sales_order_lines sol
           ON sol.id = jc.source_so_line_id AND sol.deleted_at IS NULL
-        WHERE qd.company_id = ${companyId}::uuid AND qd.deleted_at IS NULL
-          AND qd.sales_order_id = ${salesOrderId}::uuid
-        ORDER BY qd.created_at DESC
+        ${qcProcessReportJoin(companyId, 'qd.operation', 'pr')}
+        WHERE qd.sales_order_id = ${salesOrderId}::uuid
+        ORDER BY qd.created_at DESC, (qd.slot_id IS NOT NULL), qd.slot_id, qd.id
       `),
     );
 

@@ -14,7 +14,7 @@ import type {
   QcDocument,
 } from '@innovic/shared';
 import { items, jobCards, jobWorkOrderLines, qcDocuments, salesOrderLines } from '../../db/schema';
-import { type AuthContext, withUserContext } from '../../db/with-user-context';
+import { type AuthContext, type DbTransaction, withUserContext } from '../../db/with-user-context';
 import { requireDeleteRight, requireFormAccess } from '../../lib/access';
 import {
   AuthorizationError,
@@ -23,14 +23,21 @@ import {
   ValidationError,
 } from '../../lib/errors';
 import { softDeleteStamp } from '../../lib/audit-trail';
+import { isUniqueViolation } from '../../lib/db-retry';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
 import { polOf } from '../../lib/pol';
+import {
+  newReportSlotIds,
+  opLogNotCancelledSql,
+  orderEntryReports,
+} from '../../lib/qc-entry-reports';
 import { assertCompanyStoragePath } from '../../lib/storage-path';
 import { emitActivityLog } from '../activity-log/service';
+import { lockLiveJcOp } from '../op-entry/qc-op-gate';
 import { QC_DOC_SF_COLUMNS } from './sf-columns';
-import { resolveUploadTarget, sqlOne } from './upload-target';
+import { qcDocumentValues, resolveUploadTarget, sqlOne } from './upload-target';
 
 function requireCompany(user: AuthContext): string {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -290,7 +297,121 @@ export async function listQcDocuments(
   });
 }
 
+const ALREADY_ON_ENTRY = 'This file is already saved on this QC entry. Refresh the page.';
+
+/** The slot an upload on a QC entry takes (ADR-371), worked out under the locks:
+ *  - `additional` = a report of its own: a new id, used for the row and its slot;
+ *  - `replacesKey` = the slot of that file, which must still be the current one;
+ *  - neither (a tab opened before the change) = the main report.
+ *
+ *  Lock order: the JC operation, then the entry. Submit QC and Cancel entry
+ *  (reverse-op-log.ts) lock the operation first too, and the Job Card cancel locks
+ *  the operations before the card, so no two of them can wait for each other. The
+ *  FOR UPDATE on the entry lets one upload at a time decide what is current. */
+async function placeOnQcEntry(
+  tx: DbTransaction,
+  companyId: string,
+  opLogId: string,
+  input: CreateQcDocumentInput,
+): Promise<{ id: string | undefined; reportSlotId: string | null; replaces: string | null }> {
+  const owner = await sqlOne(
+    tx,
+    sql`SELECT ol.jc_op_id FROM public.op_log ol
+        WHERE ol.id = ${opLogId}::uuid AND ol.company_id = ${companyId}::uuid
+          AND ol.log_type = 'qc'`,
+  );
+  if (!owner) throw new ValidationError('QC entry not found. Refresh the page.');
+  await lockLiveJcOp(tx, String(owner['jc_op_id']));
+  await tx.execute(sql`SELECT 1 FROM public.op_log WHERE id = ${opLogId}::uuid FOR UPDATE`);
+
+  // Read AFTER the locks: a cancel or another upload may have saved while we waited.
+  const entry = await sqlOne(
+    tx,
+    sql`SELECT ol.log_no, ol.qc_report_path, ol.created_at, ${opLogNotCancelledSql('ol')} AS live
+        FROM public.op_log ol WHERE ol.id = ${opLogId}::uuid`,
+  );
+  if (entry?.['live'] !== true) {
+    throw new ConflictError(
+      `QC entry ${String(entry?.['log_no'] ?? '')} was cancelled, so no report can be added to it. Refresh the page.`,
+    );
+  }
+  const docs = (await tx.execute(sql`
+    SELECT d.id, d.storage_path, d.file_name, d.report_slot_id, d.created_at,
+           f.created_at AS slot_created_at, COALESCE(u.full_name, u.email) AS by_name
+    FROM public.qc_documents d
+    LEFT JOIN public.qc_documents f ON f.id = d.report_slot_id
+    LEFT JOIN public.users u ON u.id = d.created_by
+    WHERE d.op_log_id = ${opLogId}::uuid AND d.company_id = ${companyId}::uuid
+      AND d.deleted_at IS NULL
+  `)) as unknown as Array<Record<string, unknown>>;
+  const iso = (v: unknown): string => new Date(v as string | Date).toISOString();
+  const files = docs.map((d) => ({
+    key: `qc_document:${String(d['id'])}`,
+    docId: String(d['id']) as string | null,
+    slotId: d['report_slot_id'] == null ? null : String(d['report_slot_id']),
+    slotAt: d['slot_created_at'] == null ? null : iso(d['slot_created_at']),
+    savedAt: iso(d['created_at']),
+    path: String(d['storage_path']),
+    fileName: String(d['file_name']),
+    byName: d['by_name'] == null ? null : String(d['by_name']),
+  }));
+  const mainPath = String(entry['qc_report_path'] ?? '').trim();
+  if (mainPath) {
+    files.push({
+      key: `qc_entry:${opLogId}`,
+      docId: null,
+      slotId: null,
+      slotAt: null,
+      savedAt: iso(entry['created_at']),
+      path: mainPath,
+      fileName: mainPath.split('/').pop() ?? mainPath,
+      byName: null,
+    });
+  }
+  if (files.some((f) => f.path.trim() === input.storagePath.trim())) {
+    throw new ConflictError(ALREADY_ON_ENTRY);
+  }
+
+  if (input.additional) {
+    const id = newReportSlotIds(1)[0]!;
+    return { id, reportSlotId: id, replaces: null };
+  }
+  const ordered = orderEntryReports(files);
+  if (input.replacesKey) {
+    const at = ordered.findIndex((o) => o.file.key === input.replacesKey);
+    const hit = ordered[at];
+    if (!hit?.current) {
+      // The next version up is the file that took its place.
+      const by = hit ? (ordered[at - 1]?.file.byName ?? null) : null;
+      throw new ConflictError(
+        `This report was already replaced${by ? ` by ${by}` : ''}. Refresh the page.`,
+      );
+    }
+    return { id: undefined, reportSlotId: hit.file.slotId, replaces: hit.file.fileName };
+  }
+  const main = ordered.find((o) => o.current && o.file.slotId === null);
+  return { id: undefined, reportSlotId: null, replaces: main?.file.fileName ?? null };
+}
+
 export async function createQcDocument(
+  input: CreateQcDocumentInput,
+  user: AuthContext,
+): Promise<QcDocument> {
+  try {
+    return await saveQcDocument(input, user);
+  } catch (e) {
+    // The unique index of 0289 — the same file twice on one QC entry.
+    if (
+      isUniqueViolation(e) &&
+      (e as { constraint_name?: unknown }).constraint_name === 'qc_documents_op_log_path_uq'
+    ) {
+      throw new ConflictError(ALREADY_ON_ENTRY);
+    }
+    throw e;
+  }
+}
+
+async function saveQcDocument(
   input: CreateQcDocumentInput,
   user: AuthContext,
 ): Promise<QcDocument> {
@@ -303,28 +424,22 @@ export async function createQcDocument(
   }
   assertCompanyStoragePath(input.storagePath, companyId);
   return withUserContext(user, async (tx) => {
+    const slot = input.opLogId ? await placeOnQcEntry(tx, companyId, input.opLogId, input) : null;
     const t = await resolveUploadTarget(tx, companyId, input);
     const inserted = await tx
       .insert(qcDocuments)
       .values({
-        companyId,
-        jobCardId: t.jobCardId,
-        jcCodeText: t.jcCodeText,
-        salesOrderId: t.salesOrderId,
-        soCodeText: t.soCodeText,
-        category: input.category,
-        docType: t.docType,
-        fileName: input.fileName,
-        storagePath: input.storagePath,
-        uploadedByText: user.email ?? null,
-        jcOpId: t.jcOpId,
-        qcOpName: t.qcOpName,
-        soLineId: t.soLineId,
-        jwLineId: t.jwLineId,
-        opLogId: t.opLogId,
-        reportTypeId: t.reportTypeId,
-        createdBy: user.id,
-        updatedBy: user.id,
+        ...qcDocumentValues(t, input, companyId, user),
+        // On a QC entry the newest file of a report is its current one, so the time is
+        // taken now, under the lock: now() is the start of the transaction, which can
+        // be before a save we just waited for.
+        ...(slot
+          ? {
+              ...(slot.id ? { id: slot.id } : {}),
+              reportSlotId: slot.reportSlotId,
+              createdAt: sql`clock_timestamp()`,
+            }
+          : {}),
       })
       .returning({
         ...getTableColumns(qcDocuments),
@@ -338,7 +453,9 @@ export async function createQcDocument(
         entity: 'QcDocument',
         entityId: row.id,
         refId: t.jcCodeText ?? t.soCodeText ?? null,
-        detail: `QC report ${t.docType} uploaded — ${input.fileName}`,
+        detail:
+          `QC report ${t.docType} uploaded — ${input.fileName}` +
+          (slot?.replaces ? ` (replaces ${slot.replaces})` : ''),
       },
       companyId,
       user,

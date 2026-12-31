@@ -14,7 +14,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { QcReportAttach } from '@/components/shared/qc-report-attach';
+import { QcReportsAttach } from '@/components/shared/qc-reports-attach';
+import { useQcReports } from '@/components/shared/use-qc-reports';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { soNoWithInternal } from '@/lib/so-number';
@@ -64,12 +65,11 @@ export function PendingTpi(props: {
   const [organization, setOrganization] = useState('');
   const [certNo, setCertNo] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [qcReportPath, setQcReportPath] = useState<string | null>(null);
-  const [qcReportName, setQcReportName] = useState<string | null>(null);
+  const reports = useQcReports(companyId);
   const [err, setErr] = useState<string | null>(null);
   // ADR-252 — the TPI step's report may be compulsory.
   const qcReportRule = useQcReportRule(o.operation, Number(accept || '0'), o.isLastOp);
-  const qcReportMissing = reportMissingReason(qcReportRule, qcReportPath !== null);
+  const qcReportMissing = reports.notReady ?? reportMissingReason(qcReportRule, reports.hasReport);
 
   async function send(): Promise<void> {
     setErr(null);
@@ -103,7 +103,7 @@ export function PendingTpi(props: {
       tpiOrganization: organization.trim(),
       ...(certNo.trim() ? { tpiCertNo: certNo.trim() } : {}),
       ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
-      ...(qcReportPath ? { qcReportPath, qcReportName } : {}),
+      ...reports.fields,
     };
     try {
       await submit.mutateAsync(input);
@@ -121,8 +121,7 @@ export function PendingTpi(props: {
       setReject('0');
       setCertNo('');
       setRemarks('');
-      setQcReportPath(null);
-      setQcReportName(null);
+      reports.clear();
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not save TPI Inspection. Try again.');
@@ -343,21 +342,10 @@ export function PendingTpi(props: {
           />
 
           {/* Legacy L21429-21433: attach row sits between the details box and the
-              action buttons. QcReportAttach renders the same picker + × Remove. */}
+              action buttons. */}
           <div style={{ marginBottom: 'var(--sp-3)' }}>
-            <QcReportRequiredNote rule={qcReportRule} hasReport={qcReportPath !== null} />
-            <QcReportAttach
-              companyId={companyId}
-              fileName={qcReportName}
-              onUploaded={(path, name) => {
-                setQcReportPath(path);
-                setQcReportName(name);
-              }}
-              onClear={() => {
-                setQcReportPath(null);
-                setQcReportName(null);
-              }}
-            />
+            <QcReportRequiredNote rule={qcReportRule} hasReport={reports.hasReport} />
+            <QcReportsAttach reports={reports} disabled={submit.isPending} />
           </div>
 
           {err ? (

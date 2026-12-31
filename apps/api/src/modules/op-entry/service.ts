@@ -30,6 +30,7 @@ import {
   machines,
   opLog,
   opLogTimeChangeRequests,
+  qcDocuments,
   runningOps,
   salesOrderLines,
   users,
@@ -48,6 +49,7 @@ import { assertJcOpWorkable } from '../../lib/jc-op-hold';
 import { nextOpLogNo } from '../../lib/op-log-no';
 import { polOf, polSql } from '../../lib/pol';
 import { drawingRevOf } from '../../lib/drawing-rev';
+import { newReportSlotIds } from '../../lib/qc-entry-reports';
 import { loadQcProcessReport } from '../../lib/qc-process-report';
 import { assertCompanyStoragePath } from '../../lib/storage-path';
 import {
@@ -64,6 +66,7 @@ import { codeLabel, labelOf, OP_LOG_TYPE_LABEL } from '../../lib/status-labels';
 import { changedByOtherError } from '../../lib/row-lock';
 import { emitActivityLog } from '../activity-log/service';
 import { assertJobCardNotPendingCancel } from '../job-cards/cancel';
+import { qcDocumentValues, resolveUploadTarget } from '../qc-documents/upload-target';
 import { placeQcHoldTx } from '../qc-holds/service';
 import { jcOpRef, logWhen } from './audit';
 import { assertFitsOpQcPending, lockLiveJcOp, openQcOpForEntry } from './qc-op-gate';
@@ -1500,6 +1503,8 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
   // ADR-252 — op_log.qc_report_path is later trusted as proof the company owns
   // the file (QC Dossier download), so it must sit in this company's folder.
   assertCompanyStoragePath(input.qcReportPath, companyId);
+  const extraReports = input.extraReports ?? [];
+  for (const r of extraReports) assertCompanyStoragePath(r.storagePath, companyId);
 
   return withUserContext(user, async (tx) => {
     // The guards and the op row lock, shared with a hold-only save (ADR-340).
@@ -1596,6 +1601,25 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
       })
       .returning();
     const row = inserted[0]!;
+
+    // ADR-371 — every report after the first one, each its own report of the entry.
+    // Same transaction: the entry and all its reports are saved, or nothing is.
+    if (extraReports.length > 0) {
+      const category = 'qc-docs' as const;
+      const target = await resolveUploadTarget(tx, companyId, {
+        ...extraReports[0]!,
+        category,
+        opLogId: row.id,
+      });
+      const ids = newReportSlotIds(extraReports.length); // ascending = the order picked
+      await tx.insert(qcDocuments).values(
+        extraReports.map((r, i) => ({
+          ...qcDocumentValues(target, { ...r, category }, companyId, user),
+          id: ids[i]!,
+          reportSlotId: ids[i]!,
+        })),
+      );
+    }
 
     // Look up JC code once — used for cascade audit, OP_QC audit detail, and
     // the auto-NC code prefix (T-040e).
@@ -1743,6 +1767,7 @@ export async function submitQcLog(input: SubmitQcLogInput, user: AuthContext): P
             `${input.rejectQty} deviated (${row.logNo}, ${logWhen(input.logDate, input.logTime)})` +
             (tpiPart === ' — ' ? '' : tpiPart) +
             (raisedNc ? `; ${raisedNc.ncCode} raised` : '') +
+            (extraReports.length > 0 ? `; ${extraReports.length + 1} reports attached` : '') +
             (input.remarks?.trim() ? ` — QC Remarks: ${input.remarks.trim()}` : ''),
         },
         companyId,

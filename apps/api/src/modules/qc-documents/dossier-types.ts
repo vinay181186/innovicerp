@@ -56,6 +56,10 @@ export interface DossierDocRow {
   source: Exclude<QcDossierFileSource, 'qc_entry'>;
   id: string;
   opLogId: string | null;
+  /** ADR-371: which report of the entry (null = the main one), and when that
+   *  report's first file was saved. */
+  reportSlotId: string | null;
+  slotCreatedAt: string | null;
   jcOpId: string | null;
   jobCardId: string | null;
   jcCodeText: string | null;
