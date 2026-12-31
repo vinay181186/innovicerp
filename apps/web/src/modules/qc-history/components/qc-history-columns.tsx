@@ -10,7 +10,7 @@ import {
   SHIFT_LABELS,
   opSrNo,
 } from '@innovic/shared';
-import { QcReportLink } from '@/components/shared/qc-report-attach';
+import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { createdByColumn, leadColumns, type DataTableColumn } from '@/ui/data';
 
@@ -210,12 +210,7 @@ export function qcEntryColumns(firstRowNo: number): DataTableColumn<QcHistoryLog
       kind: 'code',
       header: 'Report',
       stopRowClick: true,
-      render: (l) =>
-        l.qcReportPath ? (
-          <QcReportLink path={l.qcReportPath} name={l.qcReportName} label="Report" />
-        ) : (
-          '—'
-        ),
+      render: (l) => <QcReportsCell row={l} />,
     },
     createdByColumn<QcHistoryLogRow>({
       createdByName: (l) => l.createdByName,

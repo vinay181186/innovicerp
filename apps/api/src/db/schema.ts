@@ -8201,6 +8201,11 @@ export const qcDocuments = pgTable(
     reportTypeId: uuid('report_type_id').references((): AnyPgColumn => reportTypes.id, {
       onDelete: 'set null',
     }),
+    // ADR-371 (migration 0289) — which report of the QC entry this file is a version
+    // of: NULL = the main report, an added report = its own first file's id. No FK:
+    // the first file can be deleted while later versions live. Rule and readers:
+    // lib/qc-entry-reports.ts.
+    reportSlotId: uuid('report_slot_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: uuid('created_by')
       .notNull()
@@ -8233,6 +8238,10 @@ export const qcDocuments = pgTable(
     index('qc_documents_op_log_idx')
       .on(t.opLogId)
       .where(sql`${t.deletedAt} is null`),
+    // ADR-371 (0289) — the same stored file is never twice on one QC entry.
+    uniqueIndex('qc_documents_op_log_path_uq')
+      .on(t.opLogId, t.storagePath)
+      .where(sql`${t.deletedAt} is null and ${t.opLogId} is not null`),
     index('qc_documents_company_so_idx')
       .on(t.companyId, t.salesOrderId)
       .where(sql`${t.deletedAt} is null`),

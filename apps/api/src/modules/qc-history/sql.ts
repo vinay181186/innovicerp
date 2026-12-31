@@ -13,6 +13,7 @@ import { likeEscape } from '../../lib/list-query';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
 import { soOrJwCodeSql } from '../../lib/order-code';
 import { polSql } from '../../lib/pol';
+import { entryReportsJsonSql, toEntryReports } from '../../lib/qc-entry-reports';
 import { CLIENT_PO_NO_SQL } from './register-facts';
 
 export function dateLike(v: unknown): string {
@@ -150,6 +151,7 @@ export const LOGS_SELECT = sql`
   ol.operator_name AS "inspector", ${OP_LOG_QC_REMARKS} AS "remarks",
   ol.log_no AS "logNo", jo.qc_call_date AS "qcCallDate",
   ol.qc_report_path AS "qcReportPath", ol.qc_report_name AS "qcReportName",
+  ${entryReportsJsonSql('ol')} AS "reports",
   ol.created_at AS "createdAt", ${createdByNameSql(sql`ol.created_by`)} AS "createdByName"`;
 
 export const LOGS_ORDER = sql`ol.log_date DESC, ol.id DESC`;
@@ -243,6 +245,7 @@ export function toLogRow(r: Raw): QcHistoryLogRow {
     qcCallDate: r['qcCallDate'] != null ? dateLike(r['qcCallDate']) : null,
     qcReportPath: s(r['qcReportPath']),
     qcReportName: s(r['qcReportName']),
+    reports: toEntryReports(r['reports']),
     createdAt: tsOrNull(r['createdAt']),
     createdByName: s(r['createdByName']),
   };

@@ -8,6 +8,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 - Partly replaced: 168
 - Replaced: 29
 - Finished work: 2
+- Proposed: 1
 
 <!-- prettier-ignore -->
 | ADR | Topic | Subject | Rev | Decided | Status | Replaced by |
@@ -371,6 +372,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-367](ADR-367-erp-runs-on-our-own-server.md) | Hosting and backup | ERP runs on our own server | R1 | 29-12-2026 | Latest |  |
 | [ADR-368](ADR-368-vendor-return-uses-the-original-po.md) | Outsourcing (OSP) | Vendor return uses the original PO | R5 | 29-12-2026 | Latest |  |
 | [ADR-369](ADR-369-plan-all-pending-lines.md) | Planning | Plan all pending lines of an order in one save | R0 | 31-12-2026 | Latest |  |
+| [ADR-371](ADR-371-several-qc-reports.md) | QC | Several reports on one QC entry | R2 | 31-12-2026 | Proposed |  |
 
 ## Numbers with no decision file
 

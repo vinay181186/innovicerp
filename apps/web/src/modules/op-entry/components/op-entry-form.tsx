@@ -17,7 +17,8 @@ import { fmtOpSrNo, opSrNo } from '@innovic/shared';
 import { AlertTriangle, Loader2, Play, PackagePlus, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { QcReportAttach } from '@/components/shared/qc-report-attach';
+import { QcReportsAttach } from '@/components/shared/qc-reports-attach';
+import { useQcReports } from '@/components/shared/use-qc-reports';
 import { SearchableSelect } from '@/ui/forms';
 import { effectiveFormPerms, useMyAccess } from '@/lib/access-control';
 import { todayIst } from '@/lib/date';
@@ -191,9 +192,8 @@ export function OpEntryForm({
   const [operatorId, setOperatorId] = useState<string | undefined>(undefined);
   const [remarks, setRemarks] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  // QC report attachment (migration 0043) — only used on the QC sub-form.
-  const [qcReportPath, setQcReportPath] = useState<string | null>(null);
-  const [qcReportName, setQcReportName] = useState<string | null>(null);
+  // The QC reports of this entry (ADR-371) — only used on the QC sub-form.
+  const reports = useQcReports(companyId);
   // D4a (owner rule 2026-10-31): a middle-stage entry saved WITHOUT its
   // optional (Last Stage Only) report — holds the box open on a note with the
   // upload-later link instead of closing straight away.
@@ -428,7 +428,7 @@ export function OpEntryForm({
   // dedicated QC op has a QC process behind it; the server applies the rule
   // only when opType === 'qc' (a process op with qc_required expects none).
   const qcReportRule = useQcReportRule(op.operation, Number(qty || '0'), op.isLastOp, isQcOp);
-  const qcReportMissing = reportMissingReason(qcReportRule, qcReportPath !== null);
+  const qcReportMissing = reports.notReady ?? reportMissingReason(qcReportRule, reports.hasReport);
   const noQcPending = isQcBearing && op.qcPending <= 0;
   const isQcPending = op.computedStatus === 'qc_pending';
   const noAvailable = op.available <= 0;
@@ -513,6 +513,10 @@ export function OpEntryForm({
     // one of the two is above zero", checked just below.
     const chosenShift = requireMandatory({ qtyRequired: false, personLabel: 'Inspected By' });
     if (!chosenShift) return;
+    if (reports.notReady) {
+      setErrorMessage(reports.notReady);
+      return;
+    }
     const qtyNum = Number(qty || '0');
     const rejNum = Number(rejectQty || '0');
     if (!Number.isInteger(qtyNum) || qtyNum < 0 || !Number.isInteger(rejNum) || rejNum < 0) {
@@ -539,11 +543,11 @@ export function OpEntryForm({
       ...(operatorId ? { operatorId } : {}),
       ...(operatorName.trim() ? { operatorName: operatorName.trim() } : {}),
       ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
-      ...(qcReportPath ? { qcReportPath, qcReportName } : {}),
+      ...reports.fields,
     };
     try {
       await submitQc.mutateAsync(input);
-      const skippedOptionalReport = qtyNum > 0 && !qcReportPath && qcReportRule.optionalHere;
+      const skippedOptionalReport = qtyNum > 0 && !reports.hasReport && qcReportRule.optionalHere;
       setQty('');
       if (skippedOptionalReport) setReportLater(qcReportRule.reportName ?? 'QC');
       else {
@@ -552,8 +556,7 @@ export function OpEntryForm({
       }
       setRejectQty('');
       setRemarks('');
-      setQcReportPath(null);
-      setQcReportName(null);
+      reports.clear();
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Could not save the inspection. Try again.',
@@ -994,19 +997,8 @@ export function OpEntryForm({
               </div>
             </div>
             <div style={{ marginTop: 10 }}>
-              <QcReportRequiredNote rule={qcReportRule} hasReport={qcReportPath !== null} />
-              <QcReportAttach
-                companyId={companyId}
-                fileName={qcReportName}
-                onUploaded={(path, name) => {
-                  setQcReportPath(path);
-                  setQcReportName(name);
-                }}
-                onClear={() => {
-                  setQcReportPath(null);
-                  setQcReportName(null);
-                }}
-              />
+              <QcReportRequiredNote rule={qcReportRule} hasReport={reports.hasReport} />
+              <QcReportsAttach reports={reports} disabled={submitQc.isPending} />
             </div>
             {/* One notice slot, below the fields and above the buttons. */}
             {blockedBanner}

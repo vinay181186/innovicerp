@@ -182,6 +182,18 @@ export function lineRows(line: QcDossierLine, folderName?: string): DossierRow[]
   return rows;
 }
 
+/** Row keys of the first file shown of each QC entry: its "Add report" sits there. */
+export function firstFileRowKeys(rows: readonly DossierRow[]): ReadonlySet<string> {
+  const entries = new Set<string>();
+  const keys = new Set<string>();
+  for (const r of rows) {
+    if (r.kind !== 'file' || !r.entry || entries.has(r.entry.opLogId)) continue;
+    entries.add(r.entry.opLogId);
+    keys.add(r.key);
+  }
+  return keys;
+}
+
 /** Rows for files that trace to no line. */
 export function unlinkedRows(files: QcDossierFile[]): DossierRow[] {
   return files.map((file) => ({

@@ -6,6 +6,7 @@
 
 import type { SoQcLine } from '@innovic/shared';
 import { QcReportLink } from '@/components/shared/qc-report-attach';
+import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
 
@@ -158,11 +159,7 @@ function TpiDetailTable({ l }: { l: SoQcLine }): React.JSX.Element {
                 </span>
               </td>
               <td className="td-ctr">
-                {t.qcReportPath ? (
-                  <QcReportLink path={t.qcReportPath} name={t.qcReportName} label="Report" />
-                ) : (
-                  '—'
-                )}
+                <QcReportsCell row={t} />
               </td>
             </tr>
           ))}
