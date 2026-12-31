@@ -104,6 +104,13 @@ export const createQcDocumentInputSchema = z
     opLogId: z.string().uuid().optional(),
     /** ADR-252 — the Report Type (folder). Required unless opLogId names one. */
     reportTypeId: z.string().uuid().optional(),
+    /** ADR-371: with opLogId, add this file as one more report of the entry. */
+    additional: z.boolean().optional(),
+    /** ADR-371: with opLogId, the Dossier file (QcDossierFile.key) this one replaces.
+     *  Refused when that file is no longer the current version of its report.
+     *  Neither this nor `additional` = a tab opened before the change: the file
+     *  replaces the entry's first report, as it always did. */
+    replacesKey: z.string().max(80).optional(),
     /** ADR-252 — the order line (POL folder) for a report with no QC entry,
      *  e.g. a customer certificate. Exactly one of the two, or neither when a
      *  jobCardId is sent (the server takes the card's line). */
@@ -115,6 +122,12 @@ export const createQcDocumentInputSchema = z
   })
   .refine((i) => !(i.soLineId && i.jwLineId), {
     message: 'A report belongs to one order line',
+  })
+  .refine((i) => i.opLogId || !(i.additional || i.replacesKey), {
+    message: 'Only a report of a QC entry can be added to or replaced',
+  })
+  .refine((i) => !(i.additional && i.replacesKey), {
+    message: 'Add a report or replace one, not both',
   });
 export type CreateQcDocumentInput = z.infer<typeof createQcDocumentInputSchema>;
 
@@ -243,7 +256,8 @@ export interface QcDossierFile {
   /** ISO timestamp. */
   uploadedAt: string;
   jcCode: string | null;
-  /** Newest file of its QC entry (older ones are earlier revisions, D4). */
+  /** The latest version of its report. An entry can have several current reports;
+   *  only a file that was replaced is an earlier version (ADR-371). */
   current: boolean;
 }
 
@@ -270,7 +284,8 @@ export interface QcDossierEntry {
    *  report_missing entry with false shows "not uploaded (optional)", not red. */
   reportMandatory: boolean;
   state: QcEntryReportState;
-  /** Newest first. */
+  /** Report by report in the order they were added, the first one on top; under
+   *  each report its earlier versions, newest first (ADR-371). */
   files: QcDossierFile[];
 }
 

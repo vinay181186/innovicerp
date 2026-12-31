@@ -17,6 +17,7 @@
 // (migration 0043 columns).
 
 import { z } from 'zod';
+import { qcEntryReportSchema } from './qc-entry-report';
 
 export const soQcSelectorSchema = z.object({
   id: z.string().uuid(),
@@ -99,6 +100,9 @@ export const soQcTpiDetailSchema = z.object({
   // QC report attachment (migration 0043) on the TPI op_log entry.
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-371: every current report of the entry, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
 });
 export type SoQcTpiDetail = z.infer<typeof soQcTpiDetailSchema>;
 

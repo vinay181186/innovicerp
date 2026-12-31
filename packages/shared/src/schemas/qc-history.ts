@@ -5,6 +5,7 @@
 // v_jc_op_status. No migration.
 
 import { z } from 'zod';
+import { qcEntryReportSchema } from './qc-entry-report';
 import type { IncomingQcCompletedRow, IncomingQcPendingRow } from './incoming-qc';
 import { sfRawParamSchema } from './list-query';
 import { type QcHold, qcHoldsField } from './qc-hold';
@@ -114,6 +115,9 @@ export const qcHistoryLogRowSchema = z.object({
   // inspector attached a report (legacy L4216 📎 download link).
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-371: every current report of the entry, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
   /** ADR-261 lead Created On — the QC log row's own created_at (op_log). */
   createdAt: z.string().nullable().default(null),
   /** Created By (ADR-261 rev): name of the user who entered the SAME record as createdAt (full name, else e-mail before @); null when unknown. */

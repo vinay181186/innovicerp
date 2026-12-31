@@ -12,6 +12,7 @@
 //   - query: filter params for the lists.
 
 import { z } from 'zod';
+import { extraQcReportsInputSchema } from './qc-entry-report';
 import { sfRawParamSchema } from './list-query';
 import { OP_LOG_CHANGE_STATUSES } from '../enums/op-log-change-status';
 import { OP_LOG_TYPES } from '../enums/op-log-type';
@@ -649,13 +650,27 @@ export const submitQcLogInputSchema = z
     // Mirrors legacy _qcdAttachReport / _tpiAttachReport (HTML L4180 / L21492).
     qcReportPath: z.string().nullable().optional(),
     qcReportName: z.string().nullable().optional(),
+    /** ADR-371: every report after the first one (qcReportPath). Saved in the same
+     *  transaction as the entry. Left out by a browser tab opened before the change. */
+    extraReports: extraQcReportsInputSchema.optional(),
     // ADR-340 — hold pieces in the same save. Hold only = POST /qc-holds.
     ...qcHoldInputFields,
   })
   .refine(qcHoldReasonGiven, QC_HOLD_REASON_ISSUE)
   .refine((i) => i.qty + i.rejectQty > 0, {
     message: 'Enter accepted qty and/or deviated qty (legacy line 3895)',
-  });
+  })
+  .refine((i) => !i.extraReports?.length || Boolean(i.qcReportPath?.trim()), {
+    message: 'Send the first report as qcReportPath',
+    path: ['extraReports'],
+  })
+  .refine(
+    (i) => {
+      const paths = [i.qcReportPath, ...(i.extraReports ?? []).map((r) => r.storagePath)];
+      return !i.extraReports?.length || new Set(paths).size === paths.length;
+    },
+    { message: 'The same report is attached twice. Remove one of them.', path: ['extraReports'] },
+  );
 export type SubmitQcLogInput = z.infer<typeof submitQcLogInputSchema>;
 
 // OSP auto-PR generation (ADR-039). Mirror of legacy _autoGenerateOspPR
