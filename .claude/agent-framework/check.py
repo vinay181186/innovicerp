@@ -35,8 +35,8 @@ def check_agent(name):
 
     env = bp.RulesSource()
     goals_text = open(os.path.join(HERE, "agents", name, "goals.md"), encoding="utf8").read()
-    copied = [l for l in goals_text.splitlines() if len(l.strip()) >= 60 and l.strip() in env.claude_md]
-    ok("goals.md copies no CLAUDE.md text", not copied, "; ".join(copied)[:200])
+    copied = [l for l in goals_text.splitlines() if len(l.strip()) >= 60 and l.strip() in env.guide]
+    ok("goals.md copies no the build guide text", not copied, "; ".join(copied)[:200])
 
     # line map covers every line of the agent's current .md exactly once
     lm = os.path.join(HERE, "agents", name, "line-map.md")
@@ -66,8 +66,8 @@ def check_built(name):
        open(built, encoding="utf8", newline="").read() == fresh, "rebuild with --install")
     ok("two builds give the same text", bp.agent_file(name) == fresh)
     env = bp.RulesSource()
-    ok("stamp = CLAUDE.md + _house-rules.md on origin/test",
-       f"RULES-STAMP: claude={env.claude_blob} house={env.house_blob}" in fresh)
+    ok("stamp = the build guide + _house-rules.md on origin/test",
+       f"RULES-STAMP: guide={env.guide_blob} house={env.house_blob}" in fresh)
     ok("frontmatter first (Claude Code can load it)", fresh.startswith("---\nname: " + name + "\n"))
     ok("no task card inside (it comes from the brief)", "TASK CARD:" not in fresh)
     cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
@@ -97,7 +97,7 @@ def check_built(name):
     ok("guard starts the fresh built file", guard_says(os.path.dirname(built)) == "ALLOW")
     tmp = tempfile.mkdtemp(dir=HERE)     # inside the repo, so git sees origin/test
     try:
-        old = fresh.replace(f"claude={env.claude_blob}", "claude=" + "0" * 40)
+        old = fresh.replace(f"guide={env.guide_blob}", "guide=" + "0" * 40)
         open(os.path.join(tmp, f"{name}.md"), "w", encoding="utf8").write(old)
         ok("guard refuses a stale stamp (RULES STALE)", guard_says(tmp) == "BLOCK")
     finally:
@@ -113,7 +113,7 @@ def check_mcp():
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 20}}},
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "erp_rule", "arguments": {"section": 99}}},
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "naming_lookup", "arguments": {"words": "drawing rev"}}},
-            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "page_lookup", "arguments": {"name": "Vendors"}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "code_map", "arguments": {"ask": "job card edit", "worktree": os.path.abspath(os.path.join(HERE, "..", ".."))}}},
             {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "find_writers", "arguments": {"field": "approvedQty"}}},
             {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "rm_rf", "arguments": {}}}]
     r = subprocess.run([sys.executable, os.path.join(HERE, "mcp_server.py")], capture_output=True, text=True, encoding="utf8",
@@ -128,7 +128,7 @@ def check_mcp():
     ok("erp_rule 20 returns §20 from origin/test", "Section 20" in text(3) and "origin/test" in text(3))
     ok("erp_rule 99 is an error, not a crash", out[4]["result"]["isError"] is True)
     ok("naming_lookup finds a row", "row(s) in docs/NAMING.md" in text(5))
-    ok("page_lookup puts the named page first", "page_name: Vendors" in text(6).split("\n\n")[1])
+    ok("code_map answers for the named worktree", "/job-cards/$id/edit" in text(6) and "updateJobCardTx" in text(6), text(6)[:200])
     ok("find_writers searches code, not migrations", "line(s) mention" in text(7) and "/migrations/" not in text(7))
     ok("unknown tool refused", "error" in out[8])
 
@@ -137,14 +137,14 @@ def check_refusals():
     print("--- refusals (never build with half the rules)")
     env = bp.RulesSource()
     try:
-        env.claude_section(99); ok("missing CLAUDE.md section refused", False, "built anyway")
+        env.guide_section(99); ok("missing the build guide section refused", False, "built anyway")
     except bp.BuildError as e:
-        ok("missing CLAUDE.md section refused", "Section 99" in str(e))
-    env.claude_md = env.claude_md.replace("## Section 24 —", "## Section 24 renamed")
+        ok("missing the build guide section refused", "Section 99" in str(e))
+    env.guide = env.guide.replace("## Section 24 —", "## Section 24 renamed")
     try:
-        env.claude_section(24); ok("renamed CLAUDE.md heading refused", False, "built anyway")
+        env.guide_section(24); ok("renamed the build guide heading refused", False, "built anyway")
     except bp.BuildError:
-        ok("renamed CLAUDE.md heading refused", True)
+        ok("renamed the build guide heading refused", True)
     try:
         env.house_section("NO SUCH RULE"); ok("missing house-rules section refused", False, "built anyway")
     except bp.BuildError:

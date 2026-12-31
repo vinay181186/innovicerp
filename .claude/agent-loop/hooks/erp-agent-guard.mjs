@@ -39,7 +39,7 @@ const OWN = {
   'legacy-page-refactor': { allow: ['apps/web/src/'] },
   'form-behaviour': { allow: ['apps/web/src/'] },
   'erp-backend': { allow: ['apps/api/'] },
-  // page-open.spec.ts is the release script's safety check (CLAUDE.md §23) — erp-test may not weaken it (2026-12-01).
+  // page-open.spec.ts is the release script's safety check (docs/BUILD-GUIDE.md §23) — erp-test may not weaken it (2026-12-01).
   'erp-test': { allow: ['apps/web/e2e/'], deny: ['apps/web/e2e/page-open.spec.ts'] },
   'page-registry-builder': { allow: ['docs/page-registry.yaml'] },
   'erp-work-orchestrator': { allow: ['docs/page-registry.yaml'] },
@@ -130,21 +130,21 @@ function branchOf(dir) {
 
 // ---------- fresh rules (step 2, owner 2026-12-01) ----------
 // An agent file BUILT by .claude/agent-framework/build_prompt.py carries a RULES-STAMP line: the git
-// blob ids of CLAUDE.md and _house-rules.md it was built from. If origin/test has a different
+// blob ids of docs/BUILD-GUIDE.md and _house-rules.md it was built from. If origin/test has a different
 // version, the agent would run on old rules → refuse until it is rebuilt. Hand-written agent files
 // (no stamp) are not checked. Any error (no git, no ref) → allow.
 function staleRules(type) {
   try {
     const dir = process.env.ERP_GUARD_AGENTS_DIR || path.join(HOME, '.claude', 'agents');
     const text = fs.readFileSync(path.join(dir, `${type}.md`), 'utf8');
-    const m = text.match(/RULES-STAMP:\s*claude=([0-9a-f]{7,40})\s+house=([0-9a-f]{7,40})/);
+    const m = text.match(/RULES-STAMP:\s*(?:guide|claude)=([0-9a-f]{7,40})\s+house=([0-9a-f]{7,40})/);
     if (!m) return '';
-    const out = execFileSync('git', ['-C', fs.realpathSync(dir), 'rev-parse', 'origin/test:CLAUDE.md',
+    const out = execFileSync('git', ['-C', fs.realpathSync(dir), 'rev-parse', 'origin/test:docs/BUILD-GUIDE.md',
       'origin/test:.claude/agents/_house-rules.md'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
       .trim().split(/\s+/);
     if (out.length !== 2) return '';
     const bad = [];
-    if (!out[0].startsWith(m[1])) bad.push('CLAUDE.md');
+    if (!out[0].startsWith(m[1])) bad.push('docs/BUILD-GUIDE.md');
     if (!out[1].startsWith(m[2])) bad.push('_house-rules.md');
     return bad.join(' and ');
   } catch { return ''; }

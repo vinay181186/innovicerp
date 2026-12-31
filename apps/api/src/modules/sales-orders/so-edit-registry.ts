@@ -363,8 +363,10 @@ export const soEditRegistryEntry: DocEditRegistryEntry = {
           isNull(salesOrderLines.deletedAt),
         ),
       )
-      .orderBy(asc(salesOrderLines.lineNo))
+      // Locked in id order, as the cancel and the plan batch do (ADR-369).
+      .orderBy(asc(salesOrderLines.id))
       .for('update');
+    lineRows.sort((a, b) => a.lineNo - b.lineNo);
     // Lots are written only under the header lock held above.
     const milestones = await tx
       .select()

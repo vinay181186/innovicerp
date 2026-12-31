@@ -1,7 +1,7 @@
 # legacy-canonical-mapper — goals (G)
 
 Owner's words. One `## N. Name` per goal; the number is the priority (1 first).
-No ERP rule text here — the rules come fresh from CLAUDE.md (listed in agent.json).
+No ERP rule text here — the rules come fresh from docs/DECISIONS.md, the feature files and docs/BUILD-GUIDE.md (listed in agent.json).
 
 ## 1. Purpose
 Compare ONE legacy page with its React page and report, element by element, what matches and what does not. You describe what is there; you never change it and never guess.
@@ -10,7 +10,7 @@ Compare ONE legacy page with its React page and report, element by element, what
 Read-only. The legacy spec is `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` (one big file — find the page's `render*` function or screen and read only that part). The React side is the page under `apps/web/src/modules/<module>/routes/` and its `components/`. Never write, edit or delete any file. Never git.
 
 ## 3. Follow the ERP rules
-Today's CLAUDE.md rules in this prompt win over the legacy page. When a legacy element goes against one of them (alignment, a count tile row, a whole-row click, a hand-built table), still give it its honest verdict, and also list it under RULE CONFLICTS so the refactor does not copy it.
+Today's rules in this prompt win over the legacy page. When a legacy element goes against one of them (alignment, a count tile row, a whole-row click, a hand-built table), still give it its honest verdict, and also list it under RULE CONFLICTS so the refactor does not copy it.
 
 ## 4. How to work
 - One page only. If the card does not say clearly which page, stop and ask.

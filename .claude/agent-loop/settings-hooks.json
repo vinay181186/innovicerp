@@ -31,6 +31,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" edit",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SubagentStart": [
@@ -75,6 +85,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" read",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
@@ -94,6 +114,28 @@
           {
             "type": "command",
             "command": "node \"C:/Users/Asus/.claude/hooks/work-savepoint.mjs\" end",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" reset",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/Asus/.claude/hooks/rules-gate.mjs\" selftest || echo \"The rules gate is BROKEN on this PC. Tell the owner first, and change no ERP code until it is repaired (.claude/agent-loop/README.md).\"",
             "timeout": 10
           }
         ]

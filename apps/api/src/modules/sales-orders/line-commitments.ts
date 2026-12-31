@@ -11,7 +11,7 @@
 // instead of slipping in between the check and the write.
 
 import { isBomPartPlan } from '@innovic/shared';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   bomMasterLines,
   customerDispatchLines,
@@ -96,6 +96,8 @@ export async function readSoLineCommitments(
         isNull(salesOrderLines.deletedAt),
       ),
     )
+    // Id order, as the cancel and the plan batch lock them (ADR-369).
+    .orderBy(asc(salesOrderLines.id))
     .for('update');
   if (lines.length === 0) return out;
 

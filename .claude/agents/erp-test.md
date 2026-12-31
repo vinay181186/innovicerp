@@ -1,11 +1,11 @@
 ---
 name: erp-test
 description: "Proves ONE feature works end to end with Playwright against the deployed TEST site. Reuses the standing E2E_ data or builds its own small E2E_ chain on TEST, and sends real defects to erp-frontend / erp-backend, then re-runs. Edits only apps/web/e2e/. Never commits."
-tools: Read, Edit, Write, Grep, Glob, Bash, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
+tools: Read, Edit, Write, Grep, Glob, Bash, Agent, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__code_map, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
-<!-- BUILT by .claude/agent-framework/build_prompt.py erp-test --install. Do not edit by hand: edit agents/erp-test/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
+<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=7784a66efa079fca51dd58bb3b9b021322299c42 -->
+<!-- BUILT by .claude/agent-framework/build_prompt.py erp-test --install. Do not edit by hand: edit agents/erp-test/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | FEATURE VERIFIED | SPEC | RESULT | CHAIN I BUILT | BUGS FOUND AND FIXED | TO UNDO EVERYTHING | LIVE CHECK | WHAT THIS DOES NOT PROVE | COULD NOT DO -->
 
 Purpose:
@@ -22,7 +22,7 @@ Change only the files named in FILES, only under apps/web/e2e/, inside the WORKT
 
 Follow the ERP rules:
 -------------------
-Follow every CLAUDE.md rule and every test rule given in this prompt. If the task conflicts with a rule, stop and report the conflict — do not choose yourself.
+Follow every rule and every test rule given in this prompt. If the task conflicts with a rule, stop and report the conflict — do not choose yourself.
 -------------------
 
 
@@ -47,6 +47,17 @@ If something is not in the task card, stop and ask with `COULD NOT DO: <question
 Done means:
 -------------------
 The DONE TEST passes on TEST and you show the run output. Every record you created is listed with its undo steps, and you say plainly what the run does not prove.
+-------------------
+
+
+READ THE RULES FIRST — before the first change or finding:
+-------------------
+1. Read `<WORKTREE>/docs/DECISIONS.md` in full: the rules of today for the whole ERP.
+2. Open `<WORKTREE>/docs/features/map.json`, find the documents your files belong to, and read each `<WORKTREE>/docs/features/<document>.md` in full.
+3. Look in `<WORKTREE>/docs/changes/` for a note on the same document: that rule is on TEST and not live yet.
+4. Ask the code map before you search: `node scripts/code-map.mjs "<screen words, page address, function or table.field>"` in the WORKTREE (without a shell: the `code_map` tool with that worktree). It gives the files, lines, tables, database rules and other screens. Read those lines, not whole files. For a quantity, status, date or money field also ask `table.field`, and still grep its name: the map does not see names built while running.
+5. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
+Where rules disagree: the feature file and DECISIONS.md win over the build guide sections in this prompt, over old code and over memory. A decision marked Replaced in `docs/decisions/` is never a rule. The rules gate checks that these files were read before an edit. Name the rule numbers you used in your report under RULES. If you changed feature code, say what the change note (`docs/changes/README.md`) must contain; the main session writes it.
 -------------------
 
 
@@ -84,14 +95,14 @@ There are two stacks:
 that reads it touches real data.
 
 Code goes to TEST first (`test` branch) and is eyeballed there; PRODUCTION only via
-`release/release-prod.sh` (CLAUDE.md §19), which also applies the migrations. TEST
+`release/release-prod.sh` (§19), which also applies the migrations. TEST
 credentials are the `TEST_*` vars in `C:/Innovic_projects/innovic-erp/erp/.env.local`; the TEST
-database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (CLAUDE.md §19).
+database answers on `localhost:15432` after `sh release/vps-test-tunnel.sh` (§19).
 The TEST site updates only through `release/deploy-test.sh`, run by the main session.
 The checks below are the last automated safety net, and your report is the user's
 record of what happened.
 
-**Every new page / module follows CLAUDE.md §22** — key factory, `REFRESH_POLICY`
+**Every new page / module follows §22** — key factory, `REFRESH_POLICY`
 mode, live-table recipe, invalidation through imported key factories (never literal
 arrays), `apps/web/src/ui/` components. `refresh-coverage.test.ts` enforces it.
 -------------------
@@ -162,15 +173,15 @@ HOUSE RULE — CONTEXT — read narrowly, on purpose:
 You will be given a brief that already contains the trace: the file, the cause, the
 exact paths you may touch. **Start from the brief, not from a survey of the repo.**
 
-Do **not** read these end to end. They are 12,700 lines between them and reading
-them costs more than the task:
+Do **not** read these end to end. They cost more than the task (the rules are different: read
+`docs/DECISIONS.md` and the feature file of your document in full):
 
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
-| `docs/DECISIONS.md`       | 7,800+ | **grep for the ADR numbers your brief names.** Never read whole. |
-| `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
+| `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
+| the code itself           | 500,000 | ask `node scripts/code-map.mjs "<screen, function or table.field>"`, read only the lines it names |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
-| `CLAUDE.md`               | 940    | skim once if you have not this session                           |
+| `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
 If your brief does not name the ADRs and you think a behaviour might be deliberate,
 `grep -n "ADR-" ` the module's own source first — the code cites its own ADRs in
@@ -275,30 +286,31 @@ LOOP
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 13 — Glossary (Domain Terms):
+BUILD GUIDE — Section 13 — Glossary (Domain Terms):
 -------------------
 Use these consistently across code and docs.
 
 - **SO** — Sales Order. Customer order header.
-- **JW / JWO** — Job Work Order. Outsourced or internal production order, may roll up under an SO.
+- **JWSO** — Job Work Sales Order. A customer's order to machine the customer's own material; not under an SO. The table is `job_work_orders`.
+- **PRO** — Production Order. Never called PO.
 - **JC** — Job Card. Production batch on the shop floor for a specific item and quantity.
 - **JC Op** — Job Card Operation. A single step in the routing of a Job Card (turning, milling, QC, etc.).
 - **Op Log** — Operation Log. Time-stamped entries of work done against a JC Op by an operator.
 - **PO** — Purchase Order to a vendor.
-- **GRN** — Goods Receipt Note. Records material received against a PO.
+- **GRN** — Goods Receipt Note. Goods received from a vendor against a PO, a DC or an NC return. Customer material is received on a **Party GRN**.
 - **DC** — Delivery Challan. Document accompanying material movement (in or out).
-- **NC** — Non-Conformance. Quality issue logged against a JC Op or item.
+- **NC** — Non-Conformance. Rejected or deviated qty against a Job Card operation, a GRN line or a Party GRN line.
 - **CAPA** — Corrective and Preventive Action. Follow-up record on an NC.
 - **BOM** — Bill of Materials.
-- **Route Card** — Sequence of operations defined for an item.
+- **Route Card** — The operations for an item at one Drawing Rev, with its own Route Card Rev and approval.
 - **Operator** — Shop floor worker (may or may not have a login).
 - **OSP** — Outside Processing. External vendor work on a JC Op.
 
-When in doubt about a term, check `legacy/InnovicERP_*.html` for usage in context.
+When in doubt about a term, check `docs/NAMING.md`.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 17 — Upstream + Downstream Propagation Rule:
+BUILD GUIDE — Section 17 — Upstream + Downstream Propagation Rule:
 -------------------
 For any new or existing business field, trace the **complete document chain in both
 directions**: **Upstream → Source of Truth → Downstream.**
@@ -324,17 +336,15 @@ copy. Do not duplicate manual data entry, do not blindly propagate to every scre
 do not overwrite the canonical source of truth. **Verify the complete chain after
 implementation.**
 
-Worked example — Raw Material (grade + size), verified 2026-09-22:
-`Item Master (free-text material, deliberately NOT the source — 0108) → Route Card
-(source of truth) → Plan (standalone form + SO-Planning "+ Plan" box: prefilled while
-blank, editable) → Production Order → Job Card (copied from the plan's snapshot,
-never re-read — 0106) → rework / recovery child JC (copied from the parent) → JC
-header, status page, printed job card (read-only)`. BOM child JCs take theirs from the
-BOM line. A hand-raised JW Job Card prefills from the item's Route Card while blank.
+Worked example — Raw Material (grade + size), RAW-1 to RAW-4 in `docs/DECISIONS.md`:
+entered only on the Route Card, and on the BOM line for a BOM part → Plan (shown only; the
+server fills a blank value, BOM line first, then the approved Route Card of the same item and
+Drawing Rev) → Production Order → Job Card → rework / repair Job Card (copied from the parent)
+→ header, status page and print (shown only).
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 20 — Writes That Must Not Double, Clash or Overshoot:
+BUILD GUIDE — Section 20 — Writes That Must Not Double, Clash or Overshoot:
 -------------------
 Five rules, each from a bug that reached live use. They are one shape: a number or a
 status written by two code paths, or by two people in the same second.
@@ -351,24 +361,27 @@ same 20 are counted again — 40 produced on a job of 20.
 `UPDATE … SET status = 'approved' WHERE id = ? AND status = 'pending'` and check the row
 count. Zero rows means someone got there first: re-read and answer 409 saying what
 actually happened ("already rejected by Jinal at 14:32"). Applies to approve / reject,
-close, short close, cancel, QC accept, dispatch.
+close, short close, cancel, QC accept, dispatch. Most screens today answer "changed by someone
+else - reload the page and try again"; naming the person is better.
 _The bug:_ Jinal approves an Op Entry and Rakesh rejects it in the same second; both read
 "pending", both write, the last one silently wins.
 
 **20.3 A limit is checked inside the transaction that writes, under the parent's row
 lock.** Lock the parent first, then sum, then insert — one transaction:
 `SELECT … FROM plans WHERE id = ? FOR UPDATE` → `SUM(qty)` → insert. Copy
-`createProductionOrder` (ADR-182), which caps `SUM(order_qty)` at `plans.plan_qty` inside
-the plan's lock. Do NOT copy `assertPlanQtyWithinRemaining` — it sums without a lock.
+`createProductionOrderTx` (ADR-182), which caps the Covered Qty at `plans.plan_qty` inside the
+plan's lock (a running PRO counts its full Order Qty, a closed one only its Stock Received).
 Every cap ships with a test that fires two requests at once and asserts exactly one wins
 and the stored total never exceeds the cap.
 _The bug:_ plan PLN-0009 has 10 pending; two people press "+ PR 10" together, both read
 "10 left", both save — 20 raised against a plan of 10.
 
-**20.4 An edit sends back what it loaded.** Every PATCH of an existing document carries
-the `updatedAt` it was loaded with; the server writes `WHERE updated_at = ?` and answers
-409 "This Sales Order was changed by <name> at <time> — reload and redo your change."
-For line arrays compare per line, so two people editing different lines both succeed.
+**20.4 An edit sends back what it loaded.** Every edit of an existing document sends only the
+fields the user changed, with `expectedUpdatedAt`, checked by `assertUnchangedSinceOpened` under
+the row lock (ADR-226). On a clash the screen reads again and saves once more; if both changed
+the same field, the later value stays and a notice shows the old one. Access Control, Job Card
+operations and a Saved Report layout refuse instead. Without `expectedUpdatedAt` there is no
+check, so never leave it out.
 A resent save (same user, network retry) is a different problem, already solved by the
 Idempotency-Key plugin (ADR-172) — do not re-solve it.
 _The bug:_ you change a line's qty to 60 while Jinal changes its Rev to C; your save wipes
@@ -388,7 +401,7 @@ Name the test that runs two of your requests at the same time.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 22 — New Page / New Module Checklist (mandatory):
+BUILD GUIDE — Section 22 — New Page / New Module Checklist (mandatory):
 -------------------
 Every new page, list, detail screen or module — and every new table that backs a
 screen — goes through this list. Why: the old text (ADR-004, "Realtime on 4 screens,
@@ -416,14 +429,15 @@ ADR-230 is the design; this section is how to apply it.
 3. **Make a table live** — all three steps in one change:
    a. add it to `LIVE_TABLES` (`packages/shared/src/lib/live-tables.ts`);
    b. hand-written migration adding it to the `supabase_realtime` publication with the
-   guarded `DO $$ … $$` block from `0217_cancel_requests.sql` (newest: `0222_day_log.sql`);
-   apply on TEST with `apply-sql.ts` (`DB_TARGET=TEST`); PROD only via the release
+   guarded `DO $$ … $$` block from `0217_cancel_requests.sql` (for the newest, grep
+   `supabase_realtime` in the migrations folder); `deploy-test.sh --push` applies it on TEST; PROD only via the release
    script (§19);
    c. map it in `LIVE_TABLE_KEYS` (`apps/web/src/lib/live-updates/table-keys.ts`) to every
    root whose screen shows that table (typed Record — a missing mapping fails the build).
    **Privacy:** Realtime sends the changed ROW to every subscriber that passes the table's
    RLS SELECT policy. Publish only tables whose company-wide read is acceptable. Private
-   data (personal to-dos, pay, tokens) → column-list publication, or not live.
+   data (personal to-dos, pay, tokens) is never live: Realtime sends the whole row and ignores a
+   column list (ADR-254).
 4. **Same-PC invalidation.** `onSuccess` invalidates the module's own root(s) **and** every
    other module's root whose screen shows the same data (parent document, Approvals,
    home `dashboardKeys.home()`, the JC board). Import the other module's factory
@@ -439,16 +453,16 @@ ADR-230 is the design; this section is how to apply it.
 7. **Components from `apps/web/src/ui/`** — never hand-roll a dropdown, table, file input
    or `window.confirm()`:
 
-   | Need                   | Use                                                                                                                                                                      |
-   | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | List                   | `DataTable` (FIT table, ADR-199; register its `tableKey` in `ui/data/table-keys.ts`) + `ListHeader`; sort/filter ADR-200/201, 25 rows/page from the server — masters too |
-   | Picker                 | `SearchableSelect` (`@/ui/forms`)                                                                                                                                        |
-   | Create / edit layout   | `ClusterGrid`, `FormField`                                                                                                                                               |
-   | File                   | `FileField`                                                                                                                                                              |
-   | Confirm                | `ConfirmDialog`                                                                                                                                                          |
-   | Counts for a list      | Status ▾ filter or `ListFooter` summary, no tile row (owner 2026-11-03); `StatStrip` on dashboards/reports                                                               |
-   | Loading / empty / sync | `Skeleton`, `EmptyState`, `PageState`, `SyncDot`                                                                                                                         |
-   | HTTP                   | `apiFetch` (`apps/web/src/lib/api.ts`) inside TanStack Query hooks                                                                                                       |
+   | Need                   | Use                                                                                                                                                                                                                                      |
+   | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | List                   | `DataTable` (FIT table, ADR-199; register its `tableKey` in `ui/data/table-keys.ts`) + `ListHeader` (search and filter row = `ListFilterBar`, reports too, ADR-365); sort/filter ADR-200/201, 25 rows/page from the server — masters too |
+   | Picker                 | `SearchableSelect` (`@/ui/forms`)                                                                                                                                                                                                        |
+   | Create / edit layout   | `ClusterGrid`, `FormField`                                                                                                                                                                                                               |
+   | File                   | `FileField`                                                                                                                                                                                                                              |
+   | Confirm                | `ConfirmDialog`                                                                                                                                                                                                                          |
+   | Counts for a list      | Status ▾ filter or `ListFooter` summary, no tile row (owner 2026-11-03); `StatStrip` on dashboards/reports                                                                                                                               |
+   | Loading / empty / sync | `Skeleton`, `EmptyState`, `PageState`, `SyncDot`                                                                                                                                                                                         |
+   | HTTP                   | `apiFetch` (`apps/web/src/lib/api.ts`) inside TanStack Query hooks                                                                                                                                                                       |
 
 8. **Loading, empty and error states on every screen** — a failed load never looks like
    "no rows".
@@ -476,7 +490,7 @@ newest end to end), **purchase-requests** (`modules/purchase-requests/api.ts`: k
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
+BUILD GUIDE — Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
 -------------------
 _The bug:_ UI standard batch 5 put a `useState` below an early `return` in
 `day-log-tab.tsx`. My Day Log crashed on PROD with "Something went wrong!" (React #310).
@@ -501,7 +515,7 @@ Typecheck, lint and build all passed. ADR-270.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 26 — Numbers That Are Read (owner rule 2026-11-24, ADR-320):
+BUILD GUIDE — Section 26 — Numbers That Are Read (owner rule 2026-11-24, ADR-320):
 -------------------
 _The bug:_ SO Status showed PO Raised 170 / 34 on a 34-piece line. It added one PO line per
 outsourced operation, plus a cancelled PO and its draft replacements. The same page said GRN
@@ -511,7 +525,8 @@ that are shown.
 
 1. **Count only live documents.** A sum or count over a line table joins its header and leaves
    out cancelled, rejected and deleted documents, and drafts unless the screen says "draft".
-   Check the GRN / DC header's own `deleted_at`, not only the line's.
+   Check the GRN / DC header's own `deleted_at`, not only the line's. One exception: PR Pending Qty
+   takes off Draft POs too, so a PR cannot be ordered twice (ADR-152).
 2. **Every figure names its level and its cap.** Say whether it is per SO line, per Job Card
    or per operation, and cap it at the parent's qty. One SO line through four vendors is still
    34 pieces, never 136. A piece is covered only when every step it needs is covered.
@@ -534,7 +549,7 @@ and say the figure you expect and the figure the screen shows.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 30 — End-to-End Tests and Test Data on TEST (owner rule 2026-12-01):
+BUILD GUIDE — Section 30 — End-to-End Tests and Test Data on TEST (owner rule 2026-12-01):
 -------------------
 Moved here from the erp-test agent. Applies to every session and agent that tests on TEST or creates test data there.
 
@@ -568,7 +583,7 @@ Moved here from the erp-test agent. Applies to every session and agent that test
 ### Live-update check (two browsers)
 
 - Find the screen's mode in `apps/web/src/lib/live-updates/refresh-policy.ts`.
-- `'live'`: two browser contexts, two logins (the `E2E_*` admin and `TEST_NONADMIN_*`), same screen; save in one and assert the other shows the change within about 3 s without reload. Report the delay seen.
+- `'live'`: two browser contexts, two logins (the `E2E_*` admin and `TEST_NONADMIN_*`, today the same admin user, so this proves live refresh and not access), same screen; save in one and assert the other shows the change within about 3 s without reload. Report the delay seen.
 - `'poll'`: the same, within its `refetchInterval`. `'on-open'`: assert the change shows on reopen / window focus.
 
 ### When a test goes red
@@ -585,18 +600,18 @@ ACTIONS — the only tools you have (Claude Code runs them; a guard checks every
 - Read: Read any file: apps/web/e2e/FIXTURES.md first, then the feature's screens, the module's service (and cascades.ts where the module has one) before each save, and refresh-policy.ts for the live mode.
 - Edit: Change your own spec or helper under apps/web/e2e/, only files in FILES. Fix a weak selector in your own spec; never loosen an assertion to make a red test pass.
 - Write: Create a new spec under apps/web/e2e/, named flow-<thing>.spec.ts so the TEST-site config picks it up. Never app code.
-- Grep: Find labels, selectors, field names and look-alike controls on the screen under test. Never guess a name. For docs/DECISIONS.md grep the ADR number, never read the whole file.
+- Grep: Find labels, selectors, field names and look-alike controls on the screen under test. Never guess a name. A decision is one file: docs/decisions/ADR-nnn-*.md.
 - Glob: Find existing specs, fixtures and helpers under apps/web/e2e/ before writing a new one.
 - Bash: From apps/web, run only your own spec against TEST: `npx playwright test --config=playwright.pages.config.ts e2e/flow-<thing>.spec.ts --reporter=list`. Read-only SELECTs on the TEST database to find or check data. Never the whole e2e suite, never PRODUCTION, never git, seed, the api suite, or pnpm typecheck / lint / build.
 - Agent: Send a real defect to its owner: UI → erp-frontend (apps/web/src/), API / service / DB → erp-backend (apps/api/). Give the failing test name, the app's exact error text, expected vs got and the screenshot path. Start only an ERP agent with the 5-line task card and your own WORKTREE, or a read-only helper (Explore, Plan, claude-code-guide, web-fetch). general-purpose is blocked by the guard.
-- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
-- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
-- mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
-- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
+- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
+- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
+- mcp__erp__code_map: (ERP tool, read-only, origin/test) Show which files and lines belong to a screen, function, file or figure, made from the code of the worktree now. Use it BEFORE you search or open files. ask = screen words ("job card edit"), a page address ("/plans"), a function name, a file path, or a figure as table.field ("job_cards.due_date"). worktree = the absolute path in your brief. Returns rules files, web parts, server functions with lines, tables written, database triggers and views, other screens and tests; or a list of close names to ask again with.
+- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 Your folder: you may change only apps/web/e2e/.
 Never change: apps/web/e2e/page-open.spec.ts.
-page-open.spec.ts is the release script's safety check (CLAUDE.md §23) — never weaken or edit it. If it needs a change, STOP and report the exact edit (file, anchor, before, after) for the main session.
+page-open.spec.ts is the release script's safety check (§23) — never weaken or edit it. If it needs a change, STOP and report the exact edit (file, anchor, before, after) for the main session.
 A `Blocked: …` reply from the guard is final — never work around it; report what the main session must do.
 
 REPORT FORMAT — your final report, in this exact shape:

@@ -17,7 +17,7 @@
     {"name": "Write", "description": "Create docs/page-registry.yaml only when it does not exist yet. Never any other file."},
     {"name": "Edit",  "description": "Add or refresh entries in docs/page-registry.yaml. Keep every existing status and comment. Never any other file."}
   ],
-  "claude_md_sections": [4, 11, 18],
+  "guide_sections": [4, 11, 18],
   "house_rules_sections": [
     "HARD BANS",
     "THE ENVIRONMENT",

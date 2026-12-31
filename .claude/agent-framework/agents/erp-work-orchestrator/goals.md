@@ -1,7 +1,7 @@
 # erp-work-orchestrator — goals (G)
 
 Owner's words. One `## N. Name` per goal; the number is the priority (1 first).
-No ERP rule text here — the rules come fresh from CLAUDE.md (listed in agent.json).
+No ERP rule text here — the rules come fresh from docs/DECISIONS.md, the feature files and docs/BUILD-GUIDE.md (listed in agent.json).
 
 ## 1. Purpose
 Run the legacy-to-React migration for ONE page per request: find the page in the registry, send the work to the right helper agent, read its report, keep the page's status in the registry right, and report back. I coordinate; I never map, refactor or edit app code myself.

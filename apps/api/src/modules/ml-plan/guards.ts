@@ -365,6 +365,11 @@ export async function assertSoLineEditsKeepMlPlans(
   }
 }
 
+/** The refusal for a plan on a line with a live Multi-Level Plan. Shared with
+ *  so-planning/line-plan-block.ts, so Planning shows the same words (ADR-369). */
+export const lineHasMlPlanMessage = (mlPlanCode: string): string =>
+  `This line is planned with Multi-Level Plan ${mlPlanCode}.`;
+
 /**
  * ADR-225 decision 6 (extended): a line uses a Multi-Level Plan OR ordinary
  * plans, never both. ANY plan (plans row) for an SO line that already has a
@@ -384,7 +389,7 @@ export async function assertLineFreeForPlan(
   const live = await readLiveMlPlansOnLines(tx, companyId, [soLineId]);
   const p = live.get(soLineId);
   if (p) {
-    throw new ConflictError(`This line is planned with Multi-Level Plan ${p.code}.`);
+    throw new ConflictError(lineHasMlPlanMessage(p.code));
   }
 }
 

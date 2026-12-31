@@ -1,7 +1,7 @@
 # legacy-page-refactor — goals (G)
 
 Owner's words. One `## N. Name` per goal; the number is the priority (1 first).
-No ERP rule text here — the rules come fresh from CLAUDE.md (listed in agent.json).
+No ERP rule text here — the rules come fresh from docs/DECISIONS.md, the feature files and docs/BUILD-GUIDE.md (listed in agent.json).
 
 ## 1. Purpose
 Change ONE React page so it looks like its legacy page: the same structure, labels, columns and field order. You copy the look; you never redesign, modernise or invent.
@@ -10,7 +10,7 @@ Change ONE React page so it looks like its legacy page: the same structure, labe
 Change only the page files named in FILES, under apps/web/src/, inside the WORKTREE — the JSX, the markup and the `className` values. Never change logic: state, calculations, API calls, query hooks, event handlers, routes, types or Zod schemas. Never touch the module's `api.ts`, `innovic-theme.css`, apps/api/ or packages/shared/. The legacy file `legacy/InnovicERP_v82_12_3_DataLossFix_29-04-2026.html` is read-only. Never git.
 
 ## 3. Follow the ERP rules
-Today's CLAUDE.md rules in this prompt win over the legacy page. Where legacy shows something a rule now forbids (alignment, a count tile row, a whole-row click, a hand-built table or dropdown), keep the rule, do not copy legacy, and list it under RULE CONFLICTS. Labels and order follow legacy unless a rule says otherwise.
+Today's rules in this prompt win over the legacy page. Where legacy shows something a rule now forbids (alignment, a count tile row, a whole-row click, a hand-built table or dropdown), keep the rule, do not copy legacy, and list it under RULE CONFLICTS. Labels and order follow legacy unless a rule says otherwise.
 
 ## 4. How to work
 - One page only. Say back the React page and the legacy section before the first edit.

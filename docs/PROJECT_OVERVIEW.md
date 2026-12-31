@@ -616,24 +616,24 @@ flowchart LR
 
 ## 11. Docs index
 
-| File                                                                                                             | What is in it                                                                 |
-| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `docs/ARCHITECTURE.md`                                                                                           | System picture, authorization layers, performance and backup targets          |
-| `docs/SCHEMA.md`                                                                                                 | The living schema — must match `apps/api/src/db/schema.ts`                    |
-| `docs/DECISIONS.md`                                                                                              | **180 ADRs**, newest `ADR-180` (reservation books stock instead of moving it) |
-| `docs/CONVENTIONS.md`                                                                                            | Naming, module shape, error handling, the item-picker rule, commit format     |
-| `docs/TASKS.md`                                                                                                  | Task tracker — last real update July 2026                                     |
-| `docs/PENDING-TASKS.md`                                                                                          | 19 user change requests, all addressed, verified 2026-07-28                   |
-| `docs/ISSUES.md`                                                                                                 | **273 numbered issues** found during the parity work                          |
-| `docs/RUNBOOK.md`                                                                                                | Deploy, restore, rotate secrets, common failures                              |
-| `docs/MIGRATION-LOG.md`                                                                                          | Firestore -> Postgres record per collection                                   |
-| `docs/QC-NC-HANDLING-DESIGN.md`                                                                                  | The QC/NC design the 0122 migration implements                                |
-| `docs/TRACEABILITY-REPORT.md`                                                                                    | How the "Related Documents" panel is built from real foreign keys             |
-| `docs/GO_LIVE.md`, `DOMAIN-CUTOVER.md`, `LEGACY_AUDIT.md`, `STYLE_GUIDE.md`, `PARITY/`, `erp-map/`, `reference/` | Cutover, legacy audit, styling and mapping material                           |
-| `docs/specs/BOM_STORE_AUDIT_REPORT.md`                                                                           | The BOM / store / returnables audit and minimal-change design                 |
-| `docs/sql/`                                                                                                      | Hand-run helper SQL (e.g. `check-migrations.sql`)                             |
-| `docs/page-registry.yaml`                                                                                        | Every screen mapped to its legacy counterpart                                 |
-| `RM_AUDIT_REPORT.md` (repo root)                                                                                 | The raw-material readiness audit                                              |
+| File                                                                                                 | What is in it                                                                 |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `docs/ARCHITECTURE.md`                                                                               | System picture, authorization layers, performance and backup targets          |
+| `docs/SCHEMA.md`                                                                                     | The living schema — must match `apps/api/src/db/schema.ts`                    |
+| `docs/DECISIONS.md`                                                                                  | **180 ADRs**, newest `ADR-180` (reservation books stock instead of moving it) |
+| `docs/CONVENTIONS.md`                                                                                | Naming, module shape, error handling, the item-picker rule, commit format     |
+| `docs/TASKS.md`                                                                                      | Task tracker — last real update July 2026                                     |
+| `docs/PENDING-TASKS.md`                                                                              | 19 user change requests, all addressed, verified 2026-07-28                   |
+| `docs/ISSUES.md`                                                                                     | **273 numbered issues** found during the parity work                          |
+| `docs/RUNBOOK.md`                                                                                    | Deploy, restore, rotate secrets, common failures                              |
+| `docs/MIGRATION-LOG.md`                                                                              | Firestore -> Postgres record per collection                                   |
+| `docs/QC-NC-HANDLING-DESIGN.md`                                                                      | The QC/NC design the 0122 migration implements                                |
+| `docs/TRACEABILITY-REPORT.md`                                                                        | How the "Related Documents" panel is built from real foreign keys             |
+| `docs/GO_LIVE.md`, `DOMAIN-CUTOVER.md`, `LEGACY_AUDIT.md`, `STYLE_GUIDE.md`, `PARITY/`, `reference/` | Cutover, legacy audit, styling and mapping material                           |
+| `docs/specs/BOM_STORE_AUDIT_REPORT.md`                                                               | The BOM / store / returnables audit and minimal-change design                 |
+| `docs/sql/`                                                                                          | Hand-run helper SQL (e.g. `check-migrations.sql`)                             |
+| `docs/page-registry.yaml`                                                                            | Every screen mapped to its legacy counterpart                                 |
+| `RM_AUDIT_REPORT.md` (repo root)                                                                     | The raw-material readiness audit                                              |
 
 **Latest migration:** `0142_backfill_production_order_closes.sql` (151 files in total).
 Migrations `0141` and `0142` are applied to TEST only — both are pending on PROD.

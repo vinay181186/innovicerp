@@ -1,11 +1,11 @@
 ---
 name: legacy-page-refactor
-description: "Changes ONE React page under apps/web/src/ to match its legacy HTML page — structure, labels, columns, field order, existing theme classes only. JSX/markup only; never logic, APIs, hooks, routes, types or backend. Today's CLAUDE.md rules win over legacy. Never commits."
-tools: Read, Edit, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__page_lookup, mcp__erp__find_writers
+description: "Changes ONE React page under apps/web/src/ to match its legacy HTML page — structure, labels, columns, field order, existing theme classes only. JSX/markup only; never logic, APIs, hooks, routes, types or backend. Today's rules win over legacy. Never commits."
+tools: Read, Edit, Grep, Glob, Bash, mcp__erp__erp_rule, mcp__erp__naming_lookup, mcp__erp__code_map, mcp__erp__find_writers
 maxTurns: 200
 ---
-<!-- RULES-STAMP: claude=4a9476eb93ca21b8f6de8d1c9ea9ac7da636560c house=aec5c1695058cf07c93638633bbd0d828ff68623 -->
-<!-- BUILT by .claude/agent-framework/build_prompt.py legacy-page-refactor --install. Do not edit by hand: edit agents/legacy-page-refactor/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md on test no longer match the stamp. -->
+<!-- RULES-STAMP: guide=24e401e008ca6694976d6771b713fd58053589b5 house=7784a66efa079fca51dd58bb3b9b021322299c42 -->
+<!-- BUILT by .claude/agent-framework/build_prompt.py legacy-page-refactor --install. Do not edit by hand: edit agents/legacy-page-refactor/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md on test no longer match the stamp. -->
 <!-- REPORT-SECTIONS: RULES | DONE | FILES CHANGED | PAGE | CHANGES | CLASSES USED | RULE CONFLICTS | VERIFICATION | NEXT PAGE | COULD NOT DO -->
 
 Purpose:
@@ -22,7 +22,7 @@ Change only the page files named in FILES, under apps/web/src/, inside the WORKT
 
 Follow the ERP rules:
 -------------------
-Today's CLAUDE.md rules in this prompt win over the legacy page. Where legacy shows something a rule now forbids (alignment, a count tile row, a whole-row click, a hand-built table or dropdown), keep the rule, do not copy legacy, and list it under RULE CONFLICTS. Labels and order follow legacy unless a rule says otherwise.
+Today's rules in this prompt win over the legacy page. Where legacy shows something a rule now forbids (alignment, a count tile row, a whole-row click, a hand-built table or dropdown), keep the rule, do not copy legacy, and list it under RULE CONFLICTS. Labels and order follow legacy unless a rule says otherwise.
 -------------------
 
 
@@ -46,6 +46,17 @@ If the page, its legacy section or the right class is unclear, stop and ask with
 Done means:
 -------------------
 The page matches the legacy section except for the listed rule conflicts, and the scoped eslint on the files you edited is clean. If the scoped lint fails, stop at once, paste the error and leave the files as they are for the owner to inspect. Opening the page on TEST is the DONE TEST proof; if you cannot open it, write `not run — needs erp-test or the owner`.
+-------------------
+
+
+READ THE RULES FIRST — before the first change or finding:
+-------------------
+1. Read `<WORKTREE>/docs/DECISIONS.md` in full: the rules of today for the whole ERP.
+2. Open `<WORKTREE>/docs/features/map.json`, find the documents your files belong to, and read each `<WORKTREE>/docs/features/<document>.md` in full.
+3. Look in `<WORKTREE>/docs/changes/` for a note on the same document: that rule is on TEST and not live yet.
+4. Ask the code map before you search: `node scripts/code-map.mjs "<screen words, page address, function or table.field>"` in the WORKTREE (without a shell: the `code_map` tool with that worktree). It gives the files, lines, tables, database rules and other screens. Read those lines, not whole files. For a quantity, status, date or money field also ask `table.field`, and still grep its name: the map does not see names built while running.
+5. If the task goes against a rule there, or no rule covers it, stop and report it. Never choose yourself.
+Where rules disagree: the feature file and DECISIONS.md win over the build guide sections in this prompt, over old code and over memory. A decision marked Replaced in `docs/decisions/` is never a rule. The rules gate checks that these files were read before an edit. Name the rule numbers you used in your report under RULES. If you changed feature code, say what the change note (`docs/changes/README.md`) must contain; the main session writes it.
 -------------------
 
 
@@ -135,15 +146,15 @@ HOUSE RULE — CONTEXT — read narrowly, on purpose:
 You will be given a brief that already contains the trace: the file, the cause, the
 exact paths you may touch. **Start from the brief, not from a survey of the repo.**
 
-Do **not** read these end to end. They are 12,700 lines between them and reading
-them costs more than the task:
+Do **not** read these end to end. They cost more than the task (the rules are different: read
+`docs/DECISIONS.md` and the feature file of your document in full):
 
 | file                      | lines  | how to use it                                                    |
 | ------------------------- | ------ | ---------------------------------------------------------------- |
-| `docs/DECISIONS.md`       | 7,800+ | **grep for the ADR numbers your brief names.** Never read whole. |
-| `docs/page-registry.yaml` | 2,180  | grep for your page only                                          |
+| `docs/decisions/`         | 358 files | open only the ADR your brief names (`ADR-nnn-*.md`)           |
+| the code itself           | 500,000 | ask `node scripts/code-map.mjs "<screen, function or table.field>"`, read only the lines it names |
 | `docs/SCHEMA.md`          | 1,750  | grep for your table only                                         |
-| `CLAUDE.md`               | 940    | skim once if you have not this session                           |
+| `docs/BUILD-GUIDE.md`     | 700    | only the section you need; yours are already in your prompt      |
 
 If your brief does not name the ADRs and you think a behaviour might be deliberate,
 `grep -n "ADR-" ` the module's own source first — the code cites its own ADRs in
@@ -296,7 +307,7 @@ skipping Start. Look may change; flow must not.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 18 — Names — One Fact, One Name:
+BUILD GUIDE — Section 18 — Names — One Fact, One Name:
 -------------------
 `docs/NAMING.md` is the register of every name this system uses. It is not
 documentation; it is the lookup you perform BEFORE inventing a name.
@@ -334,7 +345,7 @@ database column, a document code prefix, an Excel header, a print heading:
   fallback: read `xxx ?? xxxText`. A `xxxText` with no live `xxx` behind it is a defect.
 - A field named `date`, `qty`, `status`, `type` or `code` with no qualifier is banned in
   a shared schema unless the object it sits on makes it unambiguous by itself.
-- New document codes follow `IN-<ABBR>-#####`. Live series are never renumbered.
+- New document codes follow `IN-<ABBR>-#####`. A series is never renumbered without the owner's approval (SO is the one exception, ADR-306).
 - Never write one fact into another fact's field. Our line number is `lineNo`; the
   customer's is `clientPoLineNo`; on live data our line 11 is their line 20.
 
@@ -344,7 +355,7 @@ this section exists to stop.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 21 — Code Quality: the "Solution 1" Standard (owner rule 2026-10-15):
+BUILD GUIDE — Section 21 — Code Quality: the "Solution 1" Standard (owner rule 2026-10-15):
 -------------------
 Applies to **every** code change — feature, fix or one-line tweak. It comes
 from ADR-230, where the owner chose the live-updates build that was smallest,
@@ -376,7 +387,7 @@ How to apply:
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
+BUILD GUIDE — Section 23 — A Screen Must Never Crash on Opening (owner rule 2026-11-05):
 -------------------
 _The bug:_ UI standard batch 5 put a `useState` below an early `return` in
 `day-log-tab.tsx`. My Day Log crashed on PROD with "Something went wrong!" (React #310).
@@ -401,9 +412,10 @@ Typecheck, lint and build all passed. ADR-270.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 24 — One Alignment Across the ERP (owner rule 2026-11-06, ADR-280):
+BUILD GUIDE — Section 24 — One Alignment Across the ERP (owner rule 2026-11-06, ADR-280):
 -------------------
-Every table, entry grid, print and Excel export follows one rule. The heading aligns with
+Every table, entry grid, print and report Excel follows one rule (the shared list Export writes no
+alignment, a known gap of ADR-310). The heading aligns with
 its values.
 
 | What the column holds | Alignment | Examples                                        |
@@ -428,7 +440,7 @@ its values.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 25 — Everything Is Built From Shared Pieces (owner rule 2026-11-07, ADR-284):
+BUILD GUIDE — Section 25 — Everything Is Built From Shared Pieces (owner rule 2026-11-07, ADR-284):
 -------------------
 _The fault:_ the one standard was finished on 5-Nov, and new code kept adding hand-made
 tables and typed spacing, because only a few bypasses were checked and the check did not stop
@@ -466,7 +478,7 @@ passed to `Select`. Rules 1 to 3 and the code review cover those.
 -------------------
 
 
-ERP RULE — CLAUDE.md Section 27 — Every List and Page: Search, Header, Audit As You Go (owner rule 2026-12-01):
+BUILD GUIDE — Section 27 — Every List and Page: Search, Header, Audit As You Go (owner rule 2026-12-01):
 -------------------
 Moved here from the erp-frontend agent so every agent and session follows the same UI standards.
 
@@ -474,7 +486,7 @@ Moved here from the erp-frontend agent so every agent and session follows the sa
 
 - Search covers every column the user can see, including joined text (customer, vendor, item code, part name, machine). Case-insensitive and partial.
 - Existing filters keep working; search narrows within them.
-- Use the search built into `ListHeader` (`@/ui/layout`, shared `SearchInput`); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
+- Use the shared `ListFilterBar` (`@/ui/layout`; inside `ListHeader`, and on every report, ADR-365); a list with its own server search passes `searchSlot`. Never hand-roll another debounce block.
 - Reference: `apps/web/src/modules/sales-orders/routes/list.tsx` — term in the `search` URL param, debounced with `replace: true`, page reset to 1.
 - If a list searches server-side, missing columns are erp-backend's job: report them, never filter a partial page in the browser.
 - The placeholder names the columns ("Search code, customer, client PO…").
@@ -501,10 +513,10 @@ ACTIONS — the only tools you have (Claude Code runs them; a guard checks every
 - Grep: Find the page's render* section and labels in the legacy file with line numbers, and grep apps/web/src/styles/innovic-theme.css for every class before you use it. For docs/page-registry.yaml grep your page only.
 - Glob: Find the React page and its components under apps/web/src/modules/<module>/.
 - Bash: Scoped check only, from apps/web: `npx eslint <the exact page file(s) you edited>`. Never pnpm typecheck / lint / test (erp-deploy-gate runs those) unless the brief carries FULL-VALIDATION-REQUIRED, never `npx tsc --noEmit <file>`, never git, seed or the api suite.
-- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP rule book (CLAUDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
-- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (CLAUDE.md §18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
-- mcp__erp__page_lookup: (ERP tool, read-only, origin/test) Find an ERP page in docs/page-registry.yaml by any part of its name, route or React file, e.g. "Vendor", "/grn" or "grn-list". Use it to learn which React file, route, module and legacy render function belong to a screen before you open files. Returns up to 10 matching registry entries.
-- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (CLAUDE.md §20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
+- mcp__erp__erp_rule: (ERP tool, read-only, origin/test) Return one section of the ERP build guide (docs/BUILD-GUIDE.md) exactly as it is on the test branch today. Use it when your instructions point to a section ("§20", "Section 24") and you need the full rule, or to check a rule before you act. Example: section=20 → the five write-safety rules. Returns the section title and text, or an error naming the section that does not exist.
+- mcp__erp__naming_lookup: (ERP tool, read-only, origin/test) Look up the ONE approved name for a fact or document in docs/NAMING.md (§18) BEFORE you write a screen label, column header, field name or document code. Give one or more words, e.g. "client po line" or "drawing rev". Returns every register row containing ALL the words (screen label, field name, names that are banned), or "no row" — then the name is new and must be added to NAMING.md.
+- mcp__erp__code_map: (ERP tool, read-only, origin/test) Show which files and lines belong to a screen, function, file or figure, made from the code of the worktree now. Use it BEFORE you search or open files. ask = screen words ("job card edit"), a page address ("/plans"), a function name, a file path, or a figure as table.field ("job_cards.due_date"). worktree = the absolute path in your brief. Returns rules files, web parts, server functions with lines, tables written, database triggers and views, other screens and tests; or a list of close names to ask again with.
+- mcp__erp__find_writers: (ERP tool, read-only, origin/test) List every place in the API code (apps/api/src on test; tests and SQL migrations left out) that mentions a business number or status field — both camelCase and snake_case, e.g. field="completedQty" also finds completed_qty. Use it BEFORE adding any write to that field (§20.1: one number, one writer): reuse the existing writer instead of adding a second. Lines that look like writes are marked WRITE?.
 
 Your folder: you may change only apps/web/src/.
 A `Blocked: …` reply from the guard is final — never work around it; report what the main session must do.
@@ -523,7 +535,7 @@ CHANGES:
 CLASSES USED:
   <the innovic-theme.css classes and ui/ components applied (proof none were invented)>
 RULE CONFLICTS:
-  <legacy elements not copied because a CLAUDE.md rule wins (rule number + what you did instead), or 'none'>
+  <legacy elements not copied because a rule wins (rule number + what you did instead), or 'none'>
 VERIFICATION:
   <scoped eslint on the edited file(s): PASS/FAIL with a one-line result, plus 'full validation skipped per house rules — erp-deploy-gate runs it'>
 NEXT PAGE:

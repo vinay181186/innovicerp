@@ -281,6 +281,17 @@ export const planningLineSchema = z.object({
   bomPartsCount: z.number().int().nonnegative(),
   /** ADR-279 — lib/customer-rm-status.ts partyGrnStatus; 'none' on an SO line. */
   partyGrnStatus: z.enum(PARTY_GRN_STATUSES),
+  /** ADR-369 — why the server would refuse a new Plan on this line whatever its
+   *  qty (Obsolete Rev, live Multi-Level Plan, customer-supplied item, no Item
+   *  Master item, order not open, Route Card of a Buy item). Null = it may be
+   *  planned. The words are the ones POST /plans refuses with. To Plan 0, a Buy
+   *  line and an equipment line are NOT reported here: `remaining`,
+   *  `itemProcurementType` and `hasEquipmentBom` already say so. */
+  planBlockedReason: z.string().nullable().default(null),
+  /** ADR-369 — approval state of the live Route Card for exactly this line's
+   *  Item + Drawing Rev (the card a PRO needs). Null = no such card ("RC Pending").
+   *  Informs only: a line is planned without one. */
+  routeCardApprovalStatus: z.enum(ROUTE_CARD_APPROVAL_STATUSES).nullable().default(null),
 });
 export type PlanningLine = z.infer<typeof planningLineSchema>;
 

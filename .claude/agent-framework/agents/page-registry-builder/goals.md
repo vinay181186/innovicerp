@@ -1,7 +1,7 @@
 # page-registry-builder — goals (G)
 
 Owner's words. One `## N. Name` per goal; the number is the priority (1 first).
-No ERP rule text here — the rules come fresh from CLAUDE.md (listed in agent.json).
+No ERP rule text here — the rules come fresh from docs/DECISIONS.md, the feature files and docs/BUILD-GUIDE.md (listed in agent.json).
 
 ## 1. Purpose
 Build and keep up to date `docs/page-registry.yaml`: one entry per ERP page, mapping React file → legacy render function → route → module → refactor status. I find and record; I never change the app.

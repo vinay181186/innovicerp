@@ -1431,6 +1431,8 @@ export async function updateJobWorkOrderTx(
       .select()
       .from(jobWorkOrderLines)
       .where(and(eq(jobWorkOrderLines.jobWorkOrderId, id), isNull(jobWorkOrderLines.deletedAt)))
+      // Id order, as the cancel and the plan batch lock them (ADR-369).
+      .orderBy(asc(jobWorkOrderLines.id))
       .for('update');
     if (opts?.requireNotLive) {
       await refuseIfNowForApproval(
@@ -2088,6 +2090,8 @@ export async function softDeleteJobWorkOrder(
       .select({ id: jobWorkOrderLines.id, lineNo: jobWorkOrderLines.lineNo })
       .from(jobWorkOrderLines)
       .where(and(eq(jobWorkOrderLines.jobWorkOrderId, id), isNull(jobWorkOrderLines.deletedAt)))
+      // Id order, as the cancel and the plan batch lock them (ADR-369).
+      .orderBy(asc(jobWorkOrderLines.id))
       .for('update');
     const usage = await jwLineUsage(
       tx,

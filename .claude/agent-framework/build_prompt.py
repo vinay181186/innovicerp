@@ -2,8 +2,10 @@
 Build an ERP agent's prompt the Coursera way: AgentLanguage.construct_prompt(actions, environment, goals, memory).
 
     G  goals.md (the agent's own goals, owner's words)
-       + house-rules sections + CLAUDE.md sections, read FRESH from origin/test  (organisation rules = G)
-       + extra-rules.md (UI standards not yet in CLAUDE.md)
+       + house-rules sections + docs/BUILD-GUIDE.md sections, read FRESH from origin/test  (organisation rules = G)
+       + common/read-rules-first.md: the agent reads docs/DECISIONS.md and the feature files itself, at the
+         start of each job, so a new Rev never leaves a built agent on old rules
+       + extra-rules.md (UI standards not yet in the build guide)
     A  agent.json tools + folder           -> ActionRegistry
     I  the 5-line task card                 -> Memory (user message)
     L  common/report-format.json + report_extra
@@ -14,7 +16,7 @@ Usage:
     python build_prompt.py erp-frontend --out p.md      # write it to a file
     python build_prompt.py erp-frontend --install       # write the LIVE agent file .claude/agents/<name>.md
 Step 4: --install writes .claude/agents/<name>.md (what Claude Code runs) with a RULES-STAMP; the guard refuses
-it when CLAUDE.md or _house-rules.md changed on test after the build.
+it when docs/BUILD-GUIDE.md or _house-rules.md changed on test after the build.
 """
 import argparse
 import json
@@ -38,20 +40,20 @@ class BuildError(Exception):
 # ---------------- Environment: where fresh rules come from ----------------
 
 class RulesSource:
-    """Reads CLAUDE.md and _house-rules.md from origin/test — never a stale worktree copy."""
+    """Reads docs/BUILD-GUIDE.md and _house-rules.md from origin/test — never a stale worktree copy."""
 
     def __init__(self, ref: str = None):
         # ERP_RULES_REF=HEAD builds from a local commit that is about to be pushed together with the
-        # rebuilt agents (a CLAUDE.md change). Same text = same git blob id, so the stamp matches test after the push.
+        # rebuilt agents (a build guide change). Same text = same git blob id, so the stamp matches test after the push.
         self.ref = ref or os.environ.get("ERP_RULES_REF", "origin/test")
         self.repo = self._git("rev-parse", "--show-toplevel", cwd=HERE).strip()
         ref = self.ref
         self.sha = self._git("rev-parse", "--short", ref).strip()
-        self.claude_md = self._git("show", f"{ref}:CLAUDE.md")
+        self.guide = self._git("show", f"{ref}:docs/BUILD-GUIDE.md")
         self.house = self._git("show", f"{ref}:.claude/agents/_house-rules.md")
         # git blob ids of the two rule files: the RULES-STAMP the guard compares with origin/test (step 2)
-        self.claude_blob, self.house_blob = self._git(
-            "rev-parse", f"{ref}:CLAUDE.md", f"{ref}:.claude/agents/_house-rules.md").split()
+        self.guide_blob, self.house_blob = self._git(
+            "rev-parse", f"{ref}:docs/BUILD-GUIDE.md", f"{ref}:.claude/agents/_house-rules.md").split()
 
     @staticmethod
     def _git(*args, cwd=None):
@@ -61,13 +63,13 @@ class RulesSource:
             raise BuildError(f"git {' '.join(args)} failed: {r.stderr.strip()[:200]}")
         return r.stdout
 
-    def claude_section(self, n: int):
-        """CLAUDE.md '## Section N — title' up to the next top-level section."""
-        lines = self.claude_md.splitlines()
+    def guide_section(self, n: int):
+        """docs/BUILD-GUIDE.md '## Section N — title' up to the next top-level section."""
+        lines = self.guide.splitlines()
         top = re.compile(r"^## (Section \d+\b|NEW FIELD\b)")
         start = next((i for i, l in enumerate(lines) if re.match(rf"^## Section {n} —", l)), None)
         if start is None:
-            raise BuildError(f"CLAUDE.md on {self.ref} has no '## Section {n} —' heading. Fix agent.json or the heading.")
+            raise BuildError(f"docs/BUILD-GUIDE.md on {self.ref} has no '## Section {n} —' heading. Fix agent.json or the heading.")
         end = next((i for i in range(start + 1, len(lines)) if top.match(lines[i])), len(lines))
         title = lines[start][3:].strip()
         return title, "\n".join(lines[start + 1:end]).strip().rstrip("-").strip()
@@ -171,7 +173,7 @@ class ErpAgentLanguage(AgentLanguage):
         messages += self.format_actions(actions)    # A
         messages += self.format_language()          # L
         messages += self.format_memory(memory)      # I
-        return Prompt(messages=messages, metadata={"rules": f"CLAUDE.md + _house-rules.md @ {environment.ref} {environment.sha}",
+        return Prompt(messages=messages, metadata={"rules": f"docs/BUILD-GUIDE.md + _house-rules.md @ {environment.ref} {environment.sha}",
                                                  "env": environment})
 
 
@@ -184,12 +186,14 @@ def build(name: str, card: str = SAMPLE_CARD):
     for i, h in enumerate(cfg.get("house_rules_sections", [])):       # 20..: shared process (house rules)
         title, body = env.house_section(h)
         goals.append(Goal(20 + i, f"HOUSE RULE — {title}", body))
+    title, body = open(os.path.join(HERE, "common", "read-rules-first.md"), encoding="utf8").read().split("\n", 1)
+    goals.append(Goal(10, title.lstrip("# ").strip(), body.strip()))
     if extra:
         title, body = (extra.split("\n", 1) + [""])[:2]       # first line of extra-rules.md is its title
         goals.append(Goal(40, title.lstrip("# ").strip(), body.strip()))
-    for n in cfg.get("claude_md_sections", []):                       # 100+N: ERP rules, fresh
-        title, body = env.claude_section(int(n))
-        goals.append(Goal(100 + int(n), f"ERP RULE — CLAUDE.md {title}", body))
+    for n in cfg.get("guide_sections", []):                       # 100+N: ERP rules, fresh
+        title, body = env.guide_section(int(n))
+        goals.append(Goal(100 + int(n), f"BUILD GUIDE — {title}", body))
 
     memory = Memory()
     memory.add_memory({"type": "user", "content": "TASK CARD:\n" + card})
@@ -224,9 +228,9 @@ def agent_file(name: str) -> str:
     cfg = json.load(open(os.path.join(HERE, "agents", name, "agent.json"), encoding="utf8"))
     head = ["---", f"name: {cfg['name']}", "description: " + json.dumps(cfg["description"], ensure_ascii=False),
             "tools: " + ", ".join([t["name"] for t in cfg["tools"]] + [n for n, _ in mcp_tools()]), f"maxTurns: {cfg['maxTurns']}", "---",
-            f"<!-- RULES-STAMP: claude={env.claude_blob} house={env.house_blob} -->",
+            f"<!-- RULES-STAMP: guide={env.guide_blob} house={env.house_blob} -->",
             f"<!-- BUILT by .claude/agent-framework/build_prompt.py {name} --install. Do not edit by hand: "
-            f"edit agents/{name}/ and rebuild. The guard refuses this file when CLAUDE.md or _house-rules.md "
+            f"edit agents/{name}/ and rebuild. The guard refuses this file when docs/BUILD-GUIDE.md or _house-rules.md "
             "on test no longer match the stamp. -->",
             "<!-- REPORT-SECTIONS: " + " | ".join(report_keys(cfg)) + " -->", "", ""]
     body = "\n\n".join(m["content"] for m in prompt.messages if m["role"] == "system")

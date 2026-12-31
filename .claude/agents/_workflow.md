@@ -116,7 +116,7 @@ letting the loop quietly stall.
 
 ## 6. DEPLOY
 
-`test` branch → `https://test.innovicerp.com`, by `release/deploy-test.sh --push` (CLAUDE.md §19). Production (`main`) only on an explicit
+`test` branch → `https://test.innovicerp.com`, by `release/deploy-test.sh --push` (§19). Production (`main`) only on an explicit
 instruction, and say what else rides along — the other terminal's commits usually do.
 
 ---
