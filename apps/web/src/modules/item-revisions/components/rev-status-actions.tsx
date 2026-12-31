@@ -233,7 +233,16 @@ export function RevActionDialog({
         (action === 'obsolete' && !obsoleteReady)
       }
       message={
-        <div style={{ display: 'grid', gap: 'var(--sp-2)', marginTop: 'var(--sp-2)' }}>
+        // Not a grid: the reason field spans 4 grid columns and would put the
+        // lines above it side by side.
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--sp-2)',
+            marginTop: 'var(--sp-2)',
+          }}
+        >
           {action === 'verify' ? (
             detail.isLoading ? (
               <span className="text3">Loading the drawing…</span>
