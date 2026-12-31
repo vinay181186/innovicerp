@@ -37,14 +37,14 @@ Every rule was checked against the main site, version 28f13d72, on 29-12-2026.
 - **APR-5** A person with the Approve right may approve their own document, a PO included. A PR needs no approval. [ADR-198, ADR-262]
 - **APR-6** A decision on a document sends a message to the person who raised it. [ADR-250]
 
-## Cancel and delete (Rev R0, 29-12-2026)
+## Cancel and delete (Rev R1, 31-12-2026)
 
 - **CAN-1** Nothing is deleted for good. A deleted record is only marked and hidden, and Trash can only restore it. Known exception: editing a BOM or Route Card replaces its old rows after a copy is kept in the revision history. [ADR-006, ADR-188]
 - **CAN-2** Cancel: a person with the Edit right gives a reason and a person with the Approve right approves. It can be the same person. [ADR-235]
 - **CAN-3** A PR is the exception: Cancel is one step with a reason and no approval. [ADR-262]
 - **CAN-4** A cancel never cancels other live documents. If a later document is live, the cancel is refused and names what to cancel first. The one exception: a PRO takes its own unused Job Card with it. [ADR-235]
 - **CAN-5** While a cancel waits for approval, the document cannot be edited or used further. [ADR-235]
-- **CAN-6** Taking something back is always called Cancel: Cancel entry, Cancel decision, Cancel QC. [ADR-353]
+- **CAN-6** Taking something back is always called Cancel: Cancel entry, Cancel decision, Cancel QC. The Drawing Register keeps its own words: Undo verify and Undo Obsolete. [ADR-370]
 - **CAN-7** A record used on any document cannot be deleted. [ADR-335]
 - **CAN-8** In code: a new document type gets its Cancel through the one cancel list, and stock goes back through the document's own stock writer. [ADR-235]
 

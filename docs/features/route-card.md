@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
 | **Basis**             | 8 rules from the owner, 32 from the live code or live records |
 
 ## 1. Scope
@@ -94,9 +94,10 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                | Replaced | Approved by          |
-| ------ | --------------------------------------- | --------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 25. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                       | Replaced | Approved by          |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 25.                                                                                        | -        | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | -        | Release by the owner |
 
 ## 4. Old, not to be used
 

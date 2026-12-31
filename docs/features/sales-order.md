@@ -2,8 +2,8 @@
 
 |                       |                                                                |
 | --------------------- | -------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                             |
-| **Live on main site** | 31-12-2026 03:21 PM, version 7dd52ead                          |
+| **Latest Rev**        | R2                                                             |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                          |
 | **Basis**             | 10 rules from the owner, 35 from the live code or live records |
 
 ## 1. Scope
@@ -95,13 +95,16 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 43  | In the level table each PRO and Job Card shows its own item code and name, never the SO line item.                                                                           | ADR-222 | Live code |
 | 44  | A cancelled line has no value and is left out of the total.                                                                                                                  | ADR-302 | Live code |
 | 45  | The SO Master list shows Total SO Value and Pending SO Value before GST, and no qty columns.                                                                                 | ADR-303 | Live code |
+| 46  | SO Documents shows every current QC report of the order, also the ones attached at Submit QC. Reports of a cancelled QC entry are left out.                                  | ADR-371 | Live code |
+| 47  | A new line, or a line whose item or Drawing Rev is changed, cannot take an Obsolete Drawing Rev.                                                                             | ADR-370 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                                     | Replaced | Approved by          |
-| ------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                       | -        | Release by the owner |
-| R1     | 31-12-2026 03:21 PM (7dd52ead)          | No rule changed. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                                | Replaced | Approved by          |
+| ------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                                                                                                                  | -        | Release by the owner |
+| R1     | 31-12-2026 03:21 PM (7dd52ead)          | No rule changed. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369.                                                                                            | -        | Release by the owner |
+| R2     | 31-12-2026 06:46 PM (37be34c9)          | Rule 46 new, Rule 47 new. One QC entry can hold several reports, for example one for each piece. ADR-371. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31, 32. The ERP did not change, so the Rev stays the same.
 

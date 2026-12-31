@@ -3,13 +3,13 @@ id: ADR-371
 topic: 'QC'
 subject: 'Several reports on one QC entry'
 rev: R2
-status: Proposed
+status: Latest
 decided: 31-12-2026
 replaces:
 partly_replaces: ADR-252
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 31-12-2026 06:46 PM, version 37be34c9'
 ---
 
 ## ADR-371: One QC entry can hold several reports (owner 2026-12-31)

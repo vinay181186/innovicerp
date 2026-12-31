@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
 | **Basis**             | 5 rules from the owner, 30 from the live code or live records |
 
 ## 1. Scope
@@ -75,22 +75,25 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                                                 | Source  | Basis     |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| 28  | A QC entry fills the inspection date, and the call date if it is blank.                                                                              | ADR-025 | Live code |
-| 29  | A QC operation has no customer material limit of its own.                                                                                            | ADR-103 | Live code |
-| 30  | For a QC operation, deviated pieces are already inspected, so they are not Pending.                                                                  | ADR-111 | Live code |
-| 31  | Every QC entry on a Job Card is linked to a login: the QC person picked, or else the user who saved it. The name typed on the day is kept beside it. | ADR-149 | Live code |
-| 32  | The QC Call Register shows two stages: Incoming and In-Process. Every Job Card call is In-Process, the last operation too.                           | ADR-286 | Live code |
-| 33  | Operation shows the short name (DIR). For material received it shows the GRN Type.                                                                   | ADR-286 | Live code |
-| 34  | Assigning a QC call to an inspector, or picking it up, raises a task for that person. Giving the call to someone else moves the same task.           | ADR-298 | Live code |
-| 35  | The task closes by itself when nothing is left to inspect on the call.                                                                               | ADR-298 | Live code |
+| No. | Rule                                                                                                                                                          | Source  | Basis     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| 28  | A QC entry fills the inspection date, and the call date if it is blank.                                                                                       | ADR-025 | Live code |
+| 29  | A QC operation has no customer material limit of its own.                                                                                                     | ADR-103 | Live code |
+| 30  | For a QC operation, deviated pieces are already inspected, so they are not Pending.                                                                           | ADR-111 | Live code |
+| 31  | Every QC entry on a Job Card is linked to a login: the QC person picked, or else the user who saved it. The name typed on the day is kept beside it.          | ADR-149 | Live code |
+| 32  | The QC Call Register shows two stages: Incoming and In-Process. Every Job Card call is In-Process, the last operation too.                                    | ADR-286 | Live code |
+| 33  | Operation shows the short name (DIR). For material received it shows the GRN Type.                                                                            | ADR-286 | Live code |
+| 34  | Assigning a QC call to an inspector, or picking it up, raises a task for that person. Giving the call to someone else moves the same task.                    | ADR-298 | Live code |
+| 35  | The task closes by itself when nothing is left to inspect on the call.                                                                                        | ADR-298 | Live code |
+| 36  | One QC or TPI entry can hold several reports, up to 50 in one save. More can be added later from the QC Dossier. Where a report is compulsory, one is enough. | ADR-371 | Live code |
+| 37  | Replacing a report changes only that report. The other reports of the entry stay current.                                                                     | ADR-371 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| ------ | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27 | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                              | Replaced | Approved by          |
+| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27                                                                                | -        | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | Rule 36 new, Rule 37 new. One QC entry can hold several reports, for example one for each piece. ADR-371. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 6. The ERP did not change, so the Rev stays the same.
 
