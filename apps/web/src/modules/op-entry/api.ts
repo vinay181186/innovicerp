@@ -45,6 +45,7 @@ import { jcOpsBoardKeys } from '@/modules/jc-ops/api';
 import { jobQueueKeys } from '@/modules/job-queue/api';
 import { opLogKeys } from '@/modules/op-log/api';
 import { qcCommandKeys } from '@/modules/qc-command/api';
+import { QC_ENTRY_REPORT_VIEWS } from '@/modules/qc-documents/api';
 import { qcHistoryKeys } from '@/modules/qc-history/api';
 import { shopFloorKeys } from '@/modules/shop-floor/api';
 
@@ -234,6 +235,7 @@ export function useSubmitQcLog(saveKey?: SaveKey) {
       // The QC History list and the QC Command board both count this inspection.
       void qc.invalidateQueries({ queryKey: qcHistoryKeys.all });
       void qc.invalidateQueries({ queryKey: qcCommandKeys.all });
+      for (const queryKey of QC_ENTRY_REPORT_VIEWS) void qc.invalidateQueries({ queryKey });
       invalidateProductionViews(qc);
     },
   });
@@ -289,6 +291,9 @@ export function useReverseOpLog() {
       void qc.invalidateQueries({ queryKey: opEntryKeys.all });
       void qc.invalidateQueries({ queryKey: opLogKeys.all });
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });
+      // The reports of a cancelled QC entry leave every list (ADR-371).
+      void qc.invalidateQueries({ queryKey: qcHistoryKeys.all });
+      for (const queryKey of QC_ENTRY_REPORT_VIEWS) void qc.invalidateQueries({ queryKey });
       invalidateProductionViews(qc);
     },
   });

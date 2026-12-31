@@ -13,7 +13,11 @@ import type { QcDossierOrderKind } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
-import { docEntryNotCancelledSql, opLogNotCancelledSql } from '../../lib/qc-entry-reports';
+import {
+  docEntryNotCancelledSql,
+  entryReportDocType,
+  opLogNotCancelledSql,
+} from '../../lib/qc-entry-reports';
 import { isLastLiveOpSql } from '../../lib/jc-last-op-sql';
 import { qcProcessReportJoin } from '../../lib/qc-process-report';
 import type {
@@ -215,8 +219,9 @@ export async function loadDossierRaw(
         }));
   const entryIds = entries.map((e) => e.id);
 
-  // 5. Registered files: QC Documents + the Job Card form's QC files. The files of
-  //    a cancelled QC entry are left out like the entry itself (ADR-371).
+  // 5. Registered files: QC Documents + the Job Card form's QC files + the main report
+  //    of an entry step 4 does not read (an operation inspected in place, ADR-371).
+  //    The files of a cancelled QC entry are left out like the entry itself.
   const soOnly = kind === 'so' ? sql`OR qd.sales_order_id = ${orderId}::uuid` : sql``;
   const docs: DossierDocRow[] = rowsOf(
     await tx.execute(sql`
@@ -243,9 +248,25 @@ export async function loadDossierRaw(
       FROM public.file_registry fr
       LEFT JOIN public.users u ON u.id = fr.created_by
       WHERE fr.company_id = ${cid}::uuid AND fr.deleted_at IS NULL AND fr.category = 'qc-docs'
-        AND fr.job_card_id = ANY(${sql.param(jcIds)}::uuid[])`),
+        AND fr.job_card_id = ANY(${sql.param(jcIds)}::uuid[])
+      UNION ALL
+      SELECT 'qc_entry' AS source, ol.id, ol.id, NULL::uuid, NULL::timestamptz, ol.jc_op_id,
+             jo.job_card_id, NULL::text, NULL::uuid, NULL::uuid, jo.operation,
+             CASE WHEN ol.is_tpi THEN ${entryReportDocType(true)}::text
+                  ELSE ${entryReportDocType(false)}::text END,
+             COALESCE(NULLIF(btrim(ol.qc_report_name), ''),
+                      regexp_replace(ol.qc_report_path, '^.*/', '')),
+             ol.qc_report_path, u.full_name, ol.created_at
+      FROM public.op_log ol
+      JOIN public.jc_ops jo ON jo.id = ol.jc_op_id
+      LEFT JOIN public.users u ON u.id = ol.created_by
+      WHERE ol.company_id = ${cid}::uuid AND ol.log_type = 'qc'
+        AND NOT (jo.op_type = 'qc' AND jo.deleted_at IS NULL)
+        AND NULLIF(btrim(ol.qc_report_path), '') IS NOT NULL
+        AND ${opLogNotCancelledSql('ol')}
+        AND jo.job_card_id = ANY(${sql.param(jcIds)}::uuid[])`),
   ).map((r) => ({
-    source: r['source'] === 'job_card' ? ('job_card' as const) : ('qc_document' as const),
+    source: r['source'] as DossierDocRow['source'],
     id: String(r['id']),
     opLogId: s(r['op_log_id']),
     reportSlotId: s(r['report_slot_id']),

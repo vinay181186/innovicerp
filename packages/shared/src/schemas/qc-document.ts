@@ -249,6 +249,10 @@ export interface QcDossierFile {
   source: QcDossierFileSource;
   /** qc_documents.id — only these can be deleted from the Dossier. */
   qcDocumentId: string | null;
+  /** The QC entry the file is on: Add report and Replace need it (ADR-371). Null for
+   *  a file on no entry. Also set where the file shows outside its entry (an entry
+   *  that accepted nothing, a step with no report type). */
+  opLogId: string | null;
   fileName: string;
   storagePath: string;
   /** Uploader's full name (users.full_name), else the stored email/text. */

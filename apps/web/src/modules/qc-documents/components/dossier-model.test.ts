@@ -22,6 +22,7 @@ function file(over: Partial<QcDossierFile> = {}): QcDossierFile {
     key: 'qc_document:1',
     source: 'qc_document',
     qcDocumentId: '1',
+    opLogId: null,
     fileName: 'DIR.pdf',
     storagePath: 'c/qc-docs/1-DIR.pdf',
     uploadedByName: 'Shivani P.',
@@ -158,12 +159,15 @@ describe('several reports on one QC entry (ADR-371)', () => {
         entries: [
           entry({
             files: [
-              file({ key: 'qc_document:9', storagePath: 'new' }),
-              file({ key: 'qc_entry:op1', storagePath: 'old', current: false }),
-              file({ key: 'qc_document:10', storagePath: 'second' }),
+              file({ key: 'qc_document:9', opLogId: 'op1', storagePath: 'new' }),
+              file({ key: 'qc_entry:op1', opLogId: 'op1', storagePath: 'old', current: false }),
+              file({ key: 'qc_document:10', opLogId: 'op1', storagePath: 'second' }),
             ],
           }),
-          entry({ opLogId: 'op2', files: [file({ key: 'qc_entry:op2', storagePath: 'other' })] }),
+          entry({
+            opLogId: 'op2',
+            files: [file({ key: 'qc_entry:op2', opLogId: 'op2', storagePath: 'other' })],
+          }),
           entry({ opLogId: 'op3', state: 'report_missing' }),
         ],
         files: [file({ key: 'qc_document:20', storagePath: 'loose' })],
@@ -176,6 +180,13 @@ describe('several reports on one QC entry (ADR-371)', () => {
     // The search left only the second report of the entry.
     const found = rows.filter((r) => r.key === 'qc_document:10');
     expect([...firstFileRowKeys(found)]).toEqual(['qc_document:10']);
+  });
+  it('offers Add report on a file shown outside its entry (nothing accepted)', () => {
+    const rows = lineRows(
+      line({ folders: [folder({ files: [file({ key: 'qc_entry:op4', opLogId: 'op4' })] })] }),
+    );
+    expect(rows[0]?.entry).toBeNull();
+    expect([...firstFileRowKeys(rows)]).toEqual(['qc_entry:op4']);
   });
   it('keeps every current report in the ZIP under its own name', () => {
     const plan = zipPlan({ code: 'IN-SO-00042', internalSoNo: null }, [l], []);

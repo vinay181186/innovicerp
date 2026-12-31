@@ -329,18 +329,18 @@ export function DossierFileSheet({
                     <Icon name="download" size={12} />
                   </Sym>
                 ) : null}
-                {r.entry &&
+                {r.file.opLogId &&
                 r.file.current &&
                 refreshing.has(
-                  uploadSlotKey({ opLogId: r.entry.opLogId, replacesKey: r.file.key }),
+                  uploadSlotKey({ opLogId: r.file.opLogId, replacesKey: r.file.key }),
                 ) ? (
                   <Refreshing />
-                ) : rights.canUpload && r.entry && r.file.current ? (
+                ) : rights.canUpload && r.file.opLogId && r.file.current ? (
                   <Sym
                     title="Replace — upload a newer file; this one stays as earlier"
                     onClick={() =>
                       onUpload({
-                        opLogId: r.entry?.opLogId ?? '',
+                        opLogId: r.file.opLogId ?? '',
                         replacesKey: r.file.key,
                         label: r.reportName,
                       })
@@ -349,15 +349,15 @@ export function DossierFileSheet({
                     <Icon name="refresh-cw" size={12} />
                   </Sym>
                 ) : null}
-                {r.entry && firstKeys.has(r.key) ? (
-                  refreshing.has(uploadSlotKey({ opLogId: r.entry.opLogId, additional: true })) ? (
+                {r.file.opLogId && firstKeys.has(r.key) ? (
+                  refreshing.has(uploadSlotKey({ opLogId: r.file.opLogId, additional: true })) ? (
                     <Refreshing />
                   ) : rights.canUpload ? (
                     <Sym
                       title="Add report"
                       onClick={() =>
                         onUpload({
-                          opLogId: r.entry?.opLogId ?? '',
+                          opLogId: r.file.opLogId ?? '',
                           additional: true,
                           label: r.reportName,
                         })

@@ -388,20 +388,25 @@ export async function getSoQcStatus(soId: string, user: AuthContext): Promise<So
 
     // ── Per-line QC reports (ADR-252) — from the QC Dossier helper, so this
     // screen, the Dossier and the QC Matrix count the same reports. One row
-    // per QC entry that accepted pieces on a report-producing step (uploaded =
-    // it carries its report), plus every extra file in the line's folders. ──
+    // per report of a QC entry that accepted pieces on a report-producing step
+    // (one "not uploaded" row when it has none), plus every extra file in the
+    // line's folders. ──
     const dossier = await buildOrderDossier(tx, companyId, 'so', soId);
     const docByLine = new Map<string, SoQcDocDetail[]>();
     for (const l of dossier.lines) {
       const detail: SoQcDocDetail[] = [];
       for (const f of l.folders) {
         for (const e of f.entries) {
-          detail.push({
-            jcCode: e.jcCode,
-            docType: f.reportName,
-            fileName: e.files[0]?.fileName ?? null,
-            uploaded: e.files.length > 0,
-          });
+          // ADR-371: one row per current report; one "not uploaded" row when none.
+          const names = e.files.filter((x) => x.current).map((x) => x.fileName);
+          for (const fileName of names.length > 0 ? names : [null]) {
+            detail.push({
+              jcCode: e.jcCode,
+              docType: f.reportName,
+              fileName,
+              uploaded: fileName !== null,
+            });
+          }
         }
         for (const file of f.files) {
           if (!file.current) continue; // replaced (ADR-371): not another report

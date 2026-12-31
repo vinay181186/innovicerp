@@ -11,3 +11,4 @@ what: One QC entry can hold several reports, for example one for each piece
 - other-screens add: In QC Documents, reports of a cancelled QC entry are not shown or counted in the Dossier.
 - job-card change 25: A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. A report of a cancelled QC entry does not count.
 - sales-order add: SO Documents shows every current QC report of the order, also the ones attached at Submit QC. Reports of a cancelled QC entry are left out.
+- other-screens add: The File Register in QC Documents lists uploads made in QC Documents only. Reports attached at Submit QC are in the Dossier.

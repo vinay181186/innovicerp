@@ -155,6 +155,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
       key: `qc_entry:${e.id}`,
       source: 'qc_entry',
       qcDocumentId: null,
+      opLogId: e.id,
       fileName: e.qcReportName?.trim() || e.qcReportPath.split('/').pop() || e.qcReportPath,
       storagePath: e.qcReportPath,
       uploadedByName: e.createdByName,
@@ -178,6 +179,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
       key: `${d.source}:${d.id}`,
       source: d.source,
       qcDocumentId: d.source === 'qc_document' ? d.id : null,
+      opLogId: d.opLogId,
       fileName: d.fileName,
       storagePath: d.storagePath,
       uploadedByName: d.uploadedByName,
@@ -187,7 +189,7 @@ export function buildDossier(raw: DossierRaw): DossierBuilt {
     };
     if (d.opLogId) {
       addVersion(d.opLogId, {
-        docId: d.id,
+        docId: d.source === 'qc_entry' ? null : d.id,
         slotId: d.reportSlotId,
         slotAt: d.slotCreatedAt,
         savedAt: d.createdAt,

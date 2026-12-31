@@ -257,6 +257,25 @@ describe('ADR-371 several reports on one QC entry', () => {
     return { b, files: files.map((f) => [f.storagePath, f.current]) };
   };
 
+  it('an entry inspected in place on a process operation: every report in one folder', () => {
+    const inPlace = { opLogId: 'e9', jcOpId: 'turning', jobCardId: 'jc1', lineId: 'L1' };
+    const type = { qcOpName: 'Turning', docType: 'Inspection Report' };
+    const b = buildDossier(
+      raw({
+        docs: [
+          doc({ ...inPlace, ...type, id: 'x', reportSlotId: 'x', storagePath: 'c1/x.pdf' }),
+          doc({ ...inPlace, ...type, id: 'e9', source: 'qc_entry', lineId: null }),
+        ],
+      }),
+    );
+    const files = b.lines[0]!.folders.find((f) => f.reportTypeId === null)!.files;
+    expect(files.map((f) => [f.key, f.opLogId, f.current]).sort()).toEqual([
+      ['qc_document:x', 'e9', true],
+      ['qc_entry:e9', 'e9', true],
+    ]);
+    expect(b.lines[0]!.fileCount).toBe(2);
+  });
+
   it('main report + two added ones → three current reports, in the order they were added', () => {
     // All three saved in one Submit QC: the same time, so the slot id decides.
     const { b, files } = filesOf({ entries: [main], docs: [rep('b', 'b', 20), rep('a', 'a', 20)] });
