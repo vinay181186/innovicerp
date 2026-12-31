@@ -4,6 +4,7 @@ import {
   OP_QTY_COLUMNS,
   type OpQtyFacts,
   opQtyMatchesSearch,
+  opQtyMatchesShow,
   type OpQtySearchCells,
   opQtyStageKey,
 } from './op-qty-status-rows';
@@ -94,6 +95,25 @@ describe('JC Operation Qty Status', () => {
     expect(opQtyStageKey('Incoming QC')).toBe('incoming_qc_qty');
     expect(opQtyStageKey('nope')).toBeNull();
     expect(opQtyStageKey(undefined)).toBeNull();
+  });
+});
+
+describe('JC Operation Qty Status Show filter', () => {
+  it('keeps every row when nothing is picked, also a Job Card without an order', () => {
+    expect(['SO', 'JWSO', null].map((k) => opQtyMatchesShow(k, null))).toEqual([true, true, true]);
+  });
+
+  it('keeps only the picked kind', () => {
+    expect(['SO', 'JWSO', null].map((k) => opQtyMatchesShow(k, 'SO'))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(['SO', 'JWSO', null].map((k) => opQtyMatchesShow(k, 'JWSO'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 });
 
