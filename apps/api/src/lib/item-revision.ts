@@ -14,6 +14,7 @@
 //     the status (Design verifies it in the Drawing Register).
 
 import {
+  compareRevision,
   normalizeRevision,
   REVISION_PATTERN,
   isRevWorkAllowed,
@@ -25,7 +26,7 @@ import {
   type ItemRevisionSource,
   type RevReleaseStatus,
 } from '@innovic/shared';
-import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { itemRevisionDrawings, itemRevisions, items } from '../db/schema';
 import type { AuthContext, DbTransaction } from '../db/with-user-context';
 import { ValidationError } from './errors';
@@ -73,6 +74,9 @@ export interface ResolvedItemRevision {
   drawingFilePath: string | null;
   drawingNo: string | null;
   created: boolean;
+  /** Read under this call's row lock ('unverified' for a new row): what a line
+   *  save refuses an Obsolete Rev on (ADR-370). */
+  releaseStatus: RevReleaseStatus;
 }
 
 /** True when the item is a MAKE item (only those carry a Drawing Rev). */
@@ -141,6 +145,7 @@ export async function resolveItemRevision(
       drawingFilePath: offered ?? null,
       drawingNo: offeredNo ?? null,
       created: true,
+      releaseStatus,
     };
   }
 
@@ -149,6 +154,7 @@ export async function resolveItemRevision(
       id: itemRevisions.id,
       drawingFilePath: itemRevisions.drawingFilePath,
       drawingNo: itemRevisions.drawingNo,
+      releaseStatus: itemRevisions.releaseStatus,
       itemCode: items.code,
     })
     .from(itemRevisions)
@@ -192,6 +198,7 @@ export async function resolveItemRevision(
       drawingFilePath: offered,
       drawingNo: offeredNo ?? row.drawingNo,
       created: false,
+      releaseStatus: normalizeRevStatus(row.releaseStatus),
     };
   }
   return {
@@ -200,6 +207,7 @@ export async function resolveItemRevision(
     drawingFilePath: row.drawingFilePath,
     drawingNo: row.drawingNo,
     created: false,
+    releaseStatus: normalizeRevStatus(row.releaseStatus),
   };
 }
 
@@ -261,22 +269,104 @@ export {
   type ReplaceItemRevisionDrawingArgs,
 } from './item-revision-drawing';
 
+export interface LatestVerifiedRev {
+  id: string;
+  rev: string;
+  /** "ABC/2". */
+  label: string;
+}
+
+/** THE reader of "the item's highest Verified Rev", by item id (an item with
+ *  none is absent). Highest by compareRevision; a Rev that cannot be compared
+ *  keeps the older record. */
+export async function readLatestVerifiedRevs(
+  tx: DbTransaction,
+  companyId: string,
+  itemIds: readonly string[],
+): Promise<Map<string, LatestVerifiedRev>> {
+  const top = new Map<string, LatestVerifiedRev>();
+  if (itemIds.length === 0) return top;
+  const rows = await tx
+    .select({
+      id: itemRevisions.id,
+      itemId: itemRevisions.itemId,
+      rev: itemRevisions.rev,
+      code: items.code,
+    })
+    .from(itemRevisions)
+    .innerJoin(items, eq(items.id, itemRevisions.itemId))
+    .where(
+      and(
+        eq(itemRevisions.companyId, companyId),
+        inArray(itemRevisions.itemId, [...new Set(itemIds)]),
+        isNull(itemRevisions.deletedAt),
+        inArray(itemRevisions.releaseStatus, revStatusWords('verified')),
+      ),
+    )
+    .orderBy(asc(itemRevisions.createdAt), asc(itemRevisions.id));
+  for (const r of rows) {
+    const cur = top.get(r.itemId);
+    if (!cur || (compareRevision(r.rev, cur.rev) ?? 0) > 0) {
+      top.set(r.itemId, { id: r.id, rev: r.rev, label: itemRevLabel(r.code, r.rev) });
+    }
+  }
+  return top;
+}
+
+/** ADR-370 — the refusal sentence for one Rev, naming the latest Verified. */
+export async function revRefusalText(
+  tx: DbTransaction,
+  companyId: string,
+  itemId: string,
+  label: string,
+  status: RevReleaseStatus,
+): Promise<string> {
+  const latest = (await readLatestVerifiedRevs(tx, companyId, [itemId])).get(itemId);
+  return revNotReleasedMessage(label, status, latest?.label);
+}
+
+/** ADR-370 — a NEW use of a Rev on an order or BOM line: Obsolete is refused.
+ *  `rev` comes from resolveItemRevision, so its row is locked and Mark Obsolete
+ *  waits for this save (or this save waited for it). */
+export async function assertRevNotObsoleteOnLine(
+  tx: DbTransaction,
+  companyId: string,
+  lineNo: number,
+  itemId: string,
+  rev: ResolvedItemRevision,
+): Promise<void> {
+  if (isRevWorkAllowed(rev.releaseStatus)) return;
+  const [it] = await tx
+    .select({ code: items.code })
+    .from(items)
+    .where(and(eq(items.id, itemId), eq(items.companyId, companyId)))
+    .limit(1);
+  const label = itemRevLabel(it?.code ?? null, rev.rev);
+  throw new ValidationError(
+    `Ln ${lineNo}: ${await revRefusalText(tx, companyId, itemId, label, rev.releaseStatus)}`,
+  );
+}
+
 /**
  * ADR-323 — the work rule, in ONE place. New Plan / PRO / Job Card work (and a
  * line Rev change that moves open work) may use a Verified or Unverified Rev
  * (REV_WORK_ALLOWED); only Obsolete is refused. No Rev (Buy item, blank) is
- * not decided here. `refusal` replaces the standard sentence where a screen
- * needs its own words.
+ * not decided here. `prefix` goes before the standard sentence ("Ln 3: ").
  */
 export async function assertRevReleasedForWork(
   tx: DbTransaction,
   companyId: string,
   itemRevisionId: string | null | undefined,
-  refusal?: (label: string, status: RevReleaseStatus) => string,
+  prefix = '',
 ): Promise<void> {
   if (!itemRevisionId) return;
   const [row] = await tx
-    .select({ rev: itemRevisions.rev, status: itemRevisions.releaseStatus, itemCode: items.code })
+    .select({
+      itemId: itemRevisions.itemId,
+      rev: itemRevisions.rev,
+      status: itemRevisions.releaseStatus,
+      itemCode: items.code,
+    })
     .from(itemRevisions)
     .innerJoin(items, eq(items.id, itemRevisions.itemId))
     .where(and(eq(itemRevisions.id, itemRevisionId), eq(itemRevisions.companyId, companyId)))
@@ -286,6 +376,6 @@ export async function assertRevReleasedForWork(
   if (isRevWorkAllowed(status)) return;
   const label = itemRevLabel(row.itemCode, row.rev);
   throw new ValidationError(
-    refusal ? refusal(label, status) : revNotReleasedMessage(label, status),
+    `${prefix}${await revRefusalText(tx, companyId, row.itemId, label, status)}`,
   );
 }
