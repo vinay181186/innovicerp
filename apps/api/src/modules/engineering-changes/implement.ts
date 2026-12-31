@@ -222,6 +222,34 @@ async function moveLines(
   return out;
 }
 
+/** Lock what an ECR touches before the Rev row: the Plans of its Job Cards, then
+ *  the SO / JWSO lines (Create PRO also takes Plan → line). Id order; refuses
+ *  nothing. An order save skips locked Plans, so it never waits here. */
+async function lockImpactLines(tx: DbTransaction, companyId: string, ecrId: string): Promise<void> {
+  await tx.execute(sql`
+    SELECT p.id FROM public.plans p
+     WHERE p.company_id = ${companyId}::uuid AND p.id IN (
+             SELECT po.plan_id FROM public.engineering_change_impacts m
+               JOIN public.production_orders po ON po.job_card_id = m.job_card_id
+              WHERE m.ecr_id = ${ecrId}::uuid AND m.deleted_at IS NULL)
+     ORDER BY p.id
+       FOR UPDATE OF p`);
+  for (const [tbl, impactCol, jcCol] of [
+    ['sales_order_lines', 'so_line_id', 'source_so_line_id'],
+    ['job_work_order_lines', 'jw_line_id', 'source_jw_line_id'],
+  ] as const) {
+    await tx.execute(sql`
+      SELECT l.id FROM public.${sql.raw(tbl)} l
+       WHERE l.company_id = ${companyId}::uuid AND l.id IN (
+               SELECT COALESCE(m.${sql.raw(impactCol)}, jc.${sql.raw(jcCol)})
+                 FROM public.engineering_change_impacts m
+                 LEFT JOIN public.job_cards jc ON jc.id = m.job_card_id
+                WHERE m.ecr_id = ${ecrId}::uuid AND m.deleted_at IS NULL)
+       ORDER BY l.id
+         FOR UPDATE OF l`);
+  }
+}
+
 export async function implementEcr(
   id: string,
   input: EcrActionInput,
@@ -248,6 +276,9 @@ export async function implementEcr(
           `${e.code} is waiting for the customer's approval — record it first.`,
         );
       }
+      // ADR-370 — lock order: order line → Rev row. Every order line this ECR
+      // moves, or whose Job Card it moves, is locked before the To Rev.
+      await lockImpactLines(tx, companyId, id);
       // ADR-323 — the To Rev may be Verified or Unverified; only Obsolete is refused.
       await assertRevReleasedForWork(tx, companyId, e.toItemRevisionId);
       const done = (await tx.execute(sql`

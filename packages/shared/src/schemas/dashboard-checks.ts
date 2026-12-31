@@ -43,6 +43,7 @@ export const DASH_CHECK_KEYS = [
   // ADR-323 — Drawing Register (Unverified / Verified / Obsolete)
   'des_rev_review', // "Drawing Revs to verify": Unverified Rev WITH a PDF on an open SO / JWSO line, by earliest Due Date
   'des_rev_blocking', // "Open lines with no drawing PDF": open SO / JWSO LINE whose Rev has no PDF, by Due Date; not in the badge
+  'des_rev_obsolete', // ADR-370 "Open lines on an Obsolete drawing": open SO / JWSO LINE whose Rev is Obsolete, by Due Date; not in the badge
   'des_rev_replaced', // "PDF replaced on a Verified drawing": Verified → Unverified by a replace in the last 7 days, by Replaced On
   // Production
   'prod_plans_available', // approved Route Card, Pending > 0, no Production Order (plan_to_pro rule)

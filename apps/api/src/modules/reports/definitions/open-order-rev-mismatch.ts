@@ -5,7 +5,7 @@
 
 import { normalizeRevStatus, REV_RELEASE_STATUS_LABELS } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
-import { revStatusWords } from '../../../lib/item-revision';
+import { readLatestVerifiedRevs, revStatusWords } from '../../../lib/item-revision';
 import type { RegisteredReport } from '../registry';
 import { likeFilter, REPORT_ROW_CAP, textCell, type SqlRow } from './report-helpers';
 
@@ -35,34 +35,48 @@ export const openOrderRevMismatchReport: RegisteredReport = {
   async run({ tx, companyId, filters }) {
     const item = likeFilter(filters['item']);
     const itemFrag = item ? sql`AND (i.code ILIKE ${item} OR i.name ILIKE ${item})` : sql``;
+    const linesSql = sql`
+      SELECT 'SO line' AS found_on, h.code || ' Ln ' || l.line_no AS doc_code,
+             COALESCE(c.name, h.customer_name) AS customer, l.item_id, l.item_revision_id
+        FROM public.sales_order_lines l
+        JOIN public.sales_orders h ON h.id = l.sales_order_id
+        LEFT JOIN public.clients c ON c.id = h.client_id
+       WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
+         AND h.status::text NOT IN ${DONE} AND l.status::text NOT IN ${DONE}
+         AND l.item_revision_id IS NOT NULL
+      UNION ALL
+      SELECT 'JWSO line', h.code || ' Ln ' || l.line_no, COALESCE(c.name, h.customer_name), l.item_id, l.item_revision_id
+        FROM public.job_work_order_lines l
+        JOIN public.job_work_orders h ON h.id = l.job_work_order_id
+        LEFT JOIN public.clients c ON c.id = h.client_id
+       WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
+         AND h.status::text NOT IN ${DONE} AND l.status::text NOT IN ${DONE}
+         AND l.item_revision_id IS NOT NULL`;
+    // Expected Rev = the item's highest Verified Rev, by THE one reader.
+    const itemRows = (await tx.execute(sql`
+      SELECT DISTINCT x.item_id AS "itemId"
+        FROM (${linesSql}) x JOIN public.items i ON i.id = x.item_id
+       WHERE true ${itemFrag}`)) as unknown as Array<{ itemId: string }>;
+    const latest = [
+      ...(await readLatestVerifiedRevs(
+        tx,
+        companyId,
+        itemRows.map((r) => r.itemId),
+      )),
+    ];
     const result = await tx.execute(sql`
       WITH latest AS (
-        SELECT DISTINCT ON (item_id) item_id, id, rev
-          FROM public.item_revisions
-         WHERE company_id = ${companyId}::uuid AND deleted_at IS NULL
-           AND release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])
-         ORDER BY item_id, released_at DESC NULLS LAST, created_at DESC
+        SELECT t.item_id, t.id, t.rev
+          FROM unnest(${sql.param(latest.map(([itemId]) => itemId))}::uuid[],
+                      ${sql.param(latest.map(([, r]) => r.id))}::uuid[],
+                      ${sql.param(latest.map(([, r]) => r.rev))}::text[]) AS t(item_id, id, rev)
       ), lines AS (
-        SELECT 'SO line' AS found_on, h.code || ' Ln ' || l.line_no AS doc_code,
-               COALESCE(c.name, h.customer_name) AS customer, l.item_id, l.item_revision_id
-          FROM public.sales_order_lines l
-          JOIN public.sales_orders h ON h.id = l.sales_order_id
-          LEFT JOIN public.clients c ON c.id = h.client_id
-         WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
-           AND h.status::text NOT IN ${DONE} AND l.status::text NOT IN ${DONE}
-           AND l.item_revision_id IS NOT NULL
-        UNION ALL
-        SELECT 'JWSO line', h.code || ' Ln ' || l.line_no, COALESCE(c.name, h.customer_name), l.item_id, l.item_revision_id
-          FROM public.job_work_order_lines l
-          JOIN public.job_work_orders h ON h.id = l.job_work_order_id
-          LEFT JOIN public.clients c ON c.id = h.client_id
-         WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL AND h.deleted_at IS NULL
-           AND h.status::text NOT IN ${DONE} AND l.status::text NOT IN ${DONE}
-           AND l.item_revision_id IS NOT NULL
+        ${linesSql}
       )
       SELECT x.found_on, x.doc_code, x.customer, i.code AS item_code, i.name AS item_name,
              ir.rev AS doc_rev, ir.release_status AS doc_rev_status, lt.rev AS expected_rev,
-             CASE WHEN NOT (ir.release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])) THEN 'Rev not Verified'
+             CASE WHEN ir.release_status = 'obsolete' THEN 'Rev is Obsolete'
+                  WHEN NOT (ir.release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])) THEN 'Rev not Verified'
                   ELSE 'Not the latest Verified Rev' END AS problem
         FROM lines x
         JOIN public.items i ON i.id = x.item_id

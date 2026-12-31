@@ -578,7 +578,7 @@ describe('ADR-289 Drawing Rev control', () => {
       .set({ releaseStatus: 'obsolete' })
       .where(eq(itemRevisions.id, rev2));
     await expect(change('Customer sent drawing rev 2')).rejects.toThrow(
-      `${P}PART/2 is Obsolete. Pick another Drawing Rev, or add a new one in the Drawing Register first.`,
+      `Ln 1: ${P}PART/2 is Obsolete. Pick another Drawing Rev, or add a new one in the Drawing Register first.`,
     );
     await db
       .update(itemRevisions)

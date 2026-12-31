@@ -1385,10 +1385,6 @@ export async function createProductionOrderTx(
     .for('update');
   const plan = planRows[0];
   if (!plan) throw new NotFoundError('Plan not found. Refresh the page.');
-  // ADR-290 Step 3 — a PRO only on a released (or old, unverified) Rev,
-  // checked inside the plan lock.
-  await assertRevReleasedForWork(tx, companyId, plan.itemRevisionId ?? null);
-
   if (plan.opsSource !== 'route_card') {
     throw new ValidationError(
       `Plan ${plan.code} cannot make a Production Order. Use Execute on the plan.`,
@@ -1420,6 +1416,10 @@ export async function createProductionOrderTx(
       'make a Production Order',
     );
   }
+  // ADR-290 Step 3 — a PRO only on a released (or old, unverified) Rev, checked
+  // inside the plan lock and after the order line's lock above (ADR-370, lock
+  // order: order line → Rev row).
+  await assertRevReleasedForWork(tx, companyId, plan.itemRevisionId ?? null);
   // ADR-182 — the qty cap, read INSIDE the plan's row lock above so two
   // concurrent creates can never both fit. ADR-184 — Covered is the ONE
   // definition in lib/plan-order-coverage.ts: an open / partly closed order

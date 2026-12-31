@@ -156,12 +156,18 @@ async function act(
   action: RevStatusAction,
   note?: string,
   expectedDrawingFilePath?: string,
+  confirmOpenWork?: boolean,
 ): Promise<void> {
   const r = await revRow(id);
   await revStatusAction(
     id,
     action,
-    { expectedUpdatedAt: r.updatedAt.toISOString(), note, expectedDrawingFilePath },
+    {
+      expectedUpdatedAt: r.updatedAt.toISOString(),
+      note,
+      expectedDrawingFilePath,
+      confirmOpenWork,
+    },
     admin,
   );
 }
@@ -355,10 +361,11 @@ describe('ADR-323 Drawing Register', () => {
     const plan = await makePlan('O', o!.id);
     const card = await makeCard('O', o!.id);
     await expect(act(o!.id, 'obsolete', 'no')).rejects.toThrow('Reason is required');
-    await act(o!.id, 'obsolete', 'customer withdrew it');
+    // ADR-370 — its open Plan is work already started: the tick is needed.
+    await act(o!.id, 'obsolete', 'customer withdrew it', undefined, true);
     expect((await revRow(o!.id)).releaseStatus).toBe('obsolete');
     await expect(raisePro(plan, card)).rejects.toThrow(
-      `${P}X/9 is Obsolete — pick another Drawing Rev for Plan, PRO or Job Card.`,
+      `${P}X/9 is Obsolete. Pick another Drawing Rev, or add a new one in the Drawing Register first.`,
     );
   });
 
