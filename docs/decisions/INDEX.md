@@ -4,11 +4,10 @@ Made by `node scripts/decisions.mjs`. Do not type in this file.
 
 The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the history.
 
-- Latest: 160
+- Latest: 162
 - Partly replaced: 170
 - Replaced: 29
 - Finished work: 2
-- Proposed: 2
 
 <!-- prettier-ignore -->
 | ADR | Topic | Subject | Rev | Decided | Status | Replaced by |
@@ -374,8 +373,8 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-369](ADR-369-plan-all-pending-lines.md) | Planning | Plan all pending lines of an order in one save | R0 | 31-12-2026 | Latest |  |
 | [ADR-370](ADR-370-undo-obsolete.md) | Files and attachments | Undo Obsolete, and no Obsolete Drawing Rev on an order | R7 | 31-12-2026 | Latest |  |
 | [ADR-371](ADR-371-several-qc-reports.md) | QC | Several reports on one QC entry | R2 | 31-12-2026 | Latest |  |
-| [ADR-372](ADR-372-incoming-qc-several-reports.md) | QC | Several reports on one GRN line at Incoming QC | R0 | 31-12-2026 | Proposed |  |
-| [ADR-373](ADR-373-cancel-many-plans.md) | Planning | Cancel many Plans of an order in one save | R0 | 31-12-2026 | Proposed |  |
+| [ADR-372](ADR-372-incoming-qc-several-reports.md) | QC | Several reports on one GRN line at Incoming QC | R0 | 31-12-2026 | Latest |  |
+| [ADR-373](ADR-373-cancel-many-plans.md) | Planning | Cancel many Plans of an order in one save | R0 | 31-12-2026 | Latest |  |
 
 ## Numbers with no decision file
 

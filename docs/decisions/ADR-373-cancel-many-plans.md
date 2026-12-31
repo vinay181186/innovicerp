@@ -3,16 +3,16 @@ id: ADR-373
 topic: 'Planning'
 subject: 'Cancel many Plans of an order in one save'
 rev: R0
-status: Proposed
+status: Latest
 decided: 31-12-2026
 replaces:
 partly_replaces:
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 31-12-2026 07:43 PM, version 60d28f46'
 ---
 
-> **Proposed.** On TEST, not yet on the main site.
+> **Latest.** This is still the rule.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

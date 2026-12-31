@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 31-12-2026 07:43 PM, version 60d28f46                         |
 | **Basis**             | 3 rules from the owner, 28 from the live code or live records |
 
 ## 1. Scope
@@ -76,12 +76,15 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 29  | When a GRN line under inspection is not linked to a Job Card, the inspect box says "Stock only - not linked to a JC op. Wrong GRN?". It is only a warning and does not stop the save. | ADR-123 | Live code |
 | 30  | When the GRN line belongs to a Job Card, the inspect box shows the Job Card No. and operation.                                                                                        | ADR-123 | Live code |
 | 31  | The GRN Type is worked out when read and never stored: NC replacement first, then OSP return, otherwise Direct Purchase.                                                              | ADR-251 | Live code |
+| 32  | One inspection of a GRN line can carry several QC reports, up to 50 in one save. The report is optional.                                                                              | ADR-372 | Live code |
+| 33  | A later inspection of the same GRN line adds its reports. The earlier reports stay.                                                                                                   | ADR-372 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| ------ | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28 | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                               | Replaced | Approved by          |
+| ------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28                                                                                                 | -        | Release by the owner |
+| R1     | 31-12-2026 07:43 PM (60d28f46)          | Rule 32 new, Rule 33 new. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 26. The ERP did not change, so the Rev stays the same.
 

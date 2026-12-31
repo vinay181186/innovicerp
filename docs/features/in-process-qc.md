@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 31-12-2026 07:43 PM, version 60d28f46                         |
 | **Basis**             | 5 rules from the owner, 30 from the live code or live records |
 
 ## 1. Scope
@@ -90,10 +90,11 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                              | Replaced | Approved by          |
-| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27                                                                                | -        | Release by the owner |
-| R1     | 31-12-2026 06:46 PM (37be34c9)          | Rule 36 new, Rule 37 new. One QC entry can hold several reports, for example one for each piece. ADR-371. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                      | Replaced | Approved by          |
+| ------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27                                                                                        | -        | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | Rule 36 new, Rule 37 new. One QC entry can hold several reports, for example one for each piece. ADR-371.         | -        | Release by the owner |
+| R2     | 31-12-2026 07:43 PM (60d28f46)          | No rule changed. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 6. The ERP did not change, so the Rev stays the same.
 

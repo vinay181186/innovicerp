@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 31-12-2026 07:43 PM, version 60d28f46                         |
 | **Basis**             | 2 rules from the owner, 32 from the live code or live records |
 
 ## 1. Scope
@@ -90,13 +90,15 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 32  | Screens say Stock Received, never Credited.                                                           | ADR-233 | Live code |
 | 33  | JC Finish Status goes by qty only: Not, Partly or Fully Finished. It is not the JC Status.            | ADR-342 | Live code |
 | 34  | On a PRO the words are JC Finished Qty and Pending to Close.                                          | ADR-342 | Live code |
+| 35  | No PRO can be made from a Plan while the cancel of that Plan waits for approval.                      | ADR-373 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                                       | Replaced | Approved by          |
-| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28.                                                                                        | -        | Release by the owner |
-| R1     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                     | Replaced | Approved by          |
+| ------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28.                                                                                                                                                      | -        | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.                                                               | -        | Release by the owner |
+| R2     | 31-12-2026 07:43 PM (60d28f46)          | Rule 35 new. Many Plans of one SO or JWSO can be cancelled in one save from the Planning page, and no PRO can be made from a Plan whose cancel is waiting for approval. ADR-373. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 29, 30; corrected 18. The ERP did not change, so the Rev stays the same.
 
