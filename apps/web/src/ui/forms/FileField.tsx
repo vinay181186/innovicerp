@@ -2,8 +2,8 @@
 // renders. It is the consolidation target for three separate files (see
 // audit/02-element-inventory.md §A, forms/FileField):
 //
-//   variant="attach"   ← components/shared/qc-report-attach.tsx (QcReportAttach)
-//                        the "📎 Attach QC Report (optional)" chip
+//   variant="attach"   ← the one-file "📎 Attach QC Report" chip (gone since ADR-372;
+//                        QC forms use components/shared/qc-reports-attach.tsx)
 //   variant="drawing"  ← modules/items/components/drawing-upload-field.tsx
 //                        native file input + 📎 preview / Remove buttons
 //   variant="image"    ← modules/items/components/item-image-field.tsx

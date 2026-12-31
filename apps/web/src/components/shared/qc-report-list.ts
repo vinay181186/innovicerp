@@ -6,7 +6,6 @@ import {
   QC_REPORT_ACCEPT,
   QC_REPORT_TYPES_LABEL,
   type QcEntryReport,
-  type SubmitQcLogInput,
   attachmentSizeError,
   attachmentTypeAllowed,
 } from '@innovic/shared';
@@ -108,9 +107,11 @@ export function reportsNotReady(list: QcReportList): string | null {
 }
 
 /** The report fields of Submit QC: the first file on the entry, the rest beside it. */
-export function reportFields(
-  list: QcReportList,
-): Pick<SubmitQcLogInput, 'qcReportPath' | 'qcReportName' | 'extraReports'> {
+export function reportFields(list: QcReportList): {
+  qcReportPath?: string;
+  qcReportName?: string;
+  extraReports?: QcEntryReport[];
+} {
   const [first, ...rest] = list.flatMap((r) =>
     r.path === null ? [] : [{ storagePath: r.path, fileName: r.file.name }],
   );
