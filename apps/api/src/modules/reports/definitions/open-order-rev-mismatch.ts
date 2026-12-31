@@ -62,7 +62,8 @@ export const openOrderRevMismatchReport: RegisteredReport = {
       )
       SELECT x.found_on, x.doc_code, x.customer, i.code AS item_code, i.name AS item_name,
              ir.rev AS doc_rev, ir.release_status AS doc_rev_status, lt.rev AS expected_rev,
-             CASE WHEN NOT (ir.release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])) THEN 'Rev not Verified'
+             CASE WHEN ir.release_status = 'obsolete' THEN 'Rev is Obsolete'
+                  WHEN NOT (ir.release_status = ANY(${sql.param(revStatusWords('verified'))}::text[])) THEN 'Rev not Verified'
                   ELSE 'Not the latest Verified Rev' END AS problem
         FROM lines x
         JOIN public.items i ON i.id = x.item_id
