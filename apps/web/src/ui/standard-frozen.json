@@ -166,7 +166,6 @@
     "components/shared/doc-number-input.tsx": 3,
     "components/shared/file-preview-modal.tsx": 2,
     "components/shared/master-import-dialog.tsx": 1,
-    "components/shared/qc-report-attach.tsx": 2,
     "components/shared/sheet-preview-modal.tsx": 2,
     "lib/exit-guard.tsx": 1,
     "modules/access-control/components/access-list-columns.tsx": 1,

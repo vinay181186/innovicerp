@@ -21,7 +21,8 @@
 
 import type { GoodsReceiptNoteLineDetail } from '@innovic/shared';
 import { useState } from 'react';
-import { QcReportLink } from '@/components/shared/qc-report-attach';
+import { rowReports } from '@/components/shared/qc-report-list';
+import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { QcHoldBadge } from '@/modules/qc-holds/components/qc-hold-badge';
@@ -249,10 +250,8 @@ function LineDetailRow({
             />
             <ClusterFact
               label="QC Report"
-              empty={!l.qcReportPath}
-              value={
-                l.qcReportPath ? <QcReportLink path={l.qcReportPath} name={l.qcReportName} /> : '—'
-              }
+              empty={rowReports(l).length === 0}
+              value={<QcReportsCell row={l} />}
             />
             <ClusterFact label="Remarks" wrap empty={!l.remarks} value={l.remarks ?? '—'} />
           </Cluster>

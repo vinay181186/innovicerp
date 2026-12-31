@@ -111,7 +111,7 @@ export function PartyMaterialIssueView({
     [columns, term, sf.param, perms.price],
   );
 
-  // ▸ expand — Remarks are already on the row, so no extra fetch.
+  // The rows whose Remarks are open (a row click). No extra fetch: they are on the row.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggleExpand = useCallback((id: string): void => {
     setExpanded((prev) => {
@@ -179,8 +179,8 @@ export function PartyMaterialIssueView({
         />
       ) : (
         // THE shared FIT table (ADR-199). First column (Issue No.) is pinned;
-        // the ▸ reveals Remarks. There is no detail page for an issue, so a row
-        // is not clickable. Cancelled issues are listed too (ADR-235,
+        // there is no detail page for an issue: a row click opens its Remarks
+        // under it. Cancelled issues are listed too (ADR-235,
         // includeCancelled) under the cancelled wash, with nothing in their ⋯
         // to act on. Live rows: Return to store (ADR-203, canIssue) and Cancel
         // Issue (canCancel).
@@ -201,7 +201,8 @@ export function PartyMaterialIssueView({
             renderExpanded={(it) =>
               expanded.has(it.id) ? <PartyMaterialIssueExpand it={it} /> : null
             }
-            onToggleExpanded={(it) => toggleExpand(it.id)}
+            wholeRowClick
+            onRowClick={(it) => toggleExpand(it.id)}
             rowMenu={(it) => [
               {
                 // ADR-203: unused material back from the JC into the register

@@ -86,6 +86,8 @@ export function activityLogColumns(
       sortFilterField: 'refId',
       kind: 'code',
       header: 'Document No.',
+      // The link opens the document, not the row's Detail.
+      stopRowClick: true,
       render: (e) => <DocRefLink entity={e.entity} refId={e.refId} entityId={e.entityId} />,
     },
     {

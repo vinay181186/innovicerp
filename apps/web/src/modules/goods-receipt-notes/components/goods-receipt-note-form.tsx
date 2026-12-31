@@ -34,6 +34,7 @@ import {
 import { Loader2 } from 'lucide-react';
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { rowReports } from '@/components/shared/qc-report-list';
 import { todayIst } from '@/lib/date';
 import { type FormDraft, useDraftSinkFill, useFormDraft } from '@/lib/use-form-draft';
 import { useOpenedVersion } from '@/lib/use-opened-version';
@@ -92,8 +93,8 @@ interface LineFormValue {
    *  that person is later renamed or removed. Read-only here. */
   qcInspectedByUserId?: string | null;
   qcInspectedByName?: string | null;
-  qcReportPath?: string | null;
-  qcReportName?: string | null;
+  /** The file name of every report, joined with ", " (ADR-372). Read-only here. */
+  qcReportNames?: string;
   remarks?: string;
 }
 
@@ -349,7 +350,7 @@ export function GoodsReceiptNoteForm(props: GoodsReceiptNoteFormProps): React.JS
               qcDate: l.qcDate ?? null,
               inspectedBy: l.qcInspectedByName ?? null,
               qcRemarks: l.qcRemarks ?? null,
-              qcReportName: l.qcReportName ?? null,
+              qcReportNames: l.qcReportNames || null,
             },
           }
         : {}),
@@ -792,8 +793,9 @@ function detailToFormValues(detail: GoodsReceiptNoteDetail): FormValues {
         ...(l.qcRemarks ? { qcRemarks: l.qcRemarks } : {}),
         ...(l.qcInspectedBy ? { qcInspectedByUserId: l.qcInspectedBy } : {}),
         ...(l.qcInspectedByText ? { qcInspectedByName: l.qcInspectedByText } : {}),
-        ...(l.qcReportPath ? { qcReportPath: l.qcReportPath } : {}),
-        ...(l.qcReportName ? { qcReportName: l.qcReportName } : {}),
+        qcReportNames: rowReports(l)
+          .flatMap((r) => (r.fileName ? [r.fileName] : []))
+          .join(', '),
         ...(l.remarks ? { remarks: l.remarks } : {}),
       }),
     ),

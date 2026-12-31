@@ -40,6 +40,7 @@ import type { ActivityChange, JwsoRcState, JwsoRmStatus } from '@innovic/shared'
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   char,
   check,
@@ -2836,6 +2837,40 @@ export const goodsReceiptNoteLines = pgTable(
       to: 'authenticated',
       using: sql`current_user_role() = 'qc' AND company_id = current_company_id()`,
       withCheck: sql`current_user_role() = 'qc' AND company_id = current_company_id()`,
+    }),
+  ],
+).enableRLS();
+
+// ADR-372 — the QC reports of a GRN line after its first one, which stays in
+// goods_receipt_note_lines.qc_report_path (lib/grn-line-reports.ts). Only the API
+// writes: read policy only. Mig 0290.
+export const grnLineQcReports = pgTable(
+  'grn_line_qc_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    grnLineId: uuid('grn_line_id')
+      .notNull()
+      .references(() => goodsReceiptNoteLines.id, { onDelete: 'cascade' }),
+    // The order the files were picked.
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+    storagePath: text('storage_path').notNull(),
+    fileName: text('file_name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    unique('grn_line_qc_reports_line_path_uq').on(t.grnLineId, t.storagePath),
+    check('grn_line_qc_reports_storage_path_check', sql`btrim(${t.storagePath}) <> ''`),
+    check('grn_line_qc_reports_file_name_check', sql`btrim(${t.fileName}) <> ''`),
+    pgPolicy('grn_line_qc_reports_company_read', {
+      for: 'select',
+      to: 'authenticated',
+      using: sql`company_id = current_company_id()`,
     }),
   ],
 ).enableRLS();

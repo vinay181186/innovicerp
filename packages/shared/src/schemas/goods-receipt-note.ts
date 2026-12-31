@@ -31,6 +31,7 @@
 //      v_item_stock under an item-row FOR UPDATE lock.
 
 import { z } from 'zod';
+import { qcEntryReportSchema } from './qc-entry-report';
 import { GRN_QC_STATUSES } from '../enums/grn-qc-status';
 import { sfRawParamSchema } from './list-query';
 import { qcHoldsField } from './qc-hold';
@@ -78,6 +79,9 @@ export const goodsReceiptNoteLineSchema = z.object({
   // (legacy _viewQCReport, HTML L23860).
   qcReportPath: z.string().nullable(),
   qcReportName: z.string().nullable(),
+  /** ADR-372: every report of the GRN line, the first one on top. Read this;
+   *  qcReportPath / qcReportName stay for browser tabs opened before the change. */
+  reports: z.array(qcEntryReportSchema).default([]),
   remarks: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().uuid(),

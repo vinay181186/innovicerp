@@ -1,6 +1,6 @@
-// ADR-371: several reports on one QC entry.
-//   QcReportsAttach — the attach button of the in-process QC forms, one row per file.
-//                     Incoming QC keeps the one-file QcReportAttach.
+// ADR-371, ADR-372: several reports on one QC entry.
+//   QcReportsAttach — the attach button of the in-process QC, TPI and Incoming QC
+//                     forms, one row per file.
 //   QcReportsCell   — the Report cell of a list: one file opens at once, more open a
 //                     pop-up that names them.
 
