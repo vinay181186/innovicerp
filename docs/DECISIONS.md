@@ -129,9 +129,9 @@ Every rule was checked against the main site, version 28f13d72, on 29-12-2026.
 - **ORD-4** Order total = subtotal + GST, rounded to the nearest rupee with Round-off on its own line, worked out in one place (computeGstTotals). [ADR-243]
 - **ORD-5** On the SO, JWSO and PO the rate is Unit Value (Basic) and qty x rate before GST is Total Value (Basic). Invoices keep Rate and Amount. [ADR-302]
 
-## Lists and tables (Rev R0, 29-12-2026)
+## Lists and tables (Rev R1, 01-01-2027)
 
-- **LST-1** Every list uses the shared DataTable with a tableKey: white rows, one line per row, no sideways scroll. [ADR-199]
+- **LST-1** Every list uses the shared DataTable with a tableKey: white rows, one line per row, no sideways scroll. Exception: JC Operation Qty Status scrolls sideways, with the pinned columns staying on the left. (owner, 01-01-2027)
 - **LST-2** A list header has two rows: title, count and buttons, then the shared search and filter row (ListFilterBar). Reports use the same row. [ADR-192, ADR-365]
 - **LST-3** No tiles or count strips on a list. Counts go in the Status filter or the footer. StatStrip is only for dashboards and reports. [ADR-192]
 - **LST-4** Click a column name to sort or filter. A list that shows part of its rows filters on the server. [ADR-200]

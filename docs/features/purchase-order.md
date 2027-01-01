@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R2                                                            |
-| **Live on main site** | 01-01-2027 02:32 PM, version 47ea70cd                         |
+| **Latest Rev**        | R3                                                            |
+| **Live on main site** | 01-01-2027 03:01 PM, version 956dc33d                         |
 | **Basis**             | 6 rules from the owner, 35 from the live code or live records |
 
 ## 1. Scope
@@ -116,6 +116,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | R0  | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                                                                                                                                 | -        | Release by the owner |
 | R1  | 01-01-2027 10:17 AM (22b1d624)          | Rule 42 new. A PO line for a part bought for an SO no longer shows the Drawing Rev of the ordered item, on the PO list, PO page, PO print, Excel and the New GRN form.                                                     | -        | Release by the owner |
 | R2  | 01-01-2027 02:32 PM (47ea70cd)          | Rule 43 new. Own pieces coming back from a vendor on a Service PO, or on a Job Work PO without a Job Card, no longer add to store stock, and the Procurement Tracker shows the Drawing Rev only on the item it belongs to. | -        | Release by the owner |
+| R3  | 01-01-2027 03:01 PM (956dc33d)          | No rule changed. On New PO from a Job Card's PR, Save no longer stays greyed with "Needs a name on line 1" when the name is filled.                                                                                        | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31; corrected 9, 20. The ERP did not change, so the Rev stays the same.
 
