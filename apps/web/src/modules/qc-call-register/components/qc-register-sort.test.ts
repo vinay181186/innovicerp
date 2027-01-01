@@ -85,8 +85,8 @@ describe('QC register sort and filter (LST-4)', () => {
     expect(Object.values(QC_REGISTER_STAGE_LABELS)).toEqual([...QC_REGISTER_STAGE_VALUES]);
     const pend = column(pending, 'stage');
     const comp = column(completed, 'stage');
+    expect([colKind(pend), colKind(comp)]).toEqual(['badge', 'badge']);
     for (const col of [pend, comp]) {
-      expect(colKind(col)).toBe('badge');
       expect(col.filterOptions?.map((o) => o.value)).toEqual([...QC_REGISTER_STAGE_VALUES]);
     }
     for (const kind of ['inc', 'pgrn', 'op'] as const) {
