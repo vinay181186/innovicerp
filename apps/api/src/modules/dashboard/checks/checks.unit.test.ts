@@ -588,10 +588,16 @@ describe('phase 2 fragments render', () => {
     expect(render(calibrationDueSql(sql`x`, 'overdue')).sql).toContain('calibration_due_on < x');
   });
 
-  it('qc_inprocess / qc_final split on the last live op', async () => {
+  it('qc_inprocess / qc_final split on the last live op, and neither lists a TPI op', async () => {
     const qc = await import('./qc');
-    expect(render(qc.qcInprocessSql(c)).sql).toContain('AND NOT (vos.op_seq');
-    expect(render(qc.qcFinalSql(c)).sql).not.toContain('AND NOT (vos.op_seq');
+    const inprocess = render(qc.qcInprocessSql(c)).sql;
+    const final = render(qc.qcFinalSql(c)).sql;
+    expect(inprocess).toContain('AND NOT (vos.op_seq');
+    expect(final).toContain('AND (vos.op_seq');
+    for (const q of [inprocess, final]) {
+      expect(q).toContain(`AND NOT (UPPER(jo.operation) LIKE '%TPI%')`);
+      expect(q).toContain(`lo.deleted_at IS NULL AND NOT (UPPER(lo.operation) LIKE '%TPI%')`);
+    }
     expect(render(qc.qcTpiSql(c)).sql).toContain(`LIKE '%TPI%'`);
   });
 
