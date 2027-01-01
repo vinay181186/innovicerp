@@ -18,6 +18,7 @@ function safeReport(res: Partial<SalesReportResponse> | null): SalesReportRespon
     priceVisible: res?.priceVisible === true,
     rows: (res?.rows ?? []).map((r) => ({
       ...r,
+      proTargetDate: r.proTargetDate ?? null,
       partsOnly: r.partsOnly ?? false,
       unitPrice: r.unitPrice ?? null,
       pros: r.pros ?? [],

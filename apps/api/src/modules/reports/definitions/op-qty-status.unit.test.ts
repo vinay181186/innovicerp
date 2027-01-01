@@ -7,6 +7,7 @@ import {
   opQtyMatchesShow,
   type OpQtySearchCells,
   opQtyStageKey,
+  opRouteText,
 } from './op-qty-status-rows';
 
 const facts = (over: Partial<OpQtyFacts>): OpQtyFacts => ({
@@ -26,7 +27,7 @@ const facts = (over: Partial<OpQtyFacts>): OpQtyFacts => ({
 });
 
 describe('JC Operation Qty Status', () => {
-  it("shows the owner's 18 columns in the owner's order", () => {
+  it("shows the owner's 19 columns in the owner's order", () => {
     expect(OP_QTY_COLUMNS.map((c) => c.label)).toEqual([
       'SO No.',
       'POL',
@@ -34,6 +35,7 @@ describe('JC Operation Qty Status', () => {
       'Item Name',
       'JC No.',
       'JC Qty',
+      'Operation Sequence',
       'Op No.',
       'Operation',
       'OSP / In-house',
@@ -98,6 +100,28 @@ describe('JC Operation Qty Status', () => {
   });
 });
 
+describe('JC Operation Qty Status Operation Sequence', () => {
+  it('lists every operation with the number people see', () => {
+    expect(
+      opRouteText([
+        { seq: 1, name: 'BANDING' },
+        { seq: 2, name: '1 setup' },
+        { seq: 3, name: 'TPI' },
+      ]),
+    ).toBe('10: BANDING → 20: 1 setup → 30: TPI');
+  });
+
+  it('puts a name on one line and shows a blank one as —', () => {
+    expect(
+      opRouteText([
+        { seq: 1, name: '  CNC \n  Turning ' },
+        { seq: 2, name: ' ' },
+        { seq: 3, name: null },
+      ]),
+    ).toBe('10: CNC Turning → 20: — → 30: —');
+  });
+});
+
 describe('JC Operation Qty Status Show filter', () => {
   it('keeps every row when nothing is picked, also a Job Card without an order', () => {
     expect(['SO', 'JWSO', null].map((k) => opQtyMatchesShow(k, null))).toEqual([true, true, true]);
@@ -124,6 +148,7 @@ describe('JC Operation Qty Status search', () => {
     item_code: 'FLG-100/B',
     item_name: 'Flange 50% cut',
     jc_code: 'IN-JC-26-00081',
+    op_route: '10: BANDING → 20: CNC Turning',
     operation: 'CNC Turning',
     vendor_machine: 'VMC_01',
   };
@@ -142,6 +167,11 @@ describe('JC Operation Qty Status search', () => {
     expect(hit('turning 00081')).toBe(true);
     expect(hit('00081   vmc_01')).toBe(true);
     expect(hit('turning 00082')).toBe(false);
+  });
+
+  it('finds a word that is only in the Operation Sequence', () => {
+    expect(hit('banding')).toBe(true);
+    expect(hit('banding', { op_route: null })).toBe(false);
   });
 
   it('ignores case, and spaces around the text', () => {

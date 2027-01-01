@@ -7,11 +7,14 @@ import {
   type SalesReportKind,
   type SalesReportRow,
   type SalesReportTotals,
+  salesMonth,
+  salesMonthLabel,
   salesOverdueDays,
   salesPendingQty,
   salesPlannedLate,
   salesProState,
   salesTotalPrice,
+  salesWeek,
   totalSalesReport,
 } from '@innovic/shared';
 import { fmtDate } from '@/lib/date';
@@ -25,6 +28,11 @@ type Col = DataTableColumn<SalesReportRow>;
 
 export const qtyText = (n: number): string => fmtQty(n, '0');
 export const priceText = (n: number | null): string => (n === null ? '—' : inrFormat(n));
+/** Month of the PRO Target Date in words; null = no PRO. */
+export function monthText(r: SalesReportRow): string | null {
+  const month = salesMonth(r.proTargetDate);
+  return month && salesMonthLabel(month);
+}
 
 function qtyCol(
   id: string,
@@ -153,6 +161,35 @@ export function salesReportColumns({
         ),
       filterValue: (r) => r.plannedEndDate,
       title: (r) => (salesPlannedLate(r) ? 'After the Customer Delivery Date' : ''),
+    },
+    {
+      id: 'proTargetDate',
+      header: twoLineHead('PRO Target Date'),
+      label: 'PRO Target Date',
+      kind: 'date',
+      nowrap: true,
+      render: (r) => fmtDate(r.proTargetDate),
+      filterValue: (r) => r.proTargetDate,
+    },
+    {
+      id: 'month',
+      header: 'Month',
+      // Centred like a date, but not `date`: Excel would turn "Dec 2026" into 01-12-2026.
+      kind: 'badge',
+      nowrap: true,
+      render: (r) => monthText(r) ?? '—',
+      filterValue: monthText,
+      title: () => 'Month of the PRO Target Date',
+    },
+    {
+      id: 'weekNo',
+      header: twoLineHead('Week No.'),
+      label: 'Week No.',
+      kind: 'code',
+      nowrap: true,
+      render: (r) => salesWeek(r.proTargetDate) ?? '—',
+      filterValue: (r) => salesWeek(r.proTargetDate),
+      title: () => 'Week of the PRO Target Date',
     },
     {
       id: 'orderQty',
