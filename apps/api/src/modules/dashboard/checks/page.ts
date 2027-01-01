@@ -7,7 +7,7 @@
 // the caller's access, so the document number opens the next step's page
 // exactly as on the home. Order = ROW_ORDER, the home's.
 // Search: ILIKE over document no., party, item code / name, and the column
-// the check's Reference reads (refColumn).
+// the check's Reference reads (refColumn), and its own columns of words.
 
 import type { DashCheckKey, DashCheckPageResponse } from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
@@ -69,14 +69,21 @@ export function refColumn(d: Pick<CheckDef, 'refCode'>): RefColumn | null {
 }
 
 /** The search condition over alias x (TRUE when there is no search). */
-export function searchWhere(d: Pick<CheckDef, 'refCode'>, search: string | undefined): SQL {
+export function searchWhere(
+  d: Pick<CheckDef, 'refCode' | 'extraCols'>,
+  search: string | undefined,
+): SQL {
   const q = search?.trim();
   if (!q) return sql`TRUE`;
   const pat = `%${likeEscape(q)}%`;
   const ref = refColumn(d);
   const cols = ['code', 'party', 'item_code', 'item_name', ...(ref ? [ref] : [])];
+  const words = (d.extraCols ?? []).filter((c) => c.text);
   return sql`(${sql.join(
-    cols.map((c) => sql`${sql.raw(`x.${c}`)}::text ILIKE ${pat} ESCAPE '\\'`),
+    [
+      ...cols.map((c) => sql`${sql.raw(`x.${c}`)}::text ILIKE ${pat} ESCAPE '\\'`),
+      ...words.map((c) => sql`(x.extra->>${c.key}::text) ILIKE ${pat} ESCAPE '\\'`),
+    ],
     sql` OR `,
   )})`;
 }

@@ -203,6 +203,7 @@ export const QC_CHECKS: readonly CheckDef[] = [
     dept: 'qc',
     label: 'QC reports to upload',
     head: ['JC No.', 'Report', 'QC Date'],
+    extraCols: [{ key: 'qcStage', label: 'QC Stage', place: 'item', text: true }],
     href: '/qc-docs?view=dossier',
     // party = the report's name (qcReportMissingSql).
     query: (c) => qcReportMissingSql(c.cid, {}),

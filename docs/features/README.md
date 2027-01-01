@@ -40,7 +40,7 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R4  | 33    | 7              |
 | Party GRN and Customer Material  | `party-grn.md`            | R2  | 33    | 9              |
 | Incoming QC                      | `incoming-qc.md`          | R3  | 34    | 5              |
-| In-process QC and TPI            | `in-process-qc.md`        | R4  | 37    | 5              |
+| In-process QC and TPI            | `in-process-qc.md`        | R5  | 37    | 5              |
 | Non-Conformance (NC)             | `non-conformance.md`      | R1  | 37    | 4              |
 | Store Issue and Stock            | `store-issue.md`          | R1  | 36    | 6              |
 | Customer Dispatch                | `customer-dispatch.md`    | R1  | 33    | 2              |

@@ -20,6 +20,7 @@
 //               kind = 'so' | 'jwso'; party = the report's name;
 //               x1 = the order id, x2 = the order line id, x3 = POL.
 
+import { QC_REGISTER_STAGE_VALUES } from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import { QC_OPEN_SQL, QC_PENDING_QTY_SQL } from '../../party-grn/qc-state';
 import { polSql } from '../../../lib/pol';
@@ -114,6 +115,9 @@ export function capaMineSql(cid: string, today: string, myName: string, f: ListF
   );
 }
 
+/** QC Stage (ADR-286): every job-card QC entry is In-Process, the last op too. */
+const [, IN_PROCESS] = QC_REGISTER_STAGE_VALUES;
+
 export function qcReportMissingSql(cid: string, f: ListFilter): SQL {
   return sql`
     SELECT ol.id::text AS row_key, jc.id, jc.code,
@@ -127,7 +131,8 @@ export function qcReportMissingSql(cid: string, f: ListFilter): SQL {
            ol.created_by::text AS created_by, 0::int AS is_late,
            COALESCE(sol.sales_order_id, jwl.job_work_order_id)::text AS x1,
            COALESCE(sol.id, jwl.id)::text AS x2,
-           ${polSql('sol', 'jwl')}::text AS x3
+           ${polSql('sol', 'jwl')}::text AS x3,
+           json_build_object('qcStage', ${IN_PROCESS}::text) AS extra
     FROM public.op_log ol
     JOIN public.jc_ops jo ON jo.id = ol.jc_op_id AND jo.deleted_at IS NULL
     JOIN public.job_cards jc ON jc.id = jo.job_card_id AND jc.deleted_at IS NULL

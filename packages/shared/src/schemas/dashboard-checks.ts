@@ -100,6 +100,8 @@ export const dashCheckExtraColSchema = z.object({
   key: z.string(),
   label: z.string(),
   place: z.enum(['item', 'qty']),
+  /** The column holds words (e.g. QC Stage), not a figure; omitted = a figure. */
+  text: z.literal(true).optional(),
 });
 export type DashCheckExtraCol = z.infer<typeof dashCheckExtraColSchema>;
 
@@ -123,7 +125,7 @@ export const dashCheckRowSchema = z.object({
   tone: dashToneSchema,
   /** ADR-349: the figures of the check's `extraCols`, by column key; omitted on
    *  a check with none. */
-  extra: z.record(z.string(), z.number().nullable()).optional(),
+  extra: z.record(z.string(), z.union([z.number(), z.string()]).nullable()).optional(),
 });
 export type DashCheckRow = z.infer<typeof dashCheckRowSchema>;
 
