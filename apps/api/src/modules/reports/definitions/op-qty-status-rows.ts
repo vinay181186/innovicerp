@@ -1,7 +1,15 @@
 // JC Operation Qty Status (ADR-360) — one operation's figures → its report rows.
 // No database here: every rule about which stage a piece is counted in is below.
 
-import { fmtOpSrNo, type ReportColumn } from '@innovic/shared';
+import {
+  fmtOpSrNo,
+  type ReportColumn,
+  SALES_WEEK_LABEL,
+  SALES_WEEKS,
+  salesMonth,
+  salesMonthLabel,
+  salesWeek,
+} from '@innovic/shared';
 
 export const WORK_PLACES = ['OSP', 'In-house'] as const;
 export type WorkPlace = (typeof WORK_PLACES)[number];
@@ -27,15 +35,59 @@ export const OP_QTY_STAGES = [
 ] as const;
 export type OpQtyStageKey = (typeof OP_QTY_STAGES)[number]['key'];
 
-/** The owner's 19 columns, in the owner's order. */
+/** Month of a PRO Target Date in words (`Dec 2026`), as the column shows it. */
+export function opQtyMonth(targetDate: string | null): string | null {
+  const month = salesMonth(targetDate);
+  return month && salesMonthLabel(month);
+}
+
+/** The Week filter's choices: `W2 (8-14)`. */
+export const OP_QTY_WEEKS = SALES_WEEKS.map((w) => SALES_WEEK_LABEL[w]);
+
+/** Month and Week filters. An unknown week = no filter; an unknown month finds
+ *  nothing. A row without a PRO Target Date shows only when neither is picked. */
+export function opQtyMatchesTarget(
+  targetDate: string | null,
+  month: string | undefined,
+  week: string | undefined,
+): boolean {
+  const pickedWeek = SALES_WEEKS.find((w) => SALES_WEEK_LABEL[w] === week);
+  return (
+    (!month || opQtyMonth(targetDate) === month) &&
+    (!pickedWeek || salesWeek(targetDate) === pickedWeek)
+  );
+}
+
+/** The Month filter's choices, earliest first. */
+export function opQtyMonths(targetDates: Iterable<string | null>): string[] {
+  const months = new Set([...targetDates].flatMap((d) => salesMonth(d) ?? []));
+  return [...months].sort().map(salesMonthLabel);
+}
+
+/** The owner's 24 columns, in the owner's order. */
 export const OP_QTY_COLUMNS: ReportColumn[] = [
   { key: 'so_code', label: 'SO No.', type: 'text' },
+  { key: 'so_date', label: 'SO Date', type: 'date' },
   { key: 'client_po_line_no', label: 'POL', type: 'text' },
   { key: 'item_code', label: 'Item Code', type: 'text' },
   { key: 'item_name', label: 'Item Name', type: 'text' },
   { key: 'jc_code', label: 'JC No.', type: 'text' },
   // Repeats on every operation of the card, so it is never totalled.
   { key: 'jc_qty', label: 'JC Qty', type: 'number', sum: false },
+  {
+    key: 'planned_end_date',
+    label: 'Planned End Date',
+    header: 'Planned\nEnd Date',
+    type: 'date',
+  },
+  {
+    key: 'pro_target_date',
+    label: 'PRO Target Date',
+    header: 'PRO Target\nDate',
+    type: 'date',
+  },
+  { key: 'pro_month', label: 'Month', type: 'text' },
+  { key: 'pro_week', label: 'Week No.', header: 'Week\nNo.', type: 'text' },
   // The Job Card's complete route, the same on each of its rows.
   {
     key: 'op_route',
@@ -43,6 +95,7 @@ export const OP_QTY_COLUMNS: ReportColumn[] = [
     header: 'Operation\nSequence',
     type: 'text',
     longText: 'showHide',
+    startClosed: true,
   },
   { key: 'op_no', label: 'Op No.', type: 'text' },
   { key: 'operation', label: 'Operation', type: 'text' },

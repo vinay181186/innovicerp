@@ -6,7 +6,8 @@
 //      width — over ALL rows — and are never cut.
 //   R2 the table always fits its wrapper — no sideways scroll. When the
 //      minimum widths do not fit, the rightmost unpinned column leaves the
-//      screen and the toolbar names it ("not on screen").
+//      screen and the toolbar names it ("not on screen"). A table with
+//      `sideScroll` scrolls sideways instead, its pinned columns staying left.
 //   R3 no ▸ on any row (owner 2026-10-31): a cut cell shows its full text on
 //      hover; the caller's renderExpanded content opens only by the caller's
 //      own trigger (row click, ⋯ item).
@@ -26,7 +27,13 @@ import { colId, colKind, colLabel, cx, defaultRowKey } from './data-table-cells'
 import { FitFoot } from './data-table-foot';
 import { headContent, thAriaSort, thClass, thStyle } from './data-table-head';
 import type { DataTableColumnKind, DataTableProps } from './data-table-types';
-import { canPin as canPinFn, fitColumns, type FitInput } from './fit-layout';
+import {
+  canPin as canPinFn,
+  fitColumns,
+  pinLefts,
+  sideScrollWidth,
+  type FitInput,
+} from './fit-layout';
 import { FitRows } from './FitRows';
 import { SelectAllCheckbox, SelectionBar, useRowSelection } from './FitSelection';
 import { lockedLeadIds } from './lead-columns';
@@ -172,7 +179,10 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
         }
       : null;
   // Cheap (one pass over at most 80 columns) — no memo needed.
-  const fit = fitInput ? fitColumns(fitInput) : null;
+  const wide = fitInput && props.sideScroll ? sideScrollWidth(fitInput) : 0;
+  const fit = fitInput ? fitColumns(wide > 0 ? { ...fitInput, avail: wide } : fitInput) : null;
+  // Only while it scrolls: column id → px from the left, for the columns that stay.
+  const pinAt = fitInput && fit && wide > 0 ? pinLefts(fitInput, fit.w) : undefined;
   const visible = fit?.visible ?? layout.order.filter((k) => !layout.hidden.includes(k));
   const dropped = fit?.dropped ?? [];
 
@@ -210,11 +220,14 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
   // `pageStickyTop` (ADR-325): headings stick under the page's own sticky
   // header; data-table-fit.css `.dt-page-head` lets the box grow with its rows.
   const pageHead = pageStickyTop !== undefined;
-  const wrapStyle: CSSProperties | undefined = pageHead
+  const boxStyle: CSSProperties | undefined = pageHead
     ? ({ '--dt-head-top': `${pageStickyTop}px` } as CSSProperties)
     : maxHeight !== undefined
       ? { maxHeight }
       : undefined;
+  const wrapStyle = pinAt
+    ? ({ ...boxStyle, '--dt-view-w': `${avail}px` } as CSSProperties)
+    : boxStyle;
   const sort = { sortBy, sortDir, onSort };
   const pickerCols = ids.map((id, i) => ({
     id,
@@ -230,6 +243,7 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
   // re-scope in innovic-theme.css for `.dt-has-sel`).
   const tableStyle: CSSProperties = {
     ...(selectable ? ({ '--dt-sel-w': `${selW}px` } as CSSProperties) : {}),
+    ...(pinAt ? { width: wide } : {}),
   };
 
   return (
@@ -260,7 +274,13 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
       />
       <div
         ref={measure.wrapRef}
-        className={cx('tbl-wrap', 'dt-fit-wrap', pageHead && 'dt-page-head', wrapClassName)}
+        className={cx(
+          'tbl-wrap',
+          'dt-fit-wrap',
+          pageHead && 'dt-page-head',
+          pinAt && 'dt-side-scroll',
+          wrapClassName,
+        )}
         style={wrapStyle}
       >
         <table
@@ -331,8 +351,10 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
                   <th
                     key={k}
                     scope="col"
-                    className={thClass(c)}
-                    style={thStyle(c)}
+                    className={thClass(c, pinAt?.[k] !== undefined ? 'dt-pin' : undefined)}
+                    style={
+                      pinAt?.[k] !== undefined ? { ...thStyle(c), left: pinAt[k] } : thStyle(c)
+                    }
                     aria-sort={thAriaSort(c, sort)}
                   >
                     {headContent(c, sort)}
@@ -371,6 +393,7 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
                 selectable={selectable}
                 selection={selection}
                 spare={spare}
+                pinAt={pinAt}
               />
             )}
           </tbody>
@@ -386,7 +409,9 @@ export function FitDataTable<T>(props: DataTableProps<T> & { tableKey: string })
               spare={spare}
             />
           ) : footer && hasRows ? (
-            <tfoot>{spare ? withSpareCell(footer) : footer}</tfoot>
+            <tfoot>
+              {pinAt ? withPinnedCells(footer, pinAt) : spare ? withSpareCell(footer) : footer}
+            </tfoot>
           ) : null}
         </table>
       </div>
@@ -433,6 +458,29 @@ function withSpareCell(footer: ReactNode): ReactNode {
           undefined,
           tr.props.children,
           <td key="dt-spare" className="dt-spare" aria-hidden="true" />,
+        )
+      : tr,
+  );
+}
+
+/** The caller's raw footer rows, their pinned cells held at the column's place.
+ *  A cell is matched by its React key = the column id. */
+function withPinnedCells(footer: ReactNode, pinAt: Readonly<Record<string, number>>): ReactNode {
+  return Children.map(footer, (tr) =>
+    isValidElement<{ children?: ReactNode }>(tr) && tr.type === 'tr'
+      ? cloneElement(
+          tr,
+          undefined,
+          Children.map(tr.props.children, (td) => {
+            if (!isValidElement<{ className?: string; style?: CSSProperties }>(td)) return td;
+            const left = pinAt[td.key ?? ''];
+            if (left === undefined) return td;
+            const { className, style } = td.props;
+            return cloneElement(td, {
+              className: cx(className, 'dt-pin') ?? 'dt-pin',
+              style: { ...style, left },
+            });
+          }),
         )
       : tr,
   );

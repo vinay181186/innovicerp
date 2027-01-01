@@ -20,6 +20,8 @@ const MIN_YEAR = 1990;
 export interface ReportFilterBarProps {
   filters: ReportFilterField[];
   values: Readonly<Record<string, string>>;
+  /** Choices of an enum filter that come with the run (no static `options`). */
+  filterOptions?: Readonly<Record<string, string[]>> | undefined;
   onChange: (key: string, value: string) => void;
   onClear: () => void;
   /** Bumped by the caller's Clear: drops pending text / half-typed dates. */
@@ -29,6 +31,7 @@ export interface ReportFilterBarProps {
 export function ReportFilterBar({
   filters,
   values,
+  filterOptions,
   onChange,
   onClear,
   resetKey,
@@ -57,6 +60,7 @@ export function ReportFilterBar({
         const { key, label } = filter;
         const id = `filter-${key}`;
         const value = values[key] ?? '';
+        const choices = filter.options ?? filterOptions?.[key] ?? [];
         return (
           <Fragment key={key}>
             {filter.kind === 'date' ? (
@@ -106,7 +110,10 @@ export function ReportFilterBar({
                 value={value}
                 options={[
                   { value: '', label: `${label}: All` },
-                  ...(filter.options ?? []).map((o) => ({ value: o, label: statusText(o) })),
+                  // A picked value the list does not hold (now) still shows.
+                  ...(value && !choices.includes(value) ? [...choices, value] : choices).map(
+                    (o) => ({ value: o, label: statusText(o) }),
+                  ),
                 ]}
                 onChange={(e) => apply(key, e.target.value)}
               />

@@ -76,6 +76,8 @@ export interface ReportRunResult {
   rows: ReportRow[];
   /** Shown above the grid (e.g. the result was cut off at a row cap). */
   note?: string;
+  /** Choices of an enum filter that come from the data: filter key → values. */
+  filterOptions?: Record<string, string[]>;
 }
 
 export interface RegisteredReport {

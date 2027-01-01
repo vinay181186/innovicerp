@@ -47,6 +47,45 @@
   overflow-x: hidden;
 }
 
+/* `sideScroll` — the one exception (owner 2027-01-01): a wide report scrolls
+   sideways while column 0 and the pinned columns stay at their own `left` (set
+   on the cell). --pin-bg / --pin-z are the theme's pinned-column fills, so a
+   pinned cell is opaque and follows the row's hover and tint. */
+.tbl-wrap.dt-fit-wrap.dt-side-scroll {
+  overflow-x: auto;
+}
+.tbl-wrap.dt-side-scroll::-webkit-scrollbar {
+  height: 12px;
+}
+.tbl-wrap.dt-side-scroll::-webkit-scrollbar-track {
+  background: var(--bg3);
+}
+.tbl-wrap.dt-side-scroll::-webkit-scrollbar-thumb {
+  background: var(--text3);
+}
+.tbl-wrap.dt-side-scroll > .innovic-table.dt-fit > * > tr > .dt-pin {
+  position: sticky;
+  z-index: var(--pin-z);
+  background: var(--pin-bg);
+  border-right: 1px solid var(--border3);
+}
+/* Over the body's pinned cells and the other totals; the row keeps its fill. */
+.tbl-wrap.dt-side-scroll > .innovic-table.dt-fit > tfoot > tr > .dt-pin {
+  --pin-z: 5;
+  --pin-bg: var(--bg3);
+}
+/* A full-width cell (the line under a row, Loading, No rows) reads in the
+   visible box, wherever the table is scrolled to. */
+.tbl-wrap.dt-side-scroll > .innovic-table.dt-fit > tbody > tr > td[colspan] {
+  overflow: visible;
+}
+.tbl-wrap.dt-side-scroll > .innovic-table.dt-fit > tbody > tr > td[colspan] > * {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--dt-view-w);
+}
+
 /* `pageStickyTop` (ADR-325) — the headings freeze against the PAGE scroll.
    `clip`, not `hidden`: it cuts the same overflow but is not a scroll box, so
    the sticky <th> anchors to the page's scroll area (#content, a Home pane)

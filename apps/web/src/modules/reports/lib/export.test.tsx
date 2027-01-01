@@ -140,6 +140,17 @@ describe('Reports page exports (ADR-361)', () => {
     expect(row(7)).toEqual(['Total', '', '', '', 4, 14.125, '', '', '', '']);
   });
 
+  it('keeps a month as its words in Excel, never a date', () => {
+    const month: ReportColumn = { key: 'pro_month', label: 'Month', type: 'text' };
+    const v = {
+      ...view,
+      columns: [month],
+      data: { ...data, columns: [month], rows: [{ pro_month: 'Dec 2026' }], totals: {} },
+    };
+    const ws = addLookSheet(new ExcelJS.Workbook(), reportLook(v));
+    expect(ws.getCell(5, 2).value).toBe('Dec 2026');
+  });
+
   it('follows Columns ▾ in both files', () => {
     const layout = {
       columns: LABELS.map((_l, i) => ({

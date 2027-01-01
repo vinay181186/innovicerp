@@ -17,6 +17,7 @@
 //   • totals: a numeric column whose key/label names an additive measure.
 
 import {
+  monthWordsNo,
   REPORT_COLUMN_FILTER_PREFIX,
   REPORT_GRID_PARAM_PREFIX,
   type ReportColumn,
@@ -176,10 +177,14 @@ function sortRows(
   if (!sort) return rows;
   const numeric = numericKeys.has(sort.key);
   const sign = sort.dir === 'asc' ? 1 : -1;
-  const cmp = (a: unknown, b: unknown): number =>
-    numeric
-      ? Number(a) - Number(b)
-      : String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+  const cmp = (a: unknown, b: unknown): number => {
+    if (numeric) return Number(a) - Number(b);
+    // Months in words sort by the calendar, not by their letters.
+    const ma = monthWordsNo(String(a));
+    const mb = ma === null ? null : monthWordsNo(String(b));
+    if (ma !== null && mb !== null) return ma - mb;
+    return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+  };
   // The original index breaks every tie, so the order is the same on every
   // page request (the report's SQL order is the final tie-breaker).
   return rows
