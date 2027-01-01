@@ -213,6 +213,13 @@ export function salesMonthLabel(month: string): string {
   return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? ''} ${month.slice(0, 4)}`.trim();
 }
 
+/** A month in words (`Dec 2026`) → a number in calendar order; null = not one. */
+export function monthWordsNo(text: string): number | null {
+  const m = /^([A-Z][a-z]{2}) (\d{4})$/.exec(text);
+  const at = m ? MONTH_NAMES.indexOf(m[1] ?? '') : -1;
+  return m && at >= 0 ? Number(m[2]) * 12 + at : null;
+}
+
 /** The months the lines have a PRO Target Date in, earliest first. */
 export function salesMonthsOf(rows: readonly SalesReportRow[]): string[] {
   return [...new Set(rows.flatMap((r) => salesMonth(r.proTargetDate) ?? []))].sort();
