@@ -485,6 +485,23 @@ describe('phase 2 fragments render', () => {
     expect(plain.rows[0]).not.toHaveProperty('extra');
   });
 
+  it('qc_reports: QC Stage column says In-Process, and the search reads it', async () => {
+    const d = find('qc_reports');
+    expect(d.extraCols).toEqual([{ key: 'qcStage', label: 'QC Stage', place: 'item', text: true }]);
+    const q = render(d.query(c));
+    expect(q.sql).toContain("json_build_object('qcStage'");
+    expect(q.params).toContain('In-Process');
+    const res = t.parseCheckSummary({
+      total: 1,
+      late: 0,
+      dueToday: 0,
+      rows: [{ row_key: 'l1', id: 'jc-1', code: 'IN-JC-1', extra: { qcStage: 'In-Process' } }],
+    });
+    expect(t.toCheck(d, res, c.today).rows[0]!.extra).toEqual({ qcStage: 'In-Process' });
+    const { searchWhere } = await import('./page');
+    expect(render(searchWhere(d, 'in-pro')).sql).toContain('x.extra->>');
+  });
+
   it('store_jc_issue: open work only, one company, a piece on one card only', () => {
     const q = render(find('store_jc_issue').query(c));
     expect(q.sql).toContain('(jc.closed_at IS NULL AND jc.deleted_at IS NULL)');

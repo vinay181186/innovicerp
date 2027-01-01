@@ -10,7 +10,7 @@
 // <CheckRowsTable>: same columns, same cells, only the rows (one server page)
 // and the Sr No start (page offset + 1) differ.
 //
-// ADR-349 — a check may bring its own number columns (`extraCols`), just before
+// ADR-349 — a check may bring its own columns (`extraCols`), just before
 // Item or just before Qty. A check without them has exactly the columns above.
 
 import {
@@ -33,11 +33,27 @@ const itemText = (r: DashCheckRow): string => [r.itemCode, r.itemName].filter(Bo
 const qtyText = (r: DashCheckRow): string =>
   r.qty == null ? '—' : `${fmtQty(r.qty)}${r.uom ? ` ${r.uom}` : ''}`;
 
-/** One of the check's own number columns (ADR-349). A long heading takes two
- *  lines, so four quantities fit side by side; `label` keeps it plain for
- *  Columns ▾ and Export. */
+/** One of the check's own columns: a figure (ADR-349) or words (`text`, e.g. QC
+ *  Stage). A long figure heading takes two lines, so four quantities fit side by
+ *  side; `label` keeps it plain for Columns ▾ and Export. */
 function extraColumn(col: DashCheckExtraCol): DataTableColumn<DashCheckRow> {
-  const value = (r: DashCheckRow): number | null => r.extra?.[col.key] ?? null;
+  if (col.text) {
+    const words = (r: DashCheckRow): string => String(r.extra?.[col.key] ?? '—');
+    return {
+      id: `extra-${col.key}`,
+      header: col.label,
+      label: col.label,
+      kind: 'badge',
+      nowrap: true,
+      filterValue: words,
+      exportValue: words,
+      render: words,
+    };
+  }
+  const value = (r: DashCheckRow): number | null => {
+    const v = r.extra?.[col.key];
+    return typeof v === 'number' ? v : null;
+  };
   return {
     id: `extra-${col.key}`,
     header: twoLineHead(col.label),
@@ -124,7 +140,7 @@ export function checkColumns(
     ...extrasAt('qty'),
     {
       id: 'qty',
-      header: extraCols.length > 0 ? twoLineHead(qtyHead) : qtyHead,
+      header: extraCols.some((c) => !c.text) ? twoLineHead(qtyHead) : qtyHead,
       label: qtyHead,
       kind: 'num',
       align: 'right',
