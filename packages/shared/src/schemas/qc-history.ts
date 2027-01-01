@@ -400,6 +400,10 @@ export const QC_REGISTER_PENDING_SF_FIELDS = [
   'assignedTo',
   'plannedMachine',
   'actualMachine',
+  /** QC_REGISTER_STAGE_VALUES. */
+  'stage',
+  /** Whole days the call has waited (India date), never below 0; 0 = Today. */
+  'waitDays',
 ] as const;
 export const QC_REGISTER_COMPLETED_SF_FIELDS = [
   /** ADR-261 lead SO No. (the SO / JWSO code) and Created On. */
@@ -428,7 +432,30 @@ export const QC_REGISTER_COMPLETED_SF_FIELDS = [
   'deviationReason',
   'plannedMachine',
   'actualMachine',
+  /** QC_REGISTER_STAGE_VALUES. */
+  'stage',
+  /** QC_REGISTER_RESULT_VALUES. */
+  'qcResult',
+  /** Days from the call to the QC entry, never below 0; 0 = Same day. */
+  'responseDays',
 ] as const;
+
+/** The Stage column's words (ADR-286), returned by the server's `stage` field:
+ *  a job-card call is In-Process, a GRN or Party GRN call is Incoming. */
+export const QC_REGISTER_STAGE_VALUES = ['Incoming', 'In-Process'] as const;
+export type QcRegisterStageValue = (typeof QC_REGISTER_STAGE_VALUES)[number];
+
+/** The QC Result column's words, returned by the server's `qcResult` field.
+ *  'NC cancelled' = the put-back row of a cancelled NC (ADR-346; its cell also
+ *  names the NC). 'Part QC' = a Party GRN line with pieces still pending. */
+export const QC_REGISTER_RESULT_VALUES = [
+  'Accepted',
+  'Partly Accepted',
+  'Deviated',
+  'Part QC',
+  'NC cancelled',
+] as const;
+export type QcRegisterResultValue = (typeof QC_REGISTER_RESULT_VALUES)[number];
 
 export interface QcRegisterStageSummary {
   /** Open calls in this stage. */
