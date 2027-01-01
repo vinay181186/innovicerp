@@ -481,22 +481,20 @@ describe('jcOpMoveRefusal', () => {
     id,
     opSeq,
     started: false,
-    committed: false,
     dispatched: false,
     ...extra,
   });
-  const po = { committed: true };
-  const sent = { committed: true, dispatched: true };
+  const sent = { dispatched: true };
   const ids = (...list: Array<string | null>) => list.map((id) => ({ id }));
 
   it('allows a PO op to move up when a step above it is removed', () => {
-    const rows = [row('a', 1), row('b', 2), row('c', 3, po), row('d', 4, po)];
+    const rows = [row('a', 1), row('b', 2), row('c', 3), row('d', 4)];
     expect(jcOpMoveRefusal('c', rows, ids('a', 'c', 'd'))).toBeNull();
     expect(jcOpMoveRefusal('d', rows, ids('a', 'c', 'd'))).toBeNull();
   });
 
   it('allows a PO op to move down when a step is added above it', () => {
-    const rows = [row('a', 1), row('c', 2, po)];
+    const rows = [row('a', 1), row('c', 2)];
     expect(jcOpMoveRefusal('c', rows, ids('a', null, 'c'))).toBeNull();
   });
 
@@ -514,19 +512,22 @@ describe('jcOpMoveRefusal', () => {
     );
   });
 
-  it('refuses an order swap involving a PO op', () => {
-    const both = [row('c', 1, po), row('d', 2, po)];
-    expect(jcOpMoveRefusal('c', both, ids('d', 'c'))).toBe(
-      'Cannot move Op 10 — its PR / PO exists. Cancel it first.',
+  it('allows a new order while only the PR / PO exists (ADR-374)', () => {
+    const both = [row('c', 1), row('d', 2)];
+    expect(jcOpMoveRefusal('c', both, ids('d', 'c'))).toBeNull();
+    // IN-JC-26-00071: the last op goes above two that have a PO.
+    const jc = ['mir', 'mcr', 'mpi', 'coat', 'tpi', 'ics', 'full'].map((id, i) =>
+      row(id, i + 1, { started: i < 2 }),
     );
-    // A plain op dragged across it is the same swap.
-    const plain = [row('a', 1), row('c', 2, po)];
-    expect(jcOpMoveRefusal('c', plain, ids('c', 'a'))).toContain('its PR / PO exists');
+    const moved = ids('mir', 'mcr', 'full', 'mpi', 'coat', 'tpi', 'ics');
+    for (const o of jc) expect(jcOpMoveRefusal(o.id, jc, moved)).toBeNull();
   });
 
-  it('refuses a swap hidden behind a removal', () => {
-    const rows = [row('x', 1), row('y', 2), row('a', 3), row('c', 4, po)];
-    expect(jcOpMoveRefusal('c', rows, ids('c', 'a'))).toContain('its PR / PO exists');
+  it('refuses a swap with an op that is on a Delivery Challan', () => {
+    const rows = [row('a', 1), row('c', 2, sent)];
+    expect(jcOpMoveRefusal('c', rows, ids('c', 'a'))).toContain(
+      'a Delivery Challan is already made',
+    );
   });
 
   it('says nothing about an op that keeps its number, is free, or is not submitted', () => {

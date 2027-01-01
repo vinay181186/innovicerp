@@ -183,17 +183,15 @@ export interface JcOpMoveRow {
   id: string;
   opSeq: number;
   started: boolean;
-  committed: boolean;
   dispatched: boolean;
 }
 
 /**
  * Why operation `opId` may not take its new number, or null when it may.
  * `stored` is in op_seq order; an op's new number is its position in `submitted`.
- *   started, or committed + dispatched → its number may never change;
- *   committed, nothing sent            → it may change because a step was added or
- *     removed, never because the order was: PR / PO / DC point at the op's id, not
- *     its number, but it must keep its place among the ops that stay.
+ *   started, or dispatched (a Delivery Challan is made) → its number may never change;
+ *   anything else → it may move anywhere, a live PR / PO included: they point at the
+ *     op's id, not its number, and stay with it (owner 2027-01-01, ADR-374).
  * ONE definition, asked by the writer (updateJobCardTx) and the staging pre-check
  * (assertJcOpsStageable). Removing or retyping is refused by the callers.
  */
@@ -206,17 +204,10 @@ export function jcOpMoveRefusal(
   const to = submitted.findIndex((s) => s.id === opId);
   const op = stored[from];
   if (!op || to < 0 || to + 1 === op.opSeq) return null;
-  if (!op.started && !op.committed) return null;
   if (op.started) return `Cannot move ${jcLockedOpSubject(op.opSeq, true)}.`;
-  if (op.dispatched) {
-    return `Cannot move Op ${fmtOpSrNo(op.opSeq)} — a Delivery Challan is already made for it.`;
-  }
-  const newIndex = new Map(submitted.map((s, i) => [s.id, i]));
-  const orderChanged = stored.some((other, i) => {
-    const at = newIndex.get(other.id);
-    return i !== from && at !== undefined && i < from !== at < to;
-  });
-  return orderChanged ? `Cannot move ${jcLockedOpSubject(op.opSeq, false)}.` : null;
+  return op.dispatched
+    ? `Cannot move Op ${fmtOpSrNo(op.opSeq)} — a Delivery Challan is already made for it.`
+    : null;
 }
 
 /**

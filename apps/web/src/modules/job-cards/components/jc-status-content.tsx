@@ -66,18 +66,14 @@ import {
   useUpdateJobCard,
 } from '../api';
 import { jcOpsDigest } from '../lib/jc-ops-digest';
-import { endsWithPinnedFinalQc, isPinnedFinalQcOp } from '../lib/jc-pinned-final-qc';
+import { endsWithPinnedFinalQc } from '../lib/jc-pinned-final-qc';
 import { useJcDrawing } from '../lib/jc-drawing';
 import { toastRouteCardWriteBack } from '../lib/jc-route-card-note';
 import { JcEditFactBlock, jcEditQtyRule } from './jc-edit-fact-block';
 import { JcFactStrip } from './jc-fact-strip';
 import { JcEditOpPopup } from './jc-edit-op-popup';
-import {
-  addAtBlockedReason,
-  type JcAddSide,
-  type JcOpEditValues,
-  type JcOpKind,
-} from './jc-edit-op-row';
+import { type JcAddSide, type JcOpEditValues, type JcOpKind } from './jc-edit-op-row';
+import { addAtBlockedReason, moveBlockedReason } from '../lib/jc-op-place';
 import { JcEditOpsTable } from './jc-edit-ops-table';
 import { OutsourceBalanceModal } from './outsource-balance-modal';
 import { RecoveryBanner } from './jc-recovery-banner';
@@ -687,11 +683,10 @@ function JcStatusEditForm({
   // would not treat it as its own), both still move freely.
   const moveOp = (i: number, dir: -1 | 1): void => {
     setOps((prev) => {
+      // The rule the menu greys with, again at the source.
+      if (moveBlockedReason(prev, i, dir, opFlow.data?.ops ?? [])) return prev;
       const next = [...prev];
       const j = i + dir;
-      if (j < 0 || j >= next.length) return prev;
-      const lastIdx = next.length - 1;
-      if (isPinnedFinalQcOp(next[lastIdx]!) && (i === lastIdx || j === lastIdx)) return prev;
       [next[i], next[j]] = [next[j]!, next[i]!];
       return next;
     });

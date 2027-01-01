@@ -12,13 +12,13 @@ import type { OpFlowRow } from '@/modules/flow-views/types';
 import { Panel } from '@/ui/data';
 import { endsWithPinnedFinalQc } from '../lib/jc-pinned-final-qc';
 import {
-  addAtBlockedReason,
   EDIT_COLS,
   JcEditOpRow,
   type JcAddSide,
   type JcOpEditValues,
   type JcOpKind,
 } from './jc-edit-op-row';
+import { addAtBlockedReason, moveBlockedReason } from '../lib/jc-op-place';
 import './jc-ops-table.css';
 
 interface CodeName {
@@ -215,10 +215,9 @@ export function JcEditOpsTable({
                     flow={o.id ? flowById.get(o.id) : undefined}
                     machineName={machineName.get(o.machineCode)}
                     vendorName={vendorName.get(o.outsourceVendorCode)}
-                    isFirst={i === 0}
-                    isLast={i === lastIdx}
                     isPinnedFinalQc={pinnedFinalQcLast && i === lastIdx}
-                    isAbovePinnedFinalQc={pinnedFinalQcLast && i === lastIdx - 1}
+                    moveUpReason={moveBlockedReason(ops, i, -1, flowOps)}
+                    moveDownReason={moveBlockedReason(ops, i, 1, flowOps)}
                     addAboveReason={addAtBlockedReason(ops, i, flowOps, i)}
                     addBelowReason={addAtBlockedReason(ops, i + 1, flowOps, i)}
                     flash={flashKey === key}

@@ -3498,14 +3498,12 @@ export async function updateJobCardTx(
   const opChanges: ActivityChange[] = [];
 
   // Guard: a locked op may not be removed or retyped, and moves only as
-  // jcOpMoveRefusal allows (a PR / PO op with nothing sent may be renumbered by a
-  // step added or removed). `started` wins over `committed` so its (logged-work)
-  // message shows when both apply.
+  // jcOpMoveRefusal allows (freely until a Delivery Challan is made for it).
+  // `started` wins over `committed` so its (logged-work) message shows when both apply.
   const moveRows = storedOpsBySeq.map((o) => ({
     id: o.id,
     opSeq: o.opSeq,
     started: started.has(o.id),
-    committed: committed.has(o.id),
     dispatched: isJcOpDispatched(o),
   }));
   for (const ex of existing) {
@@ -3604,6 +3602,18 @@ export async function updateJobCardTx(
       label: `Op ${opSrNo(ex.opSeq)} (removed)`,
       before: ex.operation,
       after: null,
+    });
+  }
+  // The kept operations in a new order: no line above names a pure move.
+  const keptBefore = storedOpsBySeq.filter((o) => payloadIds.has(o.id));
+  const keptAfter = ops.flatMap((o) => (o.id ? (existingById.get(o.id) ?? []) : []));
+  if (keptBefore.some((o, i) => o.id !== keptAfter[i]?.id)) {
+    const names = (list: typeof keptBefore): string => list.map((o) => o.operation).join(' → ');
+    opChanges.push({
+      field: 'op.order',
+      label: 'Order of operations',
+      before: names(keptBefore),
+      after: names(keptAfter),
     });
   }
 

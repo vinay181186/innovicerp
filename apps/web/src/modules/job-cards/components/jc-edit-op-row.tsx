@@ -4,7 +4,8 @@
 // owner 2026-12-26). The figures are the op-flow read's, as on the detail page.
 //
 // Rules the ⋯ menu keeps:
-//   - started op: no re-sequence, no removal
+//   - started op, or one on a Delivery Challan: never moved, nor moved past
+//   - started op: no removal
 //   - the trailing system-added Final Inspection (ADR-227) stays last: no Move,
 //     no Remove, nothing added below it
 //   - nothing is added above a started op: it would be renumbered, which the
@@ -15,7 +16,6 @@ import type { OpFlowRow } from '@/modules/flow-views/types';
 import { RowMenu } from '@/ui/data';
 import { cx } from '@/ui/forms/class-names';
 import { OP_STATUS } from '../lib/jc-op-labels';
-import { endsWithPinnedFinalQc } from '../lib/jc-pinned-final-qc';
 import { doneLabel } from './jc-ops-table-notes';
 
 /** Editable op row shape. `hasStarted` locks re-sequence/removal/retype;
@@ -74,28 +74,6 @@ export const PINNED_FINAL_QC_REASON = 'Final Inspection is added by the system';
 
 /** Which side of the ⋯ menu's row a new op goes. */
 export type JcAddSide = 'above' | 'below';
-
-/** Why no op can be added at index `at` (above row i = i, below it = i + 1);
- *  undefined = it can. Every op from `at` on would be renumbered. `row` is the
- *  ⋯ menu's own row, so the reason can say "This" or "A later". The menu greys
- *  with it and addOp (jc-status-content.tsx) refuses with it. */
-export function addAtBlockedReason(
-  ops: readonly JcOpEditValues[],
-  at: number,
-  flowOps: readonly OpFlowRow[],
-  row: number,
-): string | undefined {
-  if (at === ops.length && endsWithPinnedFinalQc(ops)) return 'Final Inspection stays last';
-  const who = (i: number): string => (i === row ? 'This operation' : 'A later operation');
-  const started = ops.findIndex((o, i) => i >= at && o.hasStarted);
-  if (started >= 0) return `${who(started)} has started`;
-  // The server never renumbers an op whose pieces went out (jcOpMoveRefusal).
-  const sent = new Set(
-    flowOps.filter((f) => f.sentToVendorQty > 0 || f.returnedToVendorQty > 0).map((f) => f.jcOpId),
-  );
-  const onDc = ops.findIndex((o, i) => i >= at && o.id && sent.has(o.id));
-  return onDc >= 0 ? `${who(onDc)} is on a Delivery Challan` : undefined;
-}
 
 /** The first required field still blank: the per-op checks Save makes
  *  (../lib/build-jc-write-input.ts) and the name jcOpInputSchema requires. */
@@ -188,13 +166,11 @@ export interface JcEditOpRowProps {
   /** The picked machine's / vendor's name, when the lists carry it. */
   machineName: string | undefined;
   vendorName: string | undefined;
-  isFirst: boolean;
-  isLast: boolean;
   /** ADR-227: this row IS the trailing system-added Final Inspection. */
   isPinnedFinalQc: boolean;
-  /** ADR-227: the row directly BELOW this one is that Final Inspection — so Move
-   *  down would push this operation past the inspection. */
-  isAbovePinnedFinalQc: boolean;
+  /** Why Move up / Move down is off on this row (moveBlockedReason). */
+  moveUpReason: string | undefined;
+  moveDownReason: string | undefined;
   /** Why "Add … Above" / "Add … Below" is off on this row (addAtBlockedReason). */
   addAboveReason: string | undefined;
   addBelowReason: string | undefined;
@@ -213,10 +189,9 @@ export function JcEditOpRow({
   flow,
   machineName,
   vendorName,
-  isFirst,
-  isLast,
   isPinnedFinalQc,
-  isAbovePinnedFinalQc,
+  moveUpReason,
+  moveDownReason,
   addAboveReason,
   addBelowReason,
   flash,
@@ -318,25 +293,13 @@ export function JcEditOpRow({
               key: 'up',
               label: 'Move up',
               onSelect: () => onMove(-1),
-              disabledReason: op.hasStarted
-                ? 'Started op — cannot re-sequence'
-                : isFirst
-                  ? 'Already first'
-                  : isPinnedFinalQc
-                    ? 'Final Inspection stays last'
-                    : undefined,
+              disabledReason: moveUpReason,
             },
             {
               key: 'down',
               label: 'Move down',
               onSelect: () => onMove(1),
-              disabledReason: op.hasStarted
-                ? 'Started op — cannot re-sequence'
-                : isLast
-                  ? 'Already last'
-                  : isAbovePinnedFinalQc
-                    ? 'Final Inspection stays last'
-                    : undefined,
+              disabledReason: moveDownReason,
             },
             {
               key: 'remove',
