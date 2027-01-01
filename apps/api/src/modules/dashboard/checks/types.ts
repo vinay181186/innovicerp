@@ -219,9 +219,10 @@ function extraFigures(
   extra: RawRow['extra'],
 ): NonNullable<DashCheckRow['extra']> {
   return Object.fromEntries(
-    cols.map(({ key }) => {
+    cols.map(({ key, text }) => {
       const v = extra?.[key];
-      return [key, v === null || v === undefined ? null : num(v)];
+      if (v === null || v === undefined) return [key, null];
+      return [key, text ? str(v) : num(v)];
     }),
   );
 }

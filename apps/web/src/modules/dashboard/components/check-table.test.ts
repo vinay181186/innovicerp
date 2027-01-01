@@ -93,6 +93,21 @@ describe('checkColumns', () => {
     expect(column('qty').exportValue?.(ROW)).toBe(6);
   });
 
+  it('a column of words (QC Stage) sits before Item, shows and exports the words', () => {
+    const cols = checkColumns({
+      head: ['JC No.', 'Report', 'QC Date'],
+      extraCols: [{ key: 'qcStage', label: 'QC Stage', place: 'item', text: true }],
+    });
+    expect(cols.slice(2, 5).map((c) => c.id)).toEqual(['ref', 'extra-qcStage', 'item']);
+    const stage = cols[3]!;
+    const row = { ...ROW, extra: { qcStage: 'In-Process' } };
+    expect(stage.header).toBe('QC Stage');
+    expect(stage.render?.(row, 0)).toBe('In-Process');
+    expect(stage.exportValue?.(row)).toBe('In-Process');
+    expect(stage.render?.({ ...ROW, extra: {} }, 0)).toBe('—');
+    expect(cols.find((c) => c.id === 'qty')?.header).toBe('Qty');
+  });
+
   it('shows — and exports an empty cell when the figure is missing', () => {
     const bare = { ...ROW };
     delete bare.extra;
