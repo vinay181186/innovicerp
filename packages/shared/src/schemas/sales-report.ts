@@ -49,6 +49,8 @@ export const salesReportRowSchema = z.object({
   lineStatus: z.string(),
   /** Latest planned end of the line's live plans. */
   plannedEndDate: z.string().nullable(),
+  /** Latest PRO Target Date of the line's live PROs; null = no PRO. */
+  proTargetDate: z.string().nullable(),
   /** The order line's due date. */
   customerDeliveryDate: z.string().nullable(),
   orderQty: z.number().nonnegative(),
@@ -179,6 +181,41 @@ export function salesPeriodHasDates(period: SalesPeriod): boolean {
   return period === 'next_week' || period === 'next_month';
 }
 
+// ---------- month and week of the PRO Target Date (owner 2027-01-01) ----------
+
+export const SALES_WEEKS = ['W1', 'W2', 'W3', 'W4', 'W5'] as const;
+export type SalesWeek = (typeof SALES_WEEKS)[number];
+/** The days of the month each week holds; W5 is 29 to the month end. */
+export const SALES_WEEK_LABEL: Record<SalesWeek, string> = {
+  W1: 'W1 (1-7)',
+  W2: 'W2 (8-14)',
+  W3: 'W3 (15-21)',
+  W4: 'W4 (22-28)',
+  W5: 'W5 (29-31)',
+};
+
+/** Week of the month of a yyyy-mm-dd day: 1-7 W1, 8-14 W2 … 29-31 W5. */
+export function salesWeek(day: string | null): SalesWeek | null {
+  return day ? (SALES_WEEKS[Math.ceil(Number(day.slice(8, 10)) / 7) - 1] ?? null) : null;
+}
+
+const MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** yyyy-mm of a yyyy-mm-dd day. */
+export function salesMonth(day: string | null): string | null {
+  return day ? day.slice(0, 7) : null;
+}
+
+/** yyyy-mm in words: 2026-12 → Dec 2026. */
+export function salesMonthLabel(month: string): string {
+  return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? ''} ${month.slice(0, 4)}`.trim();
+}
+
+/** The months the lines have a PRO Target Date in, earliest first. */
+export function salesMonthsOf(rows: readonly SalesReportRow[]): string[] {
+  return [...new Set(rows.flatMap((r) => salesMonth(r.proTargetDate) ?? []))].sort();
+}
+
 // ---------- filter, order, totals ----------
 
 /** `open_none` = Open and No PRO: how the page opens (owner 2026-12-25).
@@ -199,6 +236,10 @@ export interface SalesReportFilter {
   from?: string | undefined;
   to?: string | undefined;
   customer?: string | undefined;
+  /** yyyy-mm of the PRO Target Date. Picked = used instead of the period. */
+  month?: string | undefined;
+  /** Week of the PRO Target Date, inside the month or the period. */
+  week?: SalesWeek | undefined;
   pro: SalesProChoice;
   search?: string | undefined;
 }
@@ -247,7 +288,8 @@ export function filterSalesReport(
     .filter((r) => {
       const state = salesProState(r);
       return (
-        inPeriod(r, range) &&
+        (f.month ? salesMonth(r.proTargetDate) === f.month : inPeriod(r, range)) &&
+        (!f.week || salesWeek(r.proTargetDate) === f.week) &&
         (!f.customer || salesCustomerKey(r) === f.customer) &&
         matchesPro(state, f.pro) &&
         (!term ||
