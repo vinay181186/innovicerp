@@ -95,7 +95,7 @@ import type {
 } from './schema';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { newestFirst } from '../../lib/list-order';
-import { GRN_LINE_ORDER_JOINS } from './list-lines';
+import { GRN_LINE_CODE_REV, GRN_LINE_ORDER_JOINS } from './list-lines';
 import {
   GRN_DOC_QC_STATUS_SQL,
   GRN_DOC_QC_STATUS_SUB,
@@ -668,6 +668,7 @@ export async function listGoodsReceiptNotes(
               AND (gl.deleted_at IS NULL OR gl.deleted_at = grn.deleted_at)
               AND (gl.item_code_text ILIKE ${term} ESCAPE '\\'
                 OR i.code ILIKE ${term} ESCAPE '\\'
+                OR ${GRN_LINE_CODE_REV} ILIKE ${term} ESCAPE '\\'
                 OR gl.item_name ILIKE ${term} ESCAPE '\\'
                 OR i.name ILIKE ${term} ESCAPE '\\'
                 OR so.code ILIKE ${term} ESCAPE '\\'

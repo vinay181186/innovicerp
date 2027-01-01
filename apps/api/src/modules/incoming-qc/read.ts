@@ -31,7 +31,12 @@ import { toEntryReports } from '../../lib/qc-entry-reports';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
 import { newestFirst } from '../../lib/list-order';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { IQC_COMPLETED_SF_COLUMNS, IQC_ITEM_REV, IQC_PENDING_SF_COLUMNS } from './sf-columns';
+import {
+  IQC_COMPLETED_SF_COLUMNS,
+  IQC_ITEM_CODE_REV,
+  IQC_ITEM_REV,
+  IQC_PENDING_SF_COLUMNS,
+} from './sf-columns';
 
 function dispositionOf(
   accepted: number,
@@ -86,6 +91,7 @@ const COMMON_SEARCH = [
   polSql('sol', 'rev_jwl'),
   sql`COALESCE(i.code, l.item_code_text)`,
   IQC_ITEM_REV,
+  IQC_ITEM_CODE_REV,
   sql`COALESCE(i.name, l.item_name)`,
 ];
 const PENDING_SEARCH = [...COMMON_SEARCH, sql`h.po_code_text`];

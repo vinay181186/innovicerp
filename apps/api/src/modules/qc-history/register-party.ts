@@ -17,7 +17,7 @@ import { likeEscape } from '../../lib/list-query';
 import { QC_OPEN_SQL, QC_PENDING_QTY_SQL } from '../party-grn/qc-state';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { PGRN_CLIENT_PO_NO, PGRN_SO_QTY_SQL } from './register-facts';
-import { tsOrNull } from './sql';
+import { codeRevSql, tsOrNull } from './sql';
 
 function pgrnJoins(): SQL {
   return sql`
@@ -102,6 +102,8 @@ export function pgrnSearchWhere(term: string | undefined): SQL {
     sql`pg.code`,
     JW_CODE,
     PART_CODE,
+    // CODE/REV, as the cell prints it.
+    codeRevSql(PART_CODE, sql`jwl.revision::text`),
     sql`rm.code`,
     CUSTOMER,
     PM_CODE,

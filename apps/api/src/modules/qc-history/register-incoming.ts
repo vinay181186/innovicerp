@@ -25,7 +25,7 @@ import {
   INC_SO_QTY_SQL,
 } from './register-facts';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { OP_ORDER_CODE, tsOrNull } from './sql';
+import { codeRevSql, OP_ORDER_CODE, tsOrNull } from './sql';
 
 /** A GRN's own GRN Type (no Party GRN — that is a different table). */
 export type IncGrnType = Exclude<QcGrnType, 'party_grn'>;
@@ -169,6 +169,8 @@ export function incSearchWhere(term: string | undefined, pending: boolean): SQL 
     polSql('sol', 'rev_jwl'),
     ITEM_CODE,
     ITEM_REV,
+    // CODE/REV, as the cell prints it.
+    codeRevSql(ITEM_CODE, ITEM_REV),
     sql`COALESCE(i.name, l.item_name)`,
     VENDOR,
     // Client PO No. (the SO's, else the JWSO's — register-facts.ts).
