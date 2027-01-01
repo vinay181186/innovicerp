@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R2                                                            |
-| **Live on main site** | 01-01-2027 09:50 AM, version cabb24fb                         |
+| **Latest Rev**        | R3                                                            |
+| **Live on main site** | 01-01-2027 10:17 AM, version 22b1d624                         |
 | **Basis**             | 5 rules from the owner, 25 from the live code or live records |
 
 ## 1. Scope
@@ -85,6 +85,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 27                                                                                                                                                                                                                                                                                       | -        | Release by the owner |
 | R1     | 31-12-2026 07:43 PM (60d28f46)          | Rule 31 new. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372.                                                                                                                                                                                                    | -        | Release by the owner |
 | R2     | 01-01-2027 09:50 AM (cabb24fb)          | Rule 32 new. Incoming QC and the QC Call Register show the POL, Client PO No. and Drawing Rev of an item bought straight for an SO, an item can be searched by its code with the Rev there and on the GRN list, the Completed list shows the Report column, and Customer Material shows who recorded it by name. | -        | Release by the owner |
+| R3     | 01-01-2027 10:17 AM (22b1d624)          | No rule changed. A PO line for a part bought for an SO no longer shows the Drawing Rev of the ordered item, on the PO list, PO page, PO print, Excel and the New GRN form.                                                                                                                                       | -        | Release by the owner |
 
 ## 4. Old, not to be used
 
