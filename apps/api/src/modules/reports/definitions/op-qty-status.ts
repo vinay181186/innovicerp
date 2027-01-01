@@ -22,6 +22,8 @@ import {
   opQtyMatchesSearch,
   opQtyMatchesShow,
   opQtyStageKey,
+  opRouteText,
+  type RouteOp,
   WORK_PLACES,
 } from './op-qty-status-rows';
 import { enumFilter, numCell, REPORT_ROW_CAP, textCell, type SqlRow } from './report-helpers';
@@ -60,6 +62,14 @@ export const opQtyStatusReport: RegisteredReport = {
       WITH open_jc AS (
         SELECT jc.id FROM public.job_cards jc
         WHERE jc.company_id = ${companyId}::uuid AND ${jcOpenSql('jc')}
+      ),
+      -- Every operation of the card, also those holding no pieces now.
+      jc_route AS (
+        SELECT o.job_card_id,
+               json_agg(json_build_object('seq', o.op_seq, 'name', o.operation) ORDER BY o.op_seq) AS ops
+        FROM public.jc_ops o JOIN open_jc ON open_jc.id = o.job_card_id
+        WHERE o.deleted_at IS NULL
+        GROUP BY o.job_card_id
       ),
       op_po AS (
         SELECT o.id AS jc_op_id, o.outsource_po_line_id AS po_line_id
@@ -130,6 +140,7 @@ export const opQtyStatusReport: RegisteredReport = {
           || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
                                                      AS item_code,
         COALESCE(it.name, sol.part_name, jwl.part_name) AS item_name,
+        jc_route.ops                                 AS route_ops,
         o.op_seq                                     AS op_seq,
         o.operation                                  AS operation,
         v.op_type::text                              AS op_type,
@@ -146,6 +157,7 @@ export const opQtyStatusReport: RegisteredReport = {
       FROM open_jc
       JOIN public.job_cards jc ON jc.id = open_jc.id
       JOIN public.jc_ops o ON o.job_card_id = jc.id AND o.deleted_at IS NULL
+      JOIN jc_route ON jc_route.job_card_id = jc.id
       JOIN public.v_jc_op_status v ON v.jc_op_id = o.id
       LEFT JOIN public.v_osp_wip w ON w.jc_op_id = o.id
       LEFT JOIN op_vendor ON op_vendor.jc_op_id = o.id
@@ -174,6 +186,12 @@ export const opQtyStatusReport: RegisteredReport = {
       ...new Set(raw.map((r) => String(r['jc_id']))),
     ]);
 
+    const routeByJc = new Map<string, string>();
+    for (const r of raw) {
+      const jcId = String(r['jc_id']);
+      if (!routeByJc.has(jcId)) routeByJc.set(jcId, opRouteText(r['route_ops'] as RouteOp[]));
+    }
+
     const rows = raw.flatMap((r) => {
       const facts: OpQtyFacts = {
         opType: String(r['op_type']),
@@ -197,6 +215,7 @@ export const opQtyStatusReport: RegisteredReport = {
         jc_code: String(r['jc_code'] ?? ''),
         jc_id: String(r['jc_id']),
         jc_qty: numCell(r['jc_qty']),
+        op_route: routeByJc.get(String(r['jc_id'])) ?? null,
         op_no: fmtOpSrNo(numCell(r['op_seq'])),
         operation: textCell(r['operation']),
         ...q,
