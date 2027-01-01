@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R3                                                            |
-| **Live on main site** | 01-01-2027 10:17 AM, version 22b1d624                         |
+| **Latest Rev**        | R4                                                            |
+| **Live on main site** | 01-01-2027 02:32 PM, version 47ea70cd                         |
 | **Basis**             | 5 rules from the owner, 25 from the live code or live records |
 
 ## 1. Scope
@@ -70,13 +70,14 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                           | Source  | Basis                 |
-| --- | ------------------------------------------------------------------------------------------------------------------------------ | ------- | --------------------- |
-| 28  | The GRN No. is never typed. The create page has no GRN No. box and the server gives the number.                                | ADR-163 | Live code             |
-| 29  | A return DC can be found on the GRN screen from the JW PO / DC side or the NC side.                                            | ADR-217 | Live code             |
-| 30  | GRN and Party GRN lists show one QC Status per document: Pending, Partly done or Done.                                         | ADR-303 | Live code             |
-| 31  | The GRN page shows every Incoming QC report of a line.                                                                         | ADR-372 | Live code             |
-| 32  | On a GRN line bought for an SO without a Job Card, the Drawing Rev shows only when the bought item is the item on the SO line. | Owner   | **Owner, 31-12-2026** |
+| No. | Rule                                                                                                                                                                                                                                                                                                                                                                     | Source  | Basis                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | --------------------- |
+| 28  | The GRN No. is never typed. The create page has no GRN No. box and the server gives the number.                                                                                                                                                                                                                                                                          | ADR-163 | Live code             |
+| 29  | A return DC can be found on the GRN screen from the JW PO / DC side or the NC side.                                                                                                                                                                                                                                                                                      | ADR-217 | Live code             |
+| 30  | GRN and Party GRN lists show one QC Status per document: Pending, Partly done or Done.                                                                                                                                                                                                                                                                                   | ADR-303 | Live code             |
+| 31  | The GRN page shows every Incoming QC report of a line.                                                                                                                                                                                                                                                                                                                   | ADR-372 | Live code             |
+| 32  | On a GRN line bought for an SO without a Job Card, the Drawing Rev shows only when the bought item is the item on the SO line.                                                                                                                                                                                                                                           | Owner   | **Owner, 31-12-2026** |
+| 33  | Pieces coming back on a DC of a Service PO or a Job Work PO without a Job Card do not change store stock, because the DC did not take them out. A JW DC takes them out, so its accepted pieces, and their replacements, go back in. Parts a vendor makes from his own material (a Full Outsource Plan, or an Outsource part of a BOM) are new goods and go in as before. | Owner   | **Owner, 01-01-2027** |
 
 ## 3. Revision history
 
@@ -86,6 +87,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | R1     | 31-12-2026 07:43 PM (60d28f46)          | Rule 31 new. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372.                                                                                                                                                                                                    | -        | Release by the owner |
 | R2     | 01-01-2027 09:50 AM (cabb24fb)          | Rule 32 new. Incoming QC and the QC Call Register show the POL, Client PO No. and Drawing Rev of an item bought straight for an SO, an item can be searched by its code with the Rev there and on the GRN list, the Completed list shows the Report column, and Customer Material shows who recorded it by name. | -        | Release by the owner |
 | R3     | 01-01-2027 10:17 AM (22b1d624)          | No rule changed. A PO line for a part bought for an SO no longer shows the Drawing Rev of the ordered item, on the PO list, PO page, PO print, Excel and the New GRN form.                                                                                                                                       | -        | Release by the owner |
+| R4     | 01-01-2027 02:32 PM (47ea70cd)          | Rule 33 new. Own pieces coming back from a vendor on a Service PO, or on a Job Work PO without a Job Card, no longer add to store stock, and the Procurement Tracker shows the Drawing Rev only on the item it belongs to.                                                                                       | -        | Release by the owner |
 
 ## 4. Old, not to be used
 
