@@ -38,6 +38,8 @@ export const salesReportRowSchema = z.object({
   lineId: z.string().uuid(),
   orderId: z.string().uuid(),
   orderCode: z.string(),
+  /** The typed SO / JWSO date of the order. */
+  orderDate: z.string().nullable(),
   /** Client master id; null = an old order with a typed name. */
   customerId: z.string().uuid().nullable(),
   customerName: z.string(),

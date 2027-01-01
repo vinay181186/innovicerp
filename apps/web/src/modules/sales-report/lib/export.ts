@@ -126,6 +126,7 @@ function printColumns(v: SalesReportView): PrintColumn[] {
     { label: 'Sr No', ...num, cell: (_r, i) => ({ text: String(i + 1) }) },
     { label: 'Customer', whole: true, cell: (r) => ({ text: r.customerName }) },
     { label: `${v.kind} No.`, whole: true, cell: (r) => ({ text: r.orderCode }) },
+    { label: `${v.kind} Date`, ...num, cell: (r) => ({ text: fmtDate(r.orderDate) }) },
     { label: 'POL', ...num, cell: (r) => ({ text: r.clientPoLineNo ?? '—' }) },
     { label: 'Item Code', cell: (r) => ({ text: r.itemCode ?? '—', bold: true }) },
     { label: 'Item Name', cell: (r) => ({ text: r.itemName ?? '—' }) },

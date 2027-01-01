@@ -115,6 +115,14 @@ export function salesReportColumns({
       filterValue: (r) => r.orderCode,
     },
     {
+      id: 'orderDate',
+      header: `${kind} Date`,
+      kind: 'date',
+      nowrap: true,
+      render: (r) => fmtDate(r.orderDate),
+      filterValue: (r) => r.orderDate,
+    },
+    {
       id: 'pol',
       header: 'POL',
       kind: 'code',

@@ -43,6 +43,7 @@ export interface LineSqlRow {
   lineId: string;
   orderId: string;
   orderCode: string;
+  orderDate: string;
   customerId: string | null;
   customerName: string | null;
   clientPoLineNo: string | null;
@@ -73,6 +74,7 @@ interface KindSql {
   lines: SQL;
   orders: SQL;
   orderId: SQL;
+  orderDate: SQL;
   deliveredQty: SQL;
   planLineId: SQL;
   planQty: SQL;
@@ -119,6 +121,7 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     lines: sql`public.sales_order_lines`,
     orders: sql`public.sales_orders`,
     orderId: sql`l.sales_order_id`,
+    orderDate: sql`h.so_date`,
     deliveredQty: sql`l.dispatched_qty`,
     planLineId: sql`p.so_line_id`,
     planQty: soLinePlanQtySql,
@@ -132,6 +135,7 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     lines: sql`public.job_work_order_lines`,
     orders: sql`public.job_work_orders`,
     orderId: sql`l.job_work_order_id`,
+    orderDate: sql`h.jw_date`,
     deliveredQty: sql`l.returned_qty`,
     planLineId: sql`p.jw_line_id`,
     planQty: sql.raw(jwLinePlannedRaw('l')),
@@ -158,6 +162,7 @@ export async function loadSalesReport(
   const [lines, pros] = await Promise.all([
     tx.execute(sql`
       SELECT l.id AS "lineId", h.id AS "orderId", h.code AS "orderCode",
+             ${k.orderDate}::text AS "orderDate",
              h.client_id AS "customerId", COALESCE(cl.name, h.customer_name) AS "customerName",
              l.client_po_line_no AS "clientPoLineNo",
              COALESCE(i.code, l.item_code_text) AS "itemCode", COALESCE(NULLIF(btrim(ir.rev), ''), l.revision) AS "itemRev",

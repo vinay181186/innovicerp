@@ -17,6 +17,7 @@ const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
   lineId: 'l1',
   orderId: 'o1',
   orderCode: 'IN-JW-00008',
+  orderDate: '2026-06-01',
   customerId: 'c1',
   customerName: 'Elecon',
   clientPoLineNo: '10',
@@ -73,7 +74,7 @@ describe('print of the Sales Report', () => {
   it.each([true, false])('every row and the Total fill every column (price %s)', (showPrice) => {
     const sec = salesReportSheet(view({ showPrice })).sections[0]!;
     const lines = sec.parts[0]!.blocks[0]!.lines;
-    expect(sec.columns).toHaveLength(showPrice ? 18 : 16);
+    expect(sec.columns).toHaveLength(showPrice ? 19 : 17);
     expect(lines).toHaveLength(ROWS.length);
     for (const l of lines) for (const r of l) expect(r).toHaveLength(sec.columns.length);
     expect(sec.total!.cells).toHaveLength(sec.columns.length);

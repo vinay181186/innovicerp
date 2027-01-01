@@ -22,6 +22,7 @@ const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
   lineId: uid(1),
   orderId: uid(2),
   orderCode: 'IN-JW-00033',
+  orderDate: '2026-09-15',
   customerId: uid(3),
   customerName: 'SMS India Private Limited',
   clientPoLineNo: '1',

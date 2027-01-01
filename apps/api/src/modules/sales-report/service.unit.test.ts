@@ -45,6 +45,7 @@ const line = (n: number, over: Partial<LineSqlRow> = {}): LineSqlRow => ({
   lineId: uid(n),
   orderId: uid(50),
   orderCode: 'IN-SO-00001',
+  orderDate: '2026-11-02',
   customerId: uid(60),
   customerName: 'E2E Customer',
   clientPoLineNo: '10',
@@ -86,6 +87,7 @@ describe('getSalesReport', () => {
     expect(salesReportResponseSchema.strict().parse(res)).toEqual(res);
     expect(res.priceVisible).toBe(true);
     expect(res.rows[0]).toMatchObject({
+      orderDate: '2026-11-02',
       itemCode: 'FC01/0',
       orderQty: 10,
       planQty: 9.5,

@@ -1,7 +1,7 @@
 ---
 features: other-screens
 owner: 01-01-2027
-what: SO and JWSO Sales Report show the PRO Target Date with its Month and Week No. and can be filtered by them, and JC Operation Qty Status shows the complete Operation Sequence of the Job Card
+what: SO and JWSO Sales Report show the SO / JWSO Date, and the PRO Target Date with its Month and Week No. and can be filtered by them, and JC Operation Qty Status shows the complete Operation Sequence of the Job Card
 ---
 
 - other-screens add: On the Sales Reports, PRO Target Date is the latest target date of the line's live PROs. Month and Week No. come from that date: days 1-7 are W1, 8-14 W2, 15-21 W3, 22-28 W4 and 29-31 W5. A line with no PRO shows a dash.
