@@ -2,8 +2,8 @@
 
 |                       |                                                          |
 | --------------------- | -------------------------------------------------------- |
-| **Latest Rev**        | R4                                                       |
-| **Live on main site** | 01-01-2027 10:38 AM, version 2a53f68a                    |
+| **Latest Rev**        | R5                                                       |
+| **Live on main site** | 01-01-2027 02:32 PM, version 47ea70cd                    |
 | **Basis**             | Live code, from the check of all decisions on 29-12-2026 |
 
 Rules of screens that have no feature file of their own. A rule number never changes. A new rule takes the next free number.
@@ -398,6 +398,7 @@ Rules of screens that have no feature file of their own. A rule number never cha
 | 167 | On the Sales Reports, PRO Target Date is the latest target date of the line's live PROs. Month and Week No. come from that date: days 1-7 are W1, 8-14 W2, 15-21 W3, 22-28 W4 and 29-31 W5. A line with no PRO shows a dash.                              | Owner   | **Owner, 01-01-2027** |
 | 168 | On the Sales Reports, a picked PRO Target Month is used instead of the Period, and picking a Period clears the month. A picked Week works inside the month, or inside the Period when no month is picked.                                                 | Owner   | **Owner, 01-01-2027** |
 | 169 | On JC Operation Qty Status, Operation Sequence is the complete route of the Job Card, every operation with its number in order. Op No. and Operation stay the operation of that row. Search also finds the operation names of the route, not its numbers. | Owner   | **Owner, 01-01-2027** |
+| 170 | The Procurement Tracker shows the Drawing Rev only when the PR's item is the item on the order line, as on the PR list.                                                                                                                                   | Owner   | **Owner, 01-01-2027** |
 
 ## 3. Revision history
 
@@ -408,6 +409,7 @@ Rules of screens that have no feature file of their own. A rule number never cha
 | R2  | 31-12-2026 07:43 PM (60d28f46) | Rule 164 new, Rule 165 new, Rule 166 new. Many Plans of one SO or JWSO can be cancelled in one save from the Planning page, and no PRO can be made from a Plan whose cancel is waiting for approval. ADR-373. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372. A report prints without blank or nearly empty pages, whatever Margins setting the print box has. Clicking a row opens its details again on SO Status (QC Documents), Activity Log, Design Tracker, JW Invoices, JW Dispatch, Customer Material and Customer Material Issue. | -                                                                                                                                     | Release by the owner |
 | R3  | 01-01-2027 09:50 AM (cabb24fb) | No rule changed. Incoming QC and the QC Call Register show the POL, Client PO No. and Drawing Rev of an item bought straight for an SO, an item can be searched by its code with the Rev there and on the GRN list, the Completed list shows the Report column, and Customer Material shows who recorded it by name.                                                                                                                                                                                                                                                                       | -                                                                                                                                     | Release by the owner |
 | R4  | 01-01-2027 10:38 AM (2a53f68a) | Rule 167 new, Rule 168 new, Rule 169 new. SO and JWSO Sales Report show the SO / JWSO Date, and the PRO Target Date with its Month and Week No. and can be filtered by them, and JC Operation Qty Status shows the complete Operation Sequence of the Job Card.                                                                                                                                                                                                                                                                                                                            | -                                                                                                                                     | Release by the owner |
+| R5  | 01-01-2027 02:32 PM (47ea70cd) | Rule 170 new. On the QC Call Register and Incoming QC, Days Waiting, Stage, QC Result and Response Days can be sorted and filtered from the column name, and the waiting days of received material follow the India date. ADR-200. Own pieces coming back from a vendor on a Service PO, or on a Job Work PO without a Job Card, no longer add to store stock, and the Procurement Tracker shows the Drawing Rev only on the item it belongs to.                                                                                                                                           | -                                                                                                                                     | Release by the owner |
 
 ## 4. Old, not to be used
 
