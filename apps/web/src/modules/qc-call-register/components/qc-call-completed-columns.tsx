@@ -9,7 +9,11 @@
 // Result · Report · Attended · Inspected By · QC Remarks · Planned / Actual Machine ·
 // Client PO No. The rest starts hidden (COMPLETED_HIDDEN) in the ▸ detail row.
 
-import type { QcRegisterCompletedItem } from '@innovic/shared';
+import {
+  QC_REGISTER_RESULT_VALUES,
+  type QcRegisterCompletedItem,
+  type QcRegisterResultValue,
+} from '@innovic/shared';
 import { Link } from '@tanstack/react-router';
 import { QcReportsCell } from '@/components/shared/qc-reports-attach';
 import { fmtDate } from '@/lib/date';
@@ -42,7 +46,7 @@ export function completedVmAt(vm: CompletedVM): string {
 
 // QC_PARTIAL — a Party GRN line inspected in part (0233): pieces still pending.
 type Verdict = 'ACCEPTED' | 'PARTIAL' | 'REJECTED' | 'QC_PARTIAL';
-const VERDICT_LABEL: Record<Verdict, string> = {
+const VERDICT_LABEL: Record<Verdict, QcRegisterResultValue> = {
   ACCEPTED: 'Accepted',
   PARTIAL: 'Partly Accepted',
   REJECTED: 'Deviated',
@@ -261,6 +265,8 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
     },
     {
       id: 'qc_result',
+      sortFilterField: 'qcResult',
+      filterOptions: QC_REGISTER_RESULT_VALUES.map((v) => ({ value: v, label: v })),
       kind: 'badge',
       header: 'QC Result',
       nowrap: true,
@@ -315,6 +321,7 @@ export function completedColumns(firstRowNo: number): DataTableColumn<CompletedV
     },
     {
       id: 'response_days',
+      sortFilterField: 'responseDays',
       header: 'Response Days',
       align: 'right',
       nowrap: true,
