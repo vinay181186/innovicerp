@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 01-01-2027 10:17 AM, version 22b1d624                         |
 | **Basis**             | 6 rules from the owner, 35 from the live code or live records |
 
 ## 1. Scope
@@ -94,24 +94,26 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Added from the check of all decisions, 29-12-2026
 
-| No. | Rule                                                                                                                                                                        | Source   | Basis     |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------- |
-| 32  | The person's own limit is used first, then the company limit, then 1,00,000.                                                                                                | ADR-038  | Live code |
-| 33  | On a PO line, a matching Item Code fills the Item Name. If the code no longer matches, the name is cleared only when the ERP had filled it; a name typed by the user stays. | ADR-124  | Live code |
-| 34  | The vendor of a PO is picked from Vendor Master. There is no box to type a vendor name. Only active vendors are offered.                                                    | ADR-126  | Live code |
-| 35  | A PO cannot be saved without a vendor. An old PO that holds only a typed vendor name can still be saved.                                                                    | ADR-126  | Live code |
-| 36  | On New PO the vendor is chosen first, then the PRs of that vendor, one PR per line.                                                                                         | ADR-138  | Live code |
-| 37  | A PO line takes the Delivery Date of the PO, and follows it when it changes. A date typed on the line, or taken from the PR, is not changed.                                | ADR-156  | Live code |
-| 38  | PO Pending = PO Qty less accepted qty, and 0 once the PO is closed or cancelled.                                                                                            | ADR-189  | Live code |
-| 39  | While it is ON, PO lines cannot be added or removed; a change on an existing line goes for approval.                                                                        | ADR-202b | Live code |
-| 40  | The tax and total of a saved PO change only when the GST %, the vendor or the lines change, and never once goods have moved.                                                | ADR-246  | Live code |
-| 41  | A PO total is rounded to the nearest rupee. An old PO keeps its stored total.                                                                                               | ADR-246  | Live code |
+| No. | Rule                                                                                                                                                                        | Source   | Basis                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------- |
+| 32  | The person's own limit is used first, then the company limit, then 1,00,000.                                                                                                | ADR-038  | Live code             |
+| 33  | On a PO line, a matching Item Code fills the Item Name. If the code no longer matches, the name is cleared only when the ERP had filled it; a name typed by the user stays. | ADR-124  | Live code             |
+| 34  | The vendor of a PO is picked from Vendor Master. There is no box to type a vendor name. Only active vendors are offered.                                                    | ADR-126  | Live code             |
+| 35  | A PO cannot be saved without a vendor. An old PO that holds only a typed vendor name can still be saved.                                                                    | ADR-126  | Live code             |
+| 36  | On New PO the vendor is chosen first, then the PRs of that vendor, one PR per line.                                                                                         | ADR-138  | Live code             |
+| 37  | A PO line takes the Delivery Date of the PO, and follows it when it changes. A date typed on the line, or taken from the PR, is not changed.                                | ADR-156  | Live code             |
+| 38  | PO Pending = PO Qty less accepted qty, and 0 once the PO is closed or cancelled.                                                                                            | ADR-189  | Live code             |
+| 39  | While it is ON, PO lines cannot be added or removed; a change on an existing line goes for approval.                                                                        | ADR-202b | Live code             |
+| 40  | The tax and total of a saved PO change only when the GST %, the vendor or the lines change, and never once goods have moved.                                                | ADR-246  | Live code             |
+| 41  | A PO total is rounded to the nearest rupee. An old PO keeps its stored total.                                                                                               | ADR-246  | Live code             |
+| 42  | On a PO line bought for an SO without a Job Card, the Drawing Rev shows only when the bought item is the item on the SO line.                                               | Owner    | **Owner, 01-01-2027** |
 
 ## 3. Revision history
 
-| Rev | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| --- | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| R0  | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30 | -        | Release by the owner |
+| Rev | Live on main site (date, time, version) | What changed                                                                                                                                                           | Replaced | Approved by          |
+| --- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| R0  | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                                                                             | -        | Release by the owner |
+| R1  | 01-01-2027 10:17 AM (22b1d624)          | Rule 42 new. A PO line for a part bought for an SO no longer shows the Drawing Rev of the ordered item, on the PO list, PO page, PO print, Excel and the New GRN form. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31; corrected 9, 20. The ERP did not change, so the Rev stays the same.
 
