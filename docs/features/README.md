@@ -37,10 +37,10 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Purchase Request (PR)            | `purchase-request.md`     | R0  | 31    | 5              |
 | Purchase Order (PO)              | `purchase-order.md`       | R0  | 41    | 6              |
 | Delivery Challan (DC, to vendor) | `delivery-challan.md`     | R0  | 36    | 4              |
-| Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R1  | 31    | 5              |
-| Party GRN and Customer Material  | `party-grn.md`            | R1  | 33    | 9              |
-| Incoming QC                      | `incoming-qc.md`          | R1  | 33    | 3              |
-| In-process QC and TPI            | `in-process-qc.md`        | R2  | 37    | 5              |
+| Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R2  | 32    | 6              |
+| Party GRN and Customer Material  | `party-grn.md`            | R2  | 33    | 9              |
+| Incoming QC                      | `incoming-qc.md`          | R2  | 34    | 4              |
+| In-process QC and TPI            | `in-process-qc.md`        | R3  | 37    | 5              |
 | Non-Conformance (NC)             | `non-conformance.md`      | R1  | 37    | 4              |
 | Store Issue and Stock            | `store-issue.md`          | R0  | 35    | 5              |
 | Customer Dispatch                | `customer-dispatch.md`    | R1  | 33    | 2              |
