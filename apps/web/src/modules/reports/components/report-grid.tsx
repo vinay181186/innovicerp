@@ -111,7 +111,7 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
   // under its row instead of "…" (owner 2026-12-03).
   const showHideCols = useMemo(() => columns.filter((c) => c.longText === 'showHide'), [columns]);
   const startClosed = showHideCols.length > 0 && showHideCols.every((c) => c.startClosed);
-  const longText = useLongText(startClosed, grid.pageQuery);
+  const longText = useLongText(startClosed, JSON.stringify([grid.pageQuery, data?.filters]));
   const renderLongLine = (row: ReportRow, i: number): React.ReactNode => {
     const key = rowKeyOf(row, i);
     if (!longText.isOpen(key)) return null;
