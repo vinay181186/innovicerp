@@ -3498,8 +3498,8 @@ export async function updateJobCardTx(
   const opChanges: ActivityChange[] = [];
 
   // Guard: a locked op may not be removed or retyped, and moves only as
-  // jcOpMoveRefusal allows (freely until a Delivery Challan is made for it). `started` wins over `committed` so its (logged-work)
-  // message shows when both apply.
+  // jcOpMoveRefusal allows (freely until a Delivery Challan is made for it).
+  // `started` wins over `committed` so its (logged-work) message shows when both apply.
   const moveRows = storedOpsBySeq.map((o) => ({
     id: o.id,
     opSeq: o.opSeq,

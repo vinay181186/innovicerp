@@ -33,6 +33,23 @@ describe('moveBlockedReason', () => {
     expect(moveBlockedReason(ops, 1, 1, sent)).toBe('The operation below is on a Delivery Challan');
   });
 
+  it('lets an operation locked after the move go back to its stored number', () => {
+    const at = (id: string, opSeq: number): JcOpEditValues => op(id, { opSeq });
+    const moved = [
+      op('mir', { opSeq: 1, hasStarted: true }),
+      at('mpi', 2),
+      at('full', 4),
+      at('coating', 3),
+    ];
+    const sent = [flow('coating', 5)];
+    expect(moveBlockedReason(moved, 2, 1, sent)).toBeUndefined();
+    expect(moveBlockedReason(moved, 3, -1, sent)).toBeUndefined();
+    const stored = [at('mpi', 1), at('coating', 2), at('full', 3)];
+    expect(moveBlockedReason(stored, 2, -1, sent)).toBe(
+      'The operation above is on a Delivery Challan',
+    );
+  });
+
   it('keeps the ends and the system Final Inspection in place', () => {
     expect(moveBlockedReason(ops, 0, -1, [])).toBe('Already first');
     expect(moveBlockedReason(ops, 3, 1, [])).toBe('Already last');
