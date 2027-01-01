@@ -36,12 +36,27 @@ describe('reportGrid', () => {
       label.endsWith('Date') ? '31-12-2026' : label.endsWith(' No.') ? 'IN-JC-26-00167' : '12';
     const lines = [[columns.map((c) => ({ text: text(c.label) }))]];
     const { spans, pt } = reportGrid({ columns, parts: [{ blocks: [{ lines }] }] }, 285);
-    expect(pt).toBeGreaterThan(5.5);
+    expect(pt).toBeGreaterThan(5.2);
     expect(spans.reduce((a, b) => a + b, 0)).toBe(400);
     columns.forEach((c, i) => {
       const word = Math.max(...[...c.label.split(' '), text(c.label)].map(textEm)) * 1.07;
       expect(((spans[i] ?? 0) / 400) * 285).toBeGreaterThanOrEqual(word * pt * (25.4 / 72));
     });
+  });
+});
+
+describe('a report too wide for the smallest type', () => {
+  it('takes the shortfall from the widest column, not from a short heading', () => {
+    const labels = ['Sr No', ...Array.from({ length: 27 }, () => 'Total')];
+    const columns = labels.map((label, i) => ({ label, whole: i > 1 }));
+    const line = labels.map((_, i) => ({ text: i === 1 ? 'E2E-ADR371-BGA8C0/A' : '12-12-2026' }));
+    line[0] = { text: '1' };
+    const g = reportGrid({ columns, parts: [{ blocks: [{ lines: [[line]] }] }] }, 279);
+    expect(g.pt).toBe(5.2);
+    expect(g.spans.reduce((a, b) => a + b, 0)).toBe(400);
+    expect(((g.spans[0] ?? 0) / 400) * 279).toBeGreaterThan(
+      textEm('No') * 1.07 * 5.2 * (25.4 / 72),
+    );
   });
 });
 

@@ -79,7 +79,7 @@ const KEEP_ROWS = 8;
 const TALL_ROWS = 14;
 const PT = 25.4 / 72;
 const MAX_PT = 8;
-const MIN_PT = 5.5;
+const MIN_PT = 5.2;
 /** Left + right padding and line of a box, in mm. */
 const BOX_MM = 1.9;
 /** Bold is wider than regular. */
@@ -130,12 +130,14 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
   const share = want > min ? Math.min(1, Math.max(0, room - min * em) / ((want - min) * em)) : 0;
   const mm = need.map((x) => BOX_MM + (x.min + (x.want - x.min) * share) * em);
   const all = sumOf(mm);
-  // What is over or short comes off or goes to the column with the most to spare.
+  // What is over or short comes off or goes to the column with the most to spare;
+  // with nothing to spare at the smallest type it comes off the widest one.
   const least = leastAt(pt);
   const spans = mm.map((w, i) => Math.max(least[i] ?? 1, Math.round((w / all) * UNITS)));
   for (let over = sumOf(spans) - UNITS; over !== 0; over -= Math.sign(over)) {
     const spare = spans.map((w, i) => w - (least[i] ?? 1));
-    const at = spare.indexOf(Math.max(...spare));
+    const most = Math.max(...spare);
+    const at = most > 0 || over < 0 ? spare.indexOf(most) : spans.indexOf(Math.max(...spans));
     spans[at] = (spans[at] ?? 0) - Math.sign(over);
   }
   return { spans, pt };
