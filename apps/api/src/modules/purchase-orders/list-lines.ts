@@ -29,6 +29,7 @@ import { polSql } from '../../lib/pol';
 import { poLineAcceptedGroupedSql } from '../../lib/po-accepted';
 import { poLineGrnReceivedGroupedSql } from '../../lib/po-grn-received';
 import { poLinePendingSql } from '../../lib/po-pending';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { newestFirst } from '../../lib/list-order';
 import type { ListPurchaseOrdersQuery } from './schema';
 
@@ -41,7 +42,14 @@ function requireCompany(user: AuthContext): string {
 // the PO is closed / short-closed / cancelled. Row value and Sort & Filter both.
 const PENDING = sql`${poLinePendingSql('pol', 'po')}::float8`;
 const ITEM_CODE = sql`COALESCE(i.code, pol.item_code_text)`;
-const REVISION = sql`COALESCE(sol.revision::text, rev_jwl.revision::text)`;
+// Bought straight for an SO: only when it is the SO line's own item.
+const REVISION = receivedLineRevSql({
+  sol: 'sol',
+  jwl: 'rev_jwl',
+  pol: 'pol',
+  jc: 'rev_jc',
+  line: 'pol',
+});
 // CODE/REV as the cell prints it (itemCodeWithRev).
 const ITEM_CODE_REV = sql`(btrim(${ITEM_CODE}) || COALESCE('/' || NULLIF(btrim(${REVISION}), ''), ''))`;
 
