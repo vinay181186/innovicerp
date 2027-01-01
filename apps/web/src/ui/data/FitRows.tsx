@@ -40,6 +40,8 @@ export interface FitRowsProps<T> {
   selection: RowSelectionModel<T>;
   /** An empty trailing cell takes the spare width (table with no ⋯). */
   spare: boolean;
+  /** Side scroll: column id → px from the left, for the columns that stay. */
+  pinAt?: Readonly<Record<string, number>> | undefined;
 }
 
 export function FitRows<T>(p: FitRowsProps<T>): ReactElement {
@@ -93,10 +95,15 @@ export function FitRows<T>(p: FitRowsProps<T>): ReactElement {
                 // A `control` cell (an in-cell input / picker) swallows the row
                 // click on its own, so the caller need not set stopRowClick.
                 const swallow = c.stopRowClick || p.kinds[k] === 'control';
+                const left = p.pinAt?.[k];
                 return (
                   <td
                     key={k}
-                    className={tdClass(c, `dt-k-${p.kinds[k] ?? 'code'}`)}
+                    className={tdClass(
+                      c,
+                      cx(`dt-k-${p.kinds[k] ?? 'code'}`, left !== undefined && 'dt-pin'),
+                    )}
+                    style={left !== undefined ? { left } : undefined}
                     title={cellTitle(c, row)}
                     onClick={swallow ? stopRowClick : undefined}
                   >

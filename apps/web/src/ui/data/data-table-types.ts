@@ -174,6 +174,12 @@ export interface DataTableProps<T> {
    *  that should run edge to edge (SO / JWSO Status, owner 03-12-2026).
    *  Ignored when the table has row actions. Off → unchanged. */
   spreadSpare?: boolean | undefined;
+  /** Fit engine: when the columns do not fit, scroll sideways instead of taking
+   *  columns off the screen; column 0 and the pinned ones stay on the left. Only
+   *  for a report that asks for it (owner 2027-01-01, an exception to LST-1). A
+   *  `footer` cell follows its column when its React key is the column id.
+   *  Not built for `headGroups` / `showTotals`. Off → unchanged. */
+  sideScroll?: boolean | undefined;
   /** Default pinned column ids (fit engine). Column 0 is always pinned. */
   defaultPinned?: string[] | undefined;
   /** Default hidden column ids (fit engine). */

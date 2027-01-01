@@ -44,6 +44,8 @@ export interface ReportGridProps {
   /** The current page of the report (rows + server count / totals). */
   data: RunReportResponse | undefined;
   rowLink: ReportRowLink | undefined;
+  /** The report's own switch: wide columns are reached by sideways scroll. */
+  sideScroll?: boolean | undefined;
   /** No result yet — first load for these filters. */
   loading: boolean;
   /** A (re)fetch is in flight; previous rows stay on screen. */
@@ -54,7 +56,7 @@ export interface ReportGridProps {
 }
 
 export function ReportGrid(props: ReportGridProps): React.JSX.Element {
-  const { slug, columns, data, rowLink, loading, fetching, errorText, grid } = props;
+  const { slug, columns, data, rowLink, sideScroll, loading, fetching, errorText, grid } = props;
   const rows = data?.rows ?? NO_ROWS;
   const navigate = useNavigate();
 
@@ -107,8 +109,9 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
 
   // Long text (`longText: 'showHide'`): a value cut on screen opens on a line
   // under its row instead of "…" (owner 2026-12-03).
-  const longText = useLongText();
   const showHideCols = useMemo(() => columns.filter((c) => c.longText === 'showHide'), [columns]);
+  const startClosed = showHideCols.length > 0 && showHideCols.every((c) => c.startClosed);
+  const longText = useLongText(startClosed, grid.pageQuery);
   const renderLongLine = (row: ReportRow, i: number): React.ReactNode => {
     const key = rowKeyOf(row, i);
     if (!longText.isOpen(key)) return null;
@@ -219,6 +222,7 @@ export function ReportGrid(props: ReportGridProps): React.JSX.Element {
             sortFilter={false}
             rowKey={rowKeyOf}
             defaultPinned={defaultPinned}
+            sideScroll={sideScroll}
             loading={loading && !errorText}
             emptyText={emptyText}
             empty={errorText ? <span className="rpt-error">{errorText}</span> : undefined}

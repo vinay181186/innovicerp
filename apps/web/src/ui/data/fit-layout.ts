@@ -149,6 +149,30 @@ export function fitColumns(input: FitInput): FitResult {
   return { visible: vis, dropped, w, warn, budget, fill: Math.max(0, spare) };
 }
 
+/** Side scroll: the px every shown column needs at its minimum width, when that
+ *  is more than the wrapper has; 0 = everything fits. */
+export function sideScrollWidth(input: FitInput): number {
+  const need = visibleIds(input).reduce((s, k) => s + minOf(input, k), 0);
+  const total = Math.ceil(need + input.actionsW + input.selW);
+  return total > input.avail ? total : 0;
+}
+
+/** Side scroll: where column 0 and each pinned column stay, px from the left.
+ *  `w` = the drawn widths. A pin that would leave the rest less than TEXT_MIN to
+ *  scroll in (a small screen) scrolls with the others. */
+export function pinLefts(input: FitInput, w: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  let left = input.selW;
+  for (const k of visibleIds(input)) {
+    if (k !== input.firstId && !input.pins.includes(k)) continue;
+    const right = left + (w[k] ?? 0);
+    if (k !== input.firstId && right > input.avail - TEXT_MIN) break;
+    out[k] = left;
+    left = right;
+  }
+  return out;
+}
+
 /** Would column 0 + every pin + this column still fit? (prototype `canPin`). */
 export function canPin(input: FitInput, id: string): boolean {
   if (id === input.firstId || input.pins.includes(id)) return true;

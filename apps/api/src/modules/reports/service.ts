@@ -84,6 +84,7 @@ export async function runReport(
       filters,
       ...(report.definition.rowLink ? { rowLink: report.definition.rowLink } : {}),
       ...(note ? { note } : {}),
+      ...(result.filterOptions ? { filterOptions: result.filterOptions } : {}),
     };
   });
 }
