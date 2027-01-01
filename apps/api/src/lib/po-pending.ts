@@ -11,9 +11,10 @@
 //                         lines that cover a job-card operation (outsourced
 //                         work on our own pieces — those show as At Vendor /
 //                         in production, and their GRN credits no stock) and
-//                         service POs (no goods). A job-work / outsource PO
-//                         line with no op behind it comes back into store, so
-//                         it IS On PO — the same test the GRN stock credit uses.
+//                         service POs (no goods), and job-work lines that send
+//                         out our own pieces with no Job Card: they are still in
+//                         stock, so their return adds none — the same test the
+//                         GRN stock credit uses (lib/own-pieces-return.ts).
 //
 // ACCEPTED, not received. The two figures a PO line carries mean different
 // things: `received_qty` is what physically came in (kept by the GRN cascade),
@@ -36,6 +37,7 @@
 // are twins — change one, change the other, and keep both reading ACCEPTED.
 
 import { type SQL, sql } from 'drizzle-orm';
+import { ownPiecesNotSupplySql } from './own-pieces-return';
 import { poLineAcceptedGroupedSql, poLineAcceptedRaw } from './po-accepted';
 
 /** PO statuses whose un-received qty is still coming. */
@@ -62,8 +64,8 @@ export const ON_PO_LINE_PENDING_SQL: SQL = sql.raw(
 
 /**
  * The ONE "On PO" line set, as `FROM … WHERE …` (aliases pol, po, acc):
- * issued purchase POs (open / partial / qc_pending), not service, no
- * job-card-op link. Read by onPoByItemSql below AND by callers that must
+ * issued purchase POs (open / partial / qc_pending), not service, not our own
+ * pieces sent out, no job-card-op link. Read by onPoByItemSql below AND by callers that must
  * narrow it further (ml-plan's free-supply pool) via `extraWhere` — a
  * fragment starting with AND — so a rule change here reaches every reader.
  */
@@ -80,6 +82,7 @@ export function onPoLinesFromSql(companyId: string, extraWhere: SQL = sql``): SQ
       AND pol.item_id IS NOT NULL
       AND po.status IN ('open', 'partial', 'qc_pending')
       AND po.po_type <> 'service'
+      AND NOT ${ownPiecesNotSupplySql('pol', 'po')}
       AND pol.source_jc_op_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM public.jc_op_po_lines jl
                       WHERE jl.purchase_order_line_id = pol.id AND jl.deleted_at IS NULL)${extraWhere}`;

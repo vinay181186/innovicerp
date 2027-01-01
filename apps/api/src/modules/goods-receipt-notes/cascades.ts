@@ -367,19 +367,18 @@ export async function creditGrnQcStock(args: {
   // purchase GRN and on a JW DC receipt): its Rev is the bucket credited.
   let linkedJobCardId: string | null = null;
   if (!isJw) {
+    // Our own pieces back from a Job Work / Service vendor: the DC took nothing
+    // out of stock, so nothing goes in (lib/own-pieces-return.ts).
+    if (await isOwnPiecesReturn(tx, grnLineId)) return;
     // ADR-092: mid-route OSP returns are WIP, not finished goods. Store is
     // credited once, by the JC's final QC op — not here.
     if (await isMidRouteOutsourceReturn(tx, grnLineId)) return;
     // ADR-170: an OSP return for a Job Card built by a Production Order (or a
     // rework/repair child of one) is credited ONCE, when that Production Order
     // is closed — not here, even when the OSP op is the JC's last op. A line
-    // that resolves to no jc_op has no JC to be linked to; its PO type decides
-    // below.
+    // that resolves to no jc_op has no JC to be linked to, so it credits.
     linkedJobCardId = await resolveGrnLineJobCardId(tx, grnLineId);
     if (linkedJobCardId && (await isProductionOrderLinkedJc(tx, linkedJobCardId))) return;
-    // Our own pieces back from a Job Work / Service vendor: the DC took nothing
-    // out of stock, so nothing goes in (lib/own-pieces-return.ts).
-    if (!linkedJobCardId && (await isOwnPiecesReturn(tx, grnLineId))) return;
   }
 
   // Look up the GRN code for the source_ref.
