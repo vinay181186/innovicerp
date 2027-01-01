@@ -119,6 +119,13 @@ describe('applySortFilter', () => {
   });
   it('distinct values sorted naturally with blanks last', () => {
     expect(distinctValues(['b', null, 'a', 'b'], 'text')).toEqual(['a', 'b', BLANK]);
+    // Months in words run in calendar order, not A to Z.
+    expect(distinctValues(['Apr 2027', 'Jan 2027', null, 'Dec 2026'], 'list')).toEqual([
+      'Dec 2026',
+      'Jan 2027',
+      'Apr 2027',
+      BLANK,
+    ]);
   });
 });
 

@@ -97,7 +97,9 @@ export interface OpQtySearchCells {
 }
 
 /** Every word typed must appear somewhere in the row (any column, any case);
- *  blank = every row. The internal SO No. is searched too, as on other lists. */
+ *  blank = every row. The internal SO No. is searched too, as on other lists.
+ *  The route is searched by its operation names: its numbers (`10: `) are on
+ *  every row, so a search for POL 10 would otherwise find them all. */
 export function opQtyMatchesSearch(
   r: OpQtySearchCells,
   soInternalNo: string | null,
@@ -110,7 +112,7 @@ export function opQtyMatchesSearch(
     r.item_code,
     r.item_name,
     r.jc_code,
-    r.op_route,
+    r.op_route?.replace(/(^|→ )\d+: /g, '$1'),
     r.operation,
     r.vendor_machine,
   ]

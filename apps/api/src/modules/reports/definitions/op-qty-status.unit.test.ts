@@ -174,6 +174,12 @@ describe('JC Operation Qty Status search', () => {
     expect(hit('banding', { op_route: null })).toBe(false);
   });
 
+  it('does not find the operation numbers of the route', () => {
+    const op_route = '10: BANDING → 990: 4 setup';
+    expect(hit('990', { op_route })).toBe(false);
+    expect(hit('4 setup', { op_route })).toBe(true);
+  });
+
   it('ignores case, and spaces around the text', () => {
     expect(hit('  fLaNgE ')).toBe(true);
   });
