@@ -115,8 +115,9 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
     const texts = [...body.map((r) => r[i]?.text ?? ''), ...totals.map((t) => t[i] ?? '')];
     const full = widestOf(texts, textEm);
     const word = Math.min(9, widestOf(texts, longestWord));
-    const min = Math.max(longestWord(c.label) * BOLD + HEAD_SPARE, c.whole ? full : word);
-    return { min, want: Math.max(min, Math.min(16, full)) };
+    const head = longestWord(c.label) * BOLD + HEAD_SPARE;
+    const min = Math.max(head, c.whole ? full : word);
+    return { min, floor: c.whole ? min : head, want: Math.max(min, Math.min(16, full)) };
   });
   const min = sumOf(need.map((x) => x.min));
   const want = sumOf(need.map((x) => x.want));
@@ -126,10 +127,15 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
   const share = want > min ? Math.min(1, Math.max(0, room - min * em) / ((want - min) * em)) : 0;
   const mm = need.map((x) => BOX_MM + (x.min + (x.want - x.min) * share) * em);
   const all = sumOf(mm);
-  // Whole units; the rounding left over goes to the widest column.
-  const spans = mm.map((w) => Math.max(1, Math.round((w / all) * UNITS)));
-  const widest = spans.indexOf(Math.max(...spans));
-  spans[widest] = (spans[widest] ?? 0) + UNITS - sumOf(spans);
+  // Whole units, never fewer than a heading word (or a whole value) needs; what
+  // is over or short comes off or goes to the column with the most to spare.
+  const least = need.map((x) => Math.ceil(((BOX_MM + x.floor * em) / pageMm) * UNITS));
+  const spans = mm.map((w, i) => Math.max(least[i] ?? 1, Math.round((w / all) * UNITS)));
+  for (let over = sumOf(spans) - UNITS; over !== 0; over -= Math.sign(over)) {
+    const spare = spans.map((w, i) => w - (least[i] ?? 1));
+    const at = spare.indexOf(Math.max(...spare));
+    spans[at] = (spans[at] ?? 0) - Math.sign(over);
+  }
   return { spans, pt };
 }
 

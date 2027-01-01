@@ -6,6 +6,7 @@ import {
   reportGrid,
   reportSheetHtml,
   splitTallLine,
+  textEm,
 } from './report-sheet';
 import { isPlainText, parseColor } from './sheet-pdf-text';
 
@@ -25,6 +26,23 @@ describe('reportGrid', () => {
     expect(g.spans.reduce((a, b) => a + b, 0)).toBe(400);
     expect(g.pt).toBeLessThan(8);
     expect(g.pt).toBeGreaterThanOrEqual(5.5);
+  });
+  it('never makes a column narrower than a word of its heading', () => {
+    // JC Operation Qty Status: 25 columns, no room to spare.
+    const heads =
+      'Sr No|SO No.|SO Date|POL|PRO No.|PRO Qty|JC No.|Item Code|Item Name|JC Qty|Planned End Date|PRO Target Date|Month|Week No.|Operation Sequence|Op No.|Operation|OSP / In-house|Ready|Running|At Vendor|Incoming QC|In-process QC|QC Hold|Total at this Op';
+    const columns = heads
+      .split('|')
+      .map((label) => ({ label, whole: / (No\.|Date)$/.test(label) }));
+    const text = (label: string): string =>
+      label.endsWith('Date') ? '31-12-2026' : label.endsWith(' No.') ? 'IN-JC-26-00167' : '12';
+    const lines = [[columns.map((c) => ({ text: text(c.label) }))]];
+    const { spans, pt } = reportGrid({ columns, parts: [{ blocks: [{ lines }] }] }, 285);
+    expect(spans.reduce((a, b) => a + b, 0)).toBe(400);
+    columns.forEach((c, i) => {
+      const word = Math.max(...c.label.split(' ').map(textEm)) * 1.07;
+      expect(((spans[i] ?? 0) / 400) * 285).toBeGreaterThanOrEqual(word * pt * (25.4 / 72));
+    });
   });
 });
 
