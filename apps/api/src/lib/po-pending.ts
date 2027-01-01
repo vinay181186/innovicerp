@@ -37,7 +37,7 @@
 // are twins — change one, change the other, and keep both reading ACCEPTED.
 
 import { type SQL, sql } from 'drizzle-orm';
-import { ownPiecesNotSupplySql } from './own-pieces-return';
+import { jwDcSentQtySql, ownPiecesPoLineSql } from './own-pieces-return';
 import { poLineAcceptedGroupedSql, poLineAcceptedRaw } from './po-accepted';
 
 /** PO statuses whose un-received qty is still coming. */
@@ -57,15 +57,16 @@ export function poLinePendingSql(pol: string, po: string): SQL {
   return sql.raw(poLinePendingRaw(pol, po));
 }
 
-/** One PO line's still-to-come qty inside onPoLinesFromSql (aliases pol / acc). */
-export const ON_PO_LINE_PENDING_SQL: SQL = sql.raw(
-  'GREATEST(0, pol.qty - COALESCE(acc.accepted, 0))',
-);
+/** One PO line's still-to-come qty inside onPoLinesFromSql (aliases pol / po / acc).
+ *  Own pieces at a vendor: only what a JW DC took out of stock and is not back. */
+export const ON_PO_LINE_PENDING_SQL: SQL = sql`(CASE WHEN ${ownPiecesPoLineSql('pol', 'po')}
+  THEN GREATEST(0, LEAST(pol.qty, ${jwDcSentQtySql('pol')}) - COALESCE(acc.accepted, 0))
+  ELSE GREATEST(0, pol.qty - COALESCE(acc.accepted, 0)) END)`;
 
 /**
  * The ONE "On PO" line set, as `FROM … WHERE …` (aliases pol, po, acc):
- * issued purchase POs (open / partial / qc_pending), not service, not our own
- * pieces sent out, no job-card-op link. Read by onPoByItemSql below AND by callers that must
+ * issued purchase POs (open / partial / qc_pending), not service, no
+ * job-card-op link. Read by onPoByItemSql below AND by callers that must
  * narrow it further (ml-plan's free-supply pool) via `extraWhere` — a
  * fragment starting with AND — so a rule change here reaches every reader.
  */
@@ -82,7 +83,6 @@ export function onPoLinesFromSql(companyId: string, extraWhere: SQL = sql``): SQ
       AND pol.item_id IS NOT NULL
       AND po.status IN ('open', 'partial', 'qc_pending')
       AND po.po_type <> 'service'
-      AND NOT ${ownPiecesNotSupplySql('pol', 'po')}
       AND pol.source_jc_op_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM public.jc_op_po_lines jl
                       WHERE jl.purchase_order_line_id = pol.id AND jl.deleted_at IS NULL)${extraWhere}`;

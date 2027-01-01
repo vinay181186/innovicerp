@@ -46,8 +46,8 @@ export const projectedStockReport: RegisteredReport = {
     // Reorder report show, so the four cannot disagree. It is Σ (qty −
     // ACCEPTED) over issued orders, leaving out service POs (no goods) and
     // lines that cover a job-card operation (our own pieces out at a vendor,
-    // which credit no stock on return); a job-work line with no operation
-    // behind it DOES come back into store, so it counts.
+    // which credit no stock on return). A job-work line with no operation
+    // counts only what a JW DC took out of stock (lib/own-pieces-return.ts).
     // Pending from Production: order_qty − credited − lost on orders still
     // open or partially closed (ADR-179 ledger columns).
     const result = await tx.execute(sql`
