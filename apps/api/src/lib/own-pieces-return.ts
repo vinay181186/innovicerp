@@ -7,12 +7,12 @@ import { sql, type SQL } from 'drizzle-orm';
 // The DC that sends them takes nothing out of store stock, so their QC must add
 // nothing either, or they are counted twice (owner, 01-01-2027). Not this:
 //   - a line of a Job Card operation: its stock follows the Job Card;
-//   - a Job Work PR with no Job Card: a Full Outsource plan, where the vendor
-//     supplies his own material and the return is new goods (ADR-095);
+//   - a PR for a part the vendor makes from his own material (a Full Outsource
+//     plan, or an Outsource part of an SO's BOM): the return is new goods (ADR-095);
 //   - pieces a JW DC sent: that one DOES take them out of stock.
 //
 // The ONE rule: creditGrnQcStock (the stock entry), the QC lists (the note in the
-// inspect box) and On PO (po-pending.ts) all read it.
+// inspect box), On PO (po-pending.ts) and the Reorder List's vendor all read it.
 
 const ALIAS = /^[a-z_][a-z0-9_]*$/;
 const SEND_OUT_TYPES = PO_TYPES.filter((t) => poSendsMaterialOut(t))
@@ -39,19 +39,24 @@ function ownPiecesPoLineRaw(pol: string, po: string): string {
     `WHERE oh.id = ${po}.pr_id AND NOT EXISTS (SELECT 1 FROM public.purchase_order_lines os ` +
     `WHERE os.purchase_order_id = ${po}.id AND os.deleted_at IS NULL ` +
     `AND os.source_jc_op_id = oh.source_jc_op_id)) ` +
+    // New goods: the line's PR, or on an old PO the one on its header.
     `AND NOT EXISTS (SELECT 1 FROM public.purchase_requests op ` +
-    `WHERE op.id = ${pol}.source_pr_id AND op.pr_type = 'jw_osp'))`
+    `WHERE op.id = COALESCE(${pol}.source_pr_id, ${po}.pr_id) AND op.source_jc_op_id IS NULL ` +
+    `AND (op.pr_type = 'jw_osp' OR op.operation = 'OUTSOURCE')))`
   );
 }
 
-/** PO lines whose qty will never add to stock: our own pieces, not sent on a JW DC. */
-export function ownPiecesNotSupplySql(pol: string, po: string): SQL {
-  const l = checked(pol);
+/** The PO line sends out our own pieces (no Job Card, not new goods). */
+export function ownPiecesPoLineSql(pol: string, po: string): SQL {
+  return sql.raw(ownPiecesPoLineRaw(checked(pol), checked(po)));
+}
+
+/** Qty a PO line sent on JW DCs: the only own pieces that are out of stock. */
+export function jwDcSentQtySql(pol: string): SQL {
   return sql.raw(
-    `(${ownPiecesPoLineRaw(l, checked(po))} ` +
-      `AND NOT EXISTS (SELECT 1 FROM public.jw_dc_outward_lines ool ` +
+    `COALESCE((SELECT SUM(ool.sent_qty) FROM public.jw_dc_outward_lines ool ` +
       `JOIN public.jw_dc_outward oow ON oow.id = ool.jw_dc_outward_id AND oow.deleted_at IS NULL ` +
-      `WHERE ool.purchase_order_line_id = ${l}.id AND ool.deleted_at IS NULL))`,
+      `WHERE ool.purchase_order_line_id = ${checked(pol)}.id AND ool.deleted_at IS NULL), 0)`,
   );
 }
 
