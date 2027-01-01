@@ -10,6 +10,7 @@
 // Live PRO: not deleted, not cancelled, on a live plan of the line.
 //
 // plannedEndDate  latest planned_end_date of the live plans, part plans included
+// proTargetDate   latest target_date of the line's live PROs; none = no PRO
 // planQty         the line's own planned qty (soLineOwnPlannedRaw / jwLinePlannedRaw)
 // proClosedQty    credited qty of the live PROs on the line's own plans
 // Part plans count on THE equipment line only (ADR-221), in sets: the least covered
@@ -65,6 +66,7 @@ export interface ProSqlRow {
   status: SalesReportPro['status'];
   orderQty: number;
   closedQty: number;
+  targetDate: string;
 }
 
 interface KindSql {
@@ -174,7 +176,8 @@ export async function loadSalesReport(
        ORDER BY h.code, l.client_po_line_no, l.line_no`),
     tx.execute(sql`
       SELECT ${k.planLineId} AS "lineId", po.id, po.code, po.status,
-             po.order_qty AS "orderQty", COALESCE(po.credited_qty, 0) AS "closedQty"
+             po.order_qty AS "orderQty", COALESCE(po.credited_qty, 0) AS "closedQty",
+             po.target_date::text AS "targetDate"
         FROM public.production_orders po
         JOIN public.plans p ON p.id = po.plan_id
        WHERE po.company_id = ${c} AND ${livePro}
@@ -194,7 +197,10 @@ export function foldSalesReport(
   priceVisible: boolean,
 ): SalesReportRow[] {
   const prosByLine = new Map<string, SalesReportPro[]>();
-  for (const { lineId, ...pro } of pros) {
+  const targetByLine = new Map<string, string>();
+  for (const { lineId, targetDate, ...pro } of pros) {
+    // yyyy-mm-dd, so the later text is the later day.
+    if (targetDate > (targetByLine.get(lineId) ?? '')) targetByLine.set(lineId, targetDate);
     const arr = prosByLine.get(lineId);
     if (arr) arr.push(pro);
     else prosByLine.set(lineId, [pro]);
@@ -202,6 +208,7 @@ export function foldSalesReport(
   return lines.map(({ itemRev, ...l }) => ({
     ...l,
     customerName: l.customerName ?? '',
+    proTargetDate: targetByLine.get(l.lineId) ?? null,
     itemCode: itemCodeWithRev(l.itemCode, itemRev, '') || null,
     orderQty: Number(l.orderQty),
     planQty: Number(l.planQty),

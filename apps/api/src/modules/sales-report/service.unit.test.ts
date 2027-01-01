@@ -61,13 +61,14 @@ const line = (n: number, over: Partial<LineSqlRow> = {}): LineSqlRow => ({
   unitPrice: '125.50',
   ...over,
 });
-const pro = (n: number, lineId: string): ProSqlRow => ({
+const pro = (n: number, lineId: string, targetDate = '2026-12-28'): ProSqlRow => ({
   lineId,
   id: uid(20 + n),
   code: `IN-PRO-${n}`,
   status: 'partially_closed',
   orderQty: 5,
   closedQty: 2,
+  targetDate,
 });
 
 beforeEach(() => {
@@ -93,6 +94,16 @@ describe('getSalesReport', () => {
     });
     expect(res.rows[0]!.pros.map((p) => p.code)).toEqual(['IN-PRO-1', 'IN-PRO-2']);
     expect(res.rows[1]).toMatchObject({ customerName: '', itemCode: null, pros: [] });
+  });
+
+  it("gives the latest Target Date of the line's PROs, null with no PRO", async () => {
+    state.results[1] = [
+      pro(1, uid(1), '2026-12-30'),
+      pro(2, uid(1), '2027-01-09'),
+      pro(3, uid(1), '2027-01-02'),
+    ];
+    const res = await getSalesReport('SO', admin);
+    expect(res.rows.map((r) => r.proTargetDate)).toEqual(['2027-01-09', null]);
   });
 
   it('sends no price to a reader without See ₹ on the order page', async () => {

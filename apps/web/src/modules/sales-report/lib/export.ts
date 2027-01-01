@@ -7,17 +7,20 @@ import {
   SALES_PRO_CHOICE_LABEL,
   SALES_PRO_STATE_LABEL,
   SALES_REPORT_PAGES,
+  SALES_WEEK_LABEL,
   type SalesReportFilter,
   type SalesReportKind,
   type SalesReportRow,
   type TableLayout,
   salesFilterRange,
+  salesMonthLabel,
   salesOverdueDays,
   salesPendingQty,
   salesPeriodRange,
   salesPlannedLate,
   salesProState,
   salesTotalPrice,
+  salesWeek,
   totalSalesReport,
 } from '@innovic/shared';
 import { fmtDate, fmtDateTime } from '@/lib/date';
@@ -26,7 +29,7 @@ import type { ReportCell, ReportColumn, ReportFilter, ReportSheet } from '@/lib/
 import { visibleColumnIds } from '@/lib/use-table-layout';
 import type { LookTable } from '@/ui/data/excel-look';
 import { exportLayoutInputs } from '@/ui/data/list-export';
-import { priceText, qtyText, salesReportColumns } from '../components/columns';
+import { monthText, priceText, qtyText, salesReportColumns } from '../components/columns';
 
 export interface SalesReportView {
   kind: SalesReportKind;
@@ -52,8 +55,11 @@ export function salesReportFilters(v: SalesReportView, asOn = fmtDate(v.today)):
   const term = f.search?.trim();
   return [
     { label: 'Customer', value: f.customer ? (v.customerName ?? '—') : 'All', main: !!f.customer },
-    { label: 'Period', value: SALES_PERIOD_LABEL[f.period] },
-    ...(range
+    // A picked month is used instead of the period.
+    f.month
+      ? { label: 'PRO Target Month', value: salesMonthLabel(f.month) }
+      : { label: 'Period', value: SALES_PERIOD_LABEL[f.period] },
+    ...(range && !f.month
       ? [
           {
             label: 'Planned End Date',
@@ -63,6 +69,7 @@ export function salesReportFilters(v: SalesReportView, asOn = fmtDate(v.today)):
           },
         ]
       : []),
+    ...(f.week ? [{ label: 'Week', value: SALES_WEEK_LABEL[f.week] }] : []),
     { label: 'PRO Status', value: SALES_PRO_CHOICE_LABEL[f.pro] },
     ...(v.priceVisible
       ? [{ label: 'Price', value: v.showPrice ? 'With Price' : 'Without Price' }]
@@ -74,17 +81,20 @@ export function salesReportFilters(v: SalesReportView, asOn = fmtDate(v.today)):
 }
 
 /** File name of the print, PDF and Excel (ADR-355): how the page opens is
- *  title and period; other choices are added. */
+ *  title and period; a picked month takes the period's place; other choices
+ *  are added. */
 export function salesReportFileName(v: SalesReportView): string {
   const { filter: f } = v;
   const range = salesFilterRange(f, v.today);
   const own = salesPeriodRange(f.period, v.today);
   const typed = !!range?.from && (range.from !== own?.from || range.to !== own?.to);
+  const period = typed ? shortRange(range.from!, range.to) : SALES_PERIOD_LABEL[f.period];
   return reportFileName(
     SALES_REPORT_PAGES[v.kind].title,
     [
       f.customer && firstWord(v.customerName),
-      typed ? shortRange(range.from!, range.to) : SALES_PERIOD_LABEL[f.period],
+      f.month ? salesMonthLabel(f.month) : period,
+      f.week,
       f.pro !== SALES_DEFAULT_PRO &&
         (f.pro === 'all' ? 'All PRO Status' : SALES_PRO_CHOICE_LABEL[f.pro]),
       v.priceVisible && !v.showPrice && 'No Price',
@@ -130,6 +140,9 @@ function printColumns(v: SalesReportView): PrintColumn[] {
       // Red on screen; bold shows on a black and white print.
       cell: (r) => ({ text: fmtDate(r.plannedEndDate), bold: salesPlannedLate(r) }),
     },
+    { label: 'PRO Target Date', ...num, cell: (r) => ({ text: fmtDate(r.proTargetDate) }) },
+    { label: 'Month', ...num, cell: (r) => ({ text: monthText(r) ?? '—' }) },
+    { label: 'Week No.', whole: true, cell: (r) => ({ text: salesWeek(r.proTargetDate) ?? '—' }) },
     {
       label: 'Plan Qty',
       ...num,
