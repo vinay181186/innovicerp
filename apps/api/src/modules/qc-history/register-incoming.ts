@@ -16,6 +16,7 @@ import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { polSql } from '../../lib/pol';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { toEntryReports } from '../../lib/qc-entry-reports';
 import {
   CLIENT_PO_NO_SQL,
@@ -24,7 +25,7 @@ import {
   INC_SO_QTY_SQL,
 } from './register-facts';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { OP_ORDER_CODE, tsOrNull } from './sql';
+import { codeRevSql, OP_ORDER_CODE, tsOrNull } from './sql';
 
 /** A GRN's own GRN Type (no Party GRN — that is a different table). */
 export type IncGrnType = Exclude<QcGrnType, 'party_grn'>;
@@ -69,8 +70,9 @@ export function toIncGrnType(v: unknown): IncGrnType {
 /** Pending qty of a GRN line (received − accepted − rejected). */
 export const INC_PENDING_QTY = sql`(l.received_qty - l.qc_accepted_qty - l.qc_rejected_qty)`;
 
-// SO trace for OSP returns: PO line → jc_op → JC → SO line → SO (null for
-// raw-material GRNs). The drawing revision is the SO line's, never items.revision.
+// SO trace: PO line → jc_op → JC → SO line → SO; with no job card, the SO line the
+// PO line was raised for (null on a purchase for stock). The drawing revision is the
+// SO line's, never items.revision.
 function incJoins(): SQL {
   return sql`
     FROM public.goods_receipt_note_lines l
@@ -78,7 +80,9 @@ function incJoins(): SQL {
     LEFT JOIN public.purchase_order_lines pol ON pol.id = l.purchase_order_line_id
     LEFT JOIN public.jc_ops jco ON jco.id = pol.source_jc_op_id AND jco.deleted_at IS NULL
     LEFT JOIN public.job_cards jc ON jc.id = jco.job_card_id AND jc.deleted_at IS NULL
-    LEFT JOIN public.sales_order_lines sol ON sol.id = jc.source_so_line_id AND sol.deleted_at IS NULL
+    LEFT JOIN public.sales_order_lines sol
+      ON sol.id = COALESCE(jc.source_so_line_id, CASE WHEN jc.id IS NULL THEN pol.source_so_line_id END)
+     AND sol.deleted_at IS NULL
     LEFT JOIN public.job_work_order_lines rev_jwl ON rev_jwl.id = jc.source_jw_line_id AND rev_jwl.deleted_at IS NULL
     LEFT JOIN public.sales_orders so ON so.id = sol.sales_order_id AND so.deleted_at IS NULL
     -- ADR-261: a GRN line with no job card behind it still names its SO when
@@ -107,7 +111,13 @@ export function incCompletedFrom(companyId: string): SQL {
 }
 
 export const ITEM_CODE = sql`COALESCE(i.code, l.item_code_text)`;
-export const ITEM_REV = sql`COALESCE(sol.revision::text, rev_jwl.revision::text)`;
+export const ITEM_REV = receivedLineRevSql({
+  sol: 'sol',
+  jwl: 'rev_jwl',
+  pol: 'pol',
+  jc: 'jc',
+  line: 'l',
+});
 export const VENDOR = sql`COALESCE(v.name, h.vendor_code_text)`;
 /** ADR-261 lead SO No. / Internal SO No.: the job card's SO (ADR-267: or its JWSO, on an
  *  OSP return against a JWSO card), else the PO line's source SO. */
@@ -159,6 +169,8 @@ export function incSearchWhere(term: string | undefined, pending: boolean): SQL 
     polSql('sol', 'rev_jwl'),
     ITEM_CODE,
     ITEM_REV,
+    // CODE/REV, as the cell prints it.
+    codeRevSql(ITEM_CODE, ITEM_REV),
     sql`COALESCE(i.name, l.item_name)`,
     VENDOR,
     // Client PO No. (the SO's, else the JWSO's — register-facts.ts).

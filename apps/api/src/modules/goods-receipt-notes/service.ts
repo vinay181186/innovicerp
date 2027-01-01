@@ -50,6 +50,7 @@ import { assertNotBefore } from '../../lib/doc-date-order';
 import { fmtDate } from '../../lib/format-date';
 import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
 import { polSql } from '../../lib/pol';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { toEntryReports } from '../../lib/qc-entry-reports';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { editConflicts, rowChangedByName } from '../../lib/row-changed-by';
@@ -94,7 +95,7 @@ import type {
 } from './schema';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { newestFirst } from '../../lib/list-order';
-import { GRN_LINE_ORDER_JOINS } from './list-lines';
+import { GRN_LINE_CODE_REV, GRN_LINE_ORDER_JOINS } from './list-lines';
 import {
   GRN_DOC_QC_STATUS_SQL,
   GRN_DOC_QC_STATUS_SUB,
@@ -106,6 +107,15 @@ import {
   GRN_NC_CODES_SQL,
   GRN_SF_COLUMNS,
 } from './sf-columns';
+
+/** The Drawing Rev of a GRN line on the GRN page and its edit form. */
+const GRN_LINE_REV = receivedLineRevSql({
+  sol: 'rev_sol',
+  jwl: 'rev_jwl',
+  pol: 'rev_pol',
+  jc: 'rev_pol_jc',
+  line: 'gnl',
+});
 
 const requireCompany = (user: AuthContext): string => {
   if (!user.companyId) throw new AuthorizationError('User is not assigned to a company');
@@ -658,6 +668,7 @@ export async function listGoodsReceiptNotes(
               AND (gl.deleted_at IS NULL OR gl.deleted_at = grn.deleted_at)
               AND (gl.item_code_text ILIKE ${term} ESCAPE '\\'
                 OR i.code ILIKE ${term} ESCAPE '\\'
+                OR ${GRN_LINE_CODE_REV} ILIKE ${term} ESCAPE '\\'
                 OR gl.item_name ILIKE ${term} ESCAPE '\\'
                 OR i.name ILIKE ${term} ESCAPE '\\'
                 OR so.code ILIKE ${term} ESCAPE '\\'
@@ -1075,7 +1086,7 @@ async function getGoodsReceiptNoteInternal(
         -- the SO-line value wins wherever one exists and the JW-line value is
         -- the fallback. Null when nothing traces. ::text for the same pre-0119
         -- reason as delivery-challans (the column was integer before then).
-        COALESCE(rev_sol.revision::text, rev_jwl.revision::text) AS "itemRevision",
+        ${GRN_LINE_REV} AS "itemRevision",
         -- The customer's own PO line number, off the SAME rev_sol / rev_jwl
         -- joins the revision above already resolves: SO line first, else the
         -- Job Work SO line (ADR-236).

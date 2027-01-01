@@ -29,6 +29,7 @@ import { AuthorizationError } from '../../lib/errors';
 import { day, iso, str } from '../../lib/list-line-values';
 import { likeEscape, readSf, sfOrderBy, sfWhere, type SfColumnMap } from '../../lib/list-query';
 import { polSql } from '../../lib/pol';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { newestFirst } from '../../lib/list-order';
 import { PO_LINE_ORDER_JOINS, PO_LINE_SO_CODE } from '../purchase-orders/list-lines';
 import type { ListGoodsReceiptNotesQuery } from './schema';
@@ -39,7 +40,15 @@ function requireCompany(user: AuthContext): string {
 }
 
 const ITEM_CODE = sql`COALESCE(i.code, gl.item_code_text)`;
-const REVISION = sql`COALESCE(sol.revision::text, rev_jwl.revision::text)`;
+const REVISION = receivedLineRevSql({
+  sol: 'sol',
+  jwl: 'rev_jwl',
+  pol: 'pol',
+  jc: 'rev_jc',
+  line: 'gl',
+});
+/** CODE/REV as the Item Code cell prints it, over GRN_LINE_ORDER_JOINS and `i`. */
+export const GRN_LINE_CODE_REV = sql`(btrim(${ITEM_CODE}) || COALESCE('/' || NULLIF(btrim(${REVISION}), ''), ''))`;
 /** ADR-189 — this line still waits for QC. */
 const WAITING = sql`(gl.received_qty - gl.qc_accepted_qty - gl.qc_rejected_qty) > 0`;
 
@@ -68,7 +77,7 @@ export const GRN_LINE_SF_COLUMNS: SfColumnMap = {
   },
   createdBy: { sql: createdByNameSql(sql`COALESCE(gl.created_by, grn.created_by)`), type: 'text' },
   itemCode: {
-    sql: sql`(btrim(${ITEM_CODE}) || COALESCE('/' || NULLIF(btrim(${REVISION}), ''), ''))`,
+    sql: GRN_LINE_CODE_REV,
     type: 'text',
   },
   itemName: { sql: sql`COALESCE(gl.item_name, i.name)`, type: 'text' },
@@ -110,6 +119,7 @@ export async function listGoodsReceiptNoteLines(
           OR grn.invoice_no ILIKE ${term} ESCAPE '\\'
           OR gl.item_code_text ILIKE ${term} ESCAPE '\\'
           OR i.code ILIKE ${term} ESCAPE '\\'
+          OR ${GRN_LINE_CODE_REV} ILIKE ${term} ESCAPE '\\'
           OR gl.item_name ILIKE ${term} ESCAPE '\\'
           OR i.name ILIKE ${term} ESCAPE '\\'
           OR so.code ILIKE ${term} ESCAPE '\\'

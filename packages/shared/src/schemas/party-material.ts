@@ -47,6 +47,8 @@ export type PartyMaterial = z.infer<typeof partyMaterialSchema>;
 export const partyMaterialListItemSchema = partyMaterialSchema.extend({
   /** Joined client name (from clients.name) — falls back to client_code_text. */
   clientName: z.string().nullable(),
+  /** The name of the user in `createdBy`; null when it matches no user. */
+  createdByName: z.string().nullable(),
 });
 export type PartyMaterialListItem = z.infer<typeof partyMaterialListItemSchema>;
 
