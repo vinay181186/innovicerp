@@ -57,6 +57,11 @@ const SO_JOINS = sql`
 // ADR-267 — the bare order No. behind the card: SO, else JWSO.
 const ORDER_CODE = soOrJwCodeSql('so', 'rev_jwl');
 
+/** THE TPI test (ADR-179): the letters TPI in the operation name. `op` = the
+ *  alias the caller gave public.jc_ops. */
+export const isTpiOpSql = (op: 'jo' | 'lo'): SQL =>
+  sql`(UPPER(${sql.raw(op)}.operation) LIKE '%TPI%')`;
+
 /** Pending TPI ops: FROM … WHERE (company + QC op named TPI + qty waiting).
  *  Exported: the home's QC check qc_tpi reads the same rows (ADR-264). */
 export function pendingFrom(companyId: string): SQL {
@@ -68,7 +73,7 @@ export function pendingFrom(companyId: string): SQL {
     WHERE vos.company_id = ${companyId}::uuid
       AND (vos.qc_required OR vos.op_type = 'qc')
       AND vos.qc_pending > 0
-      AND UPPER(jo.operation) LIKE '%TPI%'`;
+      AND ${isTpiOpSql('jo')}`;
 }
 
 function completedFrom(companyId: string): SQL {

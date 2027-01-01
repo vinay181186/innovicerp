@@ -6,13 +6,13 @@
 //                    the QC Call Register) — one row per GRN. Replaces
 //                    store_party_qc.
 //   qc_inprocess   — the QC Call Register's pending op feed, qc-history/sql.ts
-//                    pendingFrom + opStageWhere('inprocess') (not the card's
-//                    last live op). Date = QC call date (age); late when the
-//                    job card is past its Due Date.
-//   qc_final       — the same feed, opStageWhere('final') (the last live op).
+//                    pendingFrom, every QC op but Final Inspection and TPI.
+//                    Date = QC call date (age); late when the job card is past
+//                    its Due Date.
+//   qc_final       — the same feed, the card's last live op leaving TPI out: a
+//                    TPI after Final Inspection does not take its place.
 //   qc_tpi         — tpi/service.ts pendingFrom (QC op named TPI, qty waiting).
-//                    A TPI op is also a QC op, so it can show under In-process
-//                    / Final too — exactly as on the QC Call Register.
+//                    The three never share an op (owner, 01-01-2027).
 //   qc_nc_pending  — lib/nc-pending.ts ncPendingDispositionSql (AL-018's rule).
 //   qc_capa        — personal/rows-qc.ts capaOpenSql (every open CAPA; "My
 //                    CAPAs" is the same fragment narrowed to Responsible = me).
@@ -26,8 +26,8 @@ import { type SQL, sql } from 'drizzle-orm';
 import { ncPendingDispositionSql } from '../../../lib/nc-pending';
 import { createdKey } from '../../../lib/list-order';
 import { CALIBRATION_LEAD_DAYS, calibrationDueSql } from '../../instruments/common';
-import { PEND_IS_LAST, opStageWhere, pendingFrom } from '../../qc-history/sql';
-import { pendingFrom as tpiPendingFrom } from '../../tpi/service';
+import { pendingFrom } from '../../qc-history/sql';
+import { isTpiOpSql, pendingFrom as tpiPendingFrom } from '../../tpi/service';
 import type { RawRow } from '../personal/list-query';
 import { capaOpenSql, grnQcSql, qcReportMissingSql } from '../personal/rows-qc';
 import { entityHref } from '../personal/util';
@@ -51,10 +51,14 @@ function qcOpRow(today: string, from: SQL, where: SQL = sql``): SQL {
     ${where}`;
 }
 
+/** Final Inspection = the card's last live op, not counting TPI ops. */
+const IS_FINAL = sql`(vos.op_seq = (SELECT MAX(lo.op_seq) FROM public.jc_ops lo
+  WHERE lo.job_card_id = jc.id AND lo.deleted_at IS NULL AND NOT ${isTpiOpSql('lo')}))`;
+
 export const qcInprocessSql = (c: CheckCtx): SQL =>
-  qcOpRow(c.today, pendingFrom(c.cid), opStageWhere('inprocess', PEND_IS_LAST));
+  qcOpRow(c.today, pendingFrom(c.cid), sql`AND NOT ${isTpiOpSql('jo')} AND NOT ${IS_FINAL}`);
 export const qcFinalSql = (c: CheckCtx): SQL =>
-  qcOpRow(c.today, pendingFrom(c.cid), opStageWhere('final', PEND_IS_LAST));
+  qcOpRow(c.today, pendingFrom(c.cid), sql`AND NOT ${isTpiOpSql('jo')} AND ${IS_FINAL}`);
 export const qcTpiSql = (c: CheckCtx): SQL => qcOpRow(c.today, tpiPendingFrom(c.cid));
 
 export function ncPendingSql(c: CheckCtx): SQL {

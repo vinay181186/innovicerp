@@ -43,8 +43,8 @@ export const LOG_IS_LAST = isLastLiveOpSql('jo');
 
 /** Stage narrowing of the op feeds (ADR-169): Final Inspection = the card's
  *  LAST live op, In-process = any other. `isLast` is PEND_IS_LAST (pending
- *  feed) or LOG_IS_LAST (QC log). The QC Call Register and the home's QC
- *  checks qc_inprocess / qc_final read it, so the two agree. ADR-286: 'process'
+ *  feed) or LOG_IS_LAST (QC log). The home's checks qc_inprocess / qc_final
+ *  leave TPI out and have their own test (dashboard/checks/qc.ts). ADR-286: 'process'
  *  = every job-card call, so it narrows nothing here. */
 export function opStageWhere(stage: QcRegisterStageFilter | undefined, isLast: SQL): SQL {
   if (stage === 'final') return sql`AND ${isLast}`;
