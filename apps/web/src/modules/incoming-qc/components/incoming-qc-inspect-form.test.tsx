@@ -36,10 +36,10 @@ import { IncomingQcInspectForm } from './incoming-qc-inspect-form';
 const LINE = { grnLineId: 'line-1', pendingQty: 10, qcHolds: [], jcCode: 'JC-1' };
 
 const onDirty = vi.fn();
-function open(): void {
+function open(line: object = LINE): void {
   render(
     <IncomingQcInspectForm
-      o={LINE as unknown as IncomingQcPendingRow}
+      o={line as unknown as IncomingQcPendingRow}
       onCancel={vi.fn()}
       onDone={vi.fn()}
       onDirtyChange={onDirty}
@@ -68,6 +68,18 @@ beforeEach(() => {
   uploads.clear();
   onDirty.mockClear();
   save.mockReset().mockResolvedValue({ ok: true, grnId: 'grn-1', raisedNc: null });
+});
+
+describe('the note on a line with no Job Card', () => {
+  it('says stock does not change when our own pieces came back', () => {
+    open({ ...LINE, jcCode: null, stockUnchanged: true });
+    expect(screen.getByRole('note').textContent).toMatch(/^No stock change/);
+  });
+
+  it('keeps the stock warning on any other line', () => {
+    open({ ...LINE, jcCode: null });
+    expect(screen.getByRole('note').textContent).toMatch(/^Stock only/);
+  });
 });
 
 describe('Incoming QC reports (ADR-372)', () => {

@@ -15,6 +15,7 @@ import {
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
+import { ownPiecesReturnSql } from '../../lib/own-pieces-return';
 import { polSql } from '../../lib/pol';
 import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { toEntryReports } from '../../lib/qc-entry-reports';
@@ -133,6 +134,7 @@ export const INC_PENDING_SELECT = sql`
   h.po_code_text AS "poCode", ${VENDOR} AS "vendorName", ${INC_SO_CODE} AS "soCode",
   ${INC_SO_INTERNAL} AS "soInternalNo", ${INC_CREATED_AT} AS "createdAt", ${INC_CREATED_BY_NAME} AS "createdByName",
   jc.code AS "jcCode", jco.op_seq AS "opSeq", jco.operation AS "opName",
+  ${ownPiecesReturnSql('l')} AS "stockUnchanged",
   ${ITEM_CODE} AS "itemCode", ${ITEM_REV} AS "itemRevision",
   ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo", COALESCE(i.name, l.item_name) AS "itemName",
   l.received_qty AS "receivedQty", ${INC_PENDING_QTY} AS "pendingQty",
@@ -199,6 +201,7 @@ export function toIncPendingRow(r: Raw): IncomingQcPendingRow {
     jcCode: s(r['jcCode']),
     opSeq: r['opSeq'] != null ? Number(r['opSeq']) : null,
     opName: s(r['opName']),
+    stockUnchanged: r['stockUnchanged'] === true,
     itemCode: s(r['itemCode']),
     itemRevision: s(r['itemRevision']),
     clientPoLineNo: s(r['clientPoLineNo']),

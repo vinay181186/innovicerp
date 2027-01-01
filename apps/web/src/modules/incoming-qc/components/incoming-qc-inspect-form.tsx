@@ -332,7 +332,9 @@ export function IncomingQcInspectFormView(props: {
             marginBottom: 10,
           }}
         >
-          Stock only — not linked to a JC op. Wrong GRN?
+          {o.stockUnchanged
+            ? 'No stock change — our own pieces, back from the vendor.'
+            : 'Stock only — not linked to a JC op. Wrong GRN?'}
         </div>
       )}
       <QcHoldLineNote qcPending={o.pendingQty} holds={form.holds} allHeld={allHeld} />

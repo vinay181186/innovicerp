@@ -44,6 +44,7 @@ import { goodsReceiptNotes, purchaseOrderLines, purchaseOrders } from '../../db/
 import type { DbTransaction } from '../../db/with-user-context';
 import { poLineAcceptedRaw } from '../../lib/po-accepted';
 import { isProductionOrderLinkedJc } from '../../lib/production-order-link';
+import { ownPiecesReturnSql } from '../../lib/own-pieces-return';
 import { postStockMove, roundQty } from '../../lib/stock-ledger';
 import { giveBackToParts } from '../../lib/stock-out-parts';
 
@@ -324,14 +325,25 @@ export async function isJwDcReceiptGrn(tx: DbTransaction, grnId: string): Promis
   return rows[0]?.is_jw === true;
 }
 
+/** lib/own-pieces-return.ts, asked for one GRN line. */
+async function isOwnPiecesReturn(tx: DbTransaction, grnLineId: string): Promise<boolean> {
+  const rows = (await tx.execute(sql`
+    SELECT ${ownPiecesReturnSql('l')} AS own
+      FROM public.goods_receipt_note_lines l
+     WHERE l.id = ${grnLineId}::uuid
+  `)) as unknown as Array<{ own: boolean }>;
+  return rows[0]?.own === true;
+}
+
 /**
  * Credit `qty` accepted pcs to stock via the grn_qc ledger — the single source
  * of truth for QC-accept stock movement. Locks the item row, reads current
  * on-hand, inserts one 'in' store_transaction. No-op when qty ≤ 0 (rejecting
  * everything writes nothing), the line has no resolved item (free-text-only
  * items aren't stock-tracked by design), the line is a mid-route OSP return
- * (see isMidRouteOutsourceReturn), or the line's Job Card was built by a
- * Production Order (ADR-170 — credited at PO close instead). Callable
+ * (see isMidRouteOutsourceReturn), the line's Job Card was built by a
+ * Production Order (ADR-170 — credited at PO close instead), or the line is our
+ * own pieces back from a Job Work / Service vendor (isOwnPiecesReturn). Callable
  * per-inspect for incremental QC, so multiple partial accepts on one line
  * produce one ledger row each.
  */
@@ -361,11 +373,13 @@ export async function creditGrnQcStock(args: {
     // ADR-170: an OSP return for a Job Card built by a Production Order (or a
     // rework/repair child of one) is credited ONCE, when that Production Order
     // is closed — not here, even when the OSP op is the JC's last op. A line
-    // that resolves to no jc_op (a plain purchase GRN) has no JC to be linked
-    // to, so it credits exactly as before; purchase_orders.po_type is never
-    // consulted.
+    // that resolves to no jc_op has no JC to be linked to; its PO type decides
+    // below.
     linkedJobCardId = await resolveGrnLineJobCardId(tx, grnLineId);
     if (linkedJobCardId && (await isProductionOrderLinkedJc(tx, linkedJobCardId))) return;
+    // Our own pieces back from a Job Work / Service vendor: the DC took nothing
+    // out of stock, so nothing goes in (lib/own-pieces-return.ts).
+    if (!linkedJobCardId && (await isOwnPiecesReturn(tx, grnLineId))) return;
   }
 
   // Look up the GRN code for the source_ref.

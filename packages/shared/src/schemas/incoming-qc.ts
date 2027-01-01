@@ -42,6 +42,9 @@ export const incomingQcPendingRowSchema = z.object({
   jcCode: z.string().nullable(),
   opSeq: z.number().int().nullable(),
   opName: z.string().nullable(),
+  /** Our own pieces back from a Job Work / Service vendor, no Job Card: QC adds
+   *  no stock (API lib/own-pieces-return.ts). Absent = false. */
+  stockUnchanged: z.boolean().optional(),
   itemCode: z.string().nullable(),
   /** The customer's drawing revision, read off the SO line behind this line's
    *  job card along the same PO line → jc_op → JC → SO trace as soCode
