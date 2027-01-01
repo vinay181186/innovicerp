@@ -61,6 +61,7 @@ import {
   ValidationError,
 } from '../../lib/errors';
 import { polOf, polSql } from '../../lib/pol';
+import { receivedLineRevSql } from '../../lib/received-line-rev';
 import {
   decideVendorTax,
   splitGstPercent,
@@ -1140,10 +1141,15 @@ export async function getPurchaseOrder(
         // cast a pre-0119 database would hand the UI a number wearing a string
         // type. Never items.revision -- a different column about the item
         // master, which would print a plausible-looking wrong revision on the
-        // vendor's copy of the PO.
-        itemRevision: sql<
-          string | null
-        >`COALESCE(${salesOrderLines.revision}::text, ${jobWorkOrderLines.revision}::text)`,
+        // vendor's copy of the PO. A part bought for the SO that is not the SO
+        // line's own item shows none (lib/received-line-rev.ts).
+        itemRevision: sql<string | null>`${receivedLineRevSql({
+          sol: 'sales_order_lines',
+          jwl: 'job_work_order_lines',
+          pol: 'purchase_order_lines',
+          jc: 'job_cards',
+          line: 'purchase_order_lines',
+        })}`,
         // The customer's own PO line number, off the SAME two line joins the
         // revision came from: SO line first, else the JW line (ADR-236).
         clientPoLineNo: polOf(salesOrderLines.clientPoLineNo, jobWorkOrderLines.clientPoLineNo),

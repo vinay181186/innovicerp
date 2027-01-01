@@ -1,6 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 
-// The customer's Drawing Rev on a received line, read off its SO / JWSO line.
+// The customer's Drawing Rev on a bought or received line, read off its SO / JWSO line.
 //
 // A line bought straight for an SO (its PO line names the SO line and there is no
 // Job Card) can be ANOTHER item than the one ordered: a part or raw material bought
@@ -11,7 +11,7 @@ import { sql, type SQL } from 'drizzle-orm';
 const ALIAS = /^[a-z_][a-z0-9_]*$/;
 
 /** Aliases from the caller's own FROM: the SO line, the JWSO line, the PO line, the
- *  PO line's Job Card, and the received line (all but `line` may be outer joins). */
+ *  PO line's Job Card, and the line that names the item (all but `line` may be outer joins). */
 export function receivedLineRevSql(a: {
   sol: string;
   jwl: string;
