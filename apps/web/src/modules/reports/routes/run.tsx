@@ -254,6 +254,8 @@ function ReportRunPage() {
         resetKey={resetKey}
         filters={definition.filters}
         values={appliedFilters}
+        // `data` keeps the last result while a new run loads, and so the choices.
+        filterOptions={data?.filterOptions}
         onChange={setFilter}
         onClear={clearFilters}
       />
@@ -273,6 +275,7 @@ function ReportRunPage() {
         data={data}
         grid={grid}
         rowLink={rowLink}
+        sideScroll={definition.sideScroll}
         loading={isLoading || (!data && !isError)}
         fetching={isFetching && Boolean(data)}
         errorText={

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidth, fitColumns, type FitInput } from './fit-layout';
+import {
+  canPin,
+  columnWidth,
+  fitColumns,
+  pinLefts,
+  sideScrollWidth,
+  TEXT_MIN,
+  type FitInput,
+} from './fit-layout';
 
 // The Route Card list at ~1870 px: two text columns, the rest exact-fit.
 function routeCardInput(avail: number): FitInput {
@@ -107,5 +115,48 @@ describe('fitColumns — spare width', () => {
     for (const k of r.visible) expect(r.w[k]).toBe(input.widths[k]?.min);
     // …all of the spare width (1815 − 935) is the empty space.
     expect(r.fill).toBe(880);
+  });
+});
+
+describe('side scroll', () => {
+  // The minimums of every column: 990 px with the Action column.
+  const input = { ...routeCardInput(600), pins: ['rc', 'name'] };
+
+  it('needs no scroll when the minimum widths fit', () => {
+    const need = sideScrollWidth(input);
+    expect(need).toBeGreaterThan(600);
+    expect(sideScrollWidth({ ...input, avail: need })).toBe(0);
+    expect(sideScrollWidth({ ...input, avail: need - 1 })).toBe(need);
+  });
+
+  it('keeps every column, in order, at its width', () => {
+    const need = sideScrollWidth(input);
+    const r = fitColumns({ ...input, avail: need });
+    expect(r.visible).toEqual(input.order);
+    expect(r.dropped).toEqual([]);
+    expect(r.fill).toBe(0);
+    expect(sum(r.w) + input.actionsW).toBe(need);
+  });
+
+  it('a hidden column needs no room', () => {
+    const less = sideScrollWidth({ ...input, hidden: ['rm'] });
+    expect(sideScrollWidth(input) - less).toBe(150);
+  });
+
+  it('places pinned columns one after the other though others stand between them', () => {
+    const { w } = fitColumns({ ...input, avail: sideScrollWidth(input) });
+    expect(pinLefts(input, w)).toEqual({ sr: 0, rc: 45, name: 45 + 129 });
+    expect(pinLefts({ ...input, selW: 30 }, w)).toEqual({ sr: 30, rc: 75, name: 75 + 129 });
+  });
+
+  it('leaves room to scroll: a pin too wide for a small screen scrolls too', () => {
+    const { w } = fitColumns({ ...input, avail: sideScrollWidth(input) });
+    expect(pinLefts({ ...input, avail: 45 + 129 + TEXT_MIN }, w)).toEqual({ sr: 0, rc: 45 });
+    expect(pinLefts({ ...input, avail: 100 }, w)).toEqual({ sr: 0 });
+  });
+
+  it('judges a new pin on the real width, not the scrolled one', () => {
+    expect(canPin({ ...input, avail: 400 }, 'rm')).toBe(false);
+    expect(canPin(input, 'rm')).toBe(true);
   });
 });

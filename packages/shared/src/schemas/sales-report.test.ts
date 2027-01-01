@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   filterSalesReport,
+  monthWordsNo,
   salesMonthLabel,
   salesMonthsOf,
   salesOverdueDays,
@@ -199,6 +200,18 @@ describe('month and week of the PRO Target Date', () => {
   it('a week narrows the month, or the period when no month is picked', () => {
     expect(ids({ month: '2026-12', week: 'W2' })).toEqual([uid(31)]);
     expect(ids({ week: 'W2' })).toEqual([uid(31), uid(33)]);
+  });
+});
+
+describe('monthWordsNo', () => {
+  it('puts months in words in calendar order, and refuses anything else', () => {
+    const inOrder = ['Dec 2026', 'Jan 2027', 'Apr 2027'].map((m) => monthWordsNo(m) ?? 0);
+    expect(inOrder).toEqual([...inOrder].sort((a, b) => a - b));
+    expect([monthWordsNo('Abc 2026'), monthWordsNo('2026-12'), monthWordsNo('—')]).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

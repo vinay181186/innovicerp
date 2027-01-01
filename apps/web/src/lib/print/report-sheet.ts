@@ -103,6 +103,16 @@ export function textEm(text: string): number {
   return w;
 }
 const longestWord = (t: string): number => Math.max(0, ...t.split(/\s+/).map(textEm));
+/** Widest piece of a value that stays on one line: a long code may wrap after its
+ *  own - or /, a document number may not (`boxText`). */
+const longestPiece = (t: string): number =>
+  Math.max(
+    0,
+    ...t
+      .split(/\s+/)
+      .flatMap((w) => (w.includes('-') && w.length <= 16 ? [w] : w.split(/(?<=[-/])(?=\D)/)))
+      .map(textEm),
+  );
 const sumOf = (ns: readonly number[]): number => ns.reduce((a, b) => a + b, 0);
 const widestOf = (texts: readonly string[], size: (t: string) => number): number =>
   texts.reduce((a, t) => Math.max(a, size(t)), 0) * BOLD;
@@ -114,22 +124,32 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
   const need = s.columns.map((c, i) => {
     const texts = [...body.map((r) => r[i]?.text ?? ''), ...totals.map((t) => t[i] ?? '')];
     const full = widestOf(texts, textEm);
-    const word = Math.min(9, widestOf(texts, longestWord));
+    const word = Math.min(9, widestOf(texts, longestPiece));
     const min = Math.max(longestWord(c.label) * BOLD + HEAD_SPARE, c.whole ? full : word);
     return { min, want: Math.max(min, Math.min(16, full)) };
   });
   const min = sumOf(need.map((x) => x.min));
   const want = sumOf(need.map((x) => x.want));
   const room = pageMm - need.length * BOX_MM;
-  const pt = Math.max(MIN_PT, Math.min(MAX_PT, room / (min * PT)));
+  // Whole units each column needs at a type size: never fewer, so no word breaks.
+  const leastAt = (size: number): number[] =>
+    need.map((x) => Math.ceil(((BOX_MM + x.min * size * PT) / pageMm) * UNITS));
+  let pt = Math.max(MIN_PT, Math.min(MAX_PT, room / (min * PT)));
+  while (pt > MIN_PT && sumOf(leastAt(pt)) > UNITS) pt = Math.max(MIN_PT, pt - 0.05);
   const em = pt * PT;
   const share = want > min ? Math.min(1, Math.max(0, room - min * em) / ((want - min) * em)) : 0;
   const mm = need.map((x) => BOX_MM + (x.min + (x.want - x.min) * share) * em);
   const all = sumOf(mm);
-  // Whole units; the rounding left over goes to the widest column.
-  const spans = mm.map((w) => Math.max(1, Math.round((w / all) * UNITS)));
-  const widest = spans.indexOf(Math.max(...spans));
-  spans[widest] = (spans[widest] ?? 0) + UNITS - sumOf(spans);
+  // What is over or short comes off or goes to the column with the most to spare;
+  // with nothing to spare at the smallest type it comes off the widest one.
+  const least = leastAt(pt);
+  const spans = mm.map((w, i) => Math.max(least[i] ?? 1, Math.round((w / all) * UNITS)));
+  for (let over = sumOf(spans) - UNITS; over !== 0; over -= Math.sign(over)) {
+    const spare = spans.map((w, i) => w - (least[i] ?? 1));
+    const most = Math.max(...spare);
+    const at = most > 0 || over < 0 ? spare.indexOf(most) : spans.indexOf(Math.max(...spans));
+    spans[at] = (spans[at] ?? 0) - Math.sign(over);
+  }
   return { spans, pt };
 }
 

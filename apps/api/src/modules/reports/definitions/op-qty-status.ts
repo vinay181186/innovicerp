@@ -5,7 +5,7 @@
 // Quantities are v_jc_op_status's; nothing is calculated a second way here.
 // The row rules live in op-qty-status-rows.ts (no database, unit-tested).
 
-import { fmtOpSrNo } from '@innovic/shared';
+import { fmtOpSrNo, salesWeek } from '@innovic/shared';
 import { sql } from 'drizzle-orm';
 import { loadAtVendorByOp } from '../../../lib/at-vendor';
 import { drawingRevOf } from '../../../lib/drawing-rev';
@@ -18,9 +18,13 @@ import {
   OP_QTY_COLUMNS,
   OP_QTY_SHOW,
   OP_QTY_STAGES,
+  OP_QTY_WEEKS,
   type OpQtyFacts,
   opQtyMatchesSearch,
   opQtyMatchesShow,
+  opQtyMatchesTarget,
+  opQtyMonth,
+  opQtyMonths,
   opQtyStageKey,
   opRouteText,
   type RouteOp,
@@ -48,8 +52,12 @@ export const opQtyStatusReport: RegisteredReport = {
       { key: 'order', label: 'SO / JWSO', kind: 'search', source: 'order' },
       { key: 'place', label: 'OSP / In-house', kind: 'enum', options: [...WORK_PLACES] },
       { key: 'stage', label: 'Stage', kind: 'enum', options: OP_QTY_STAGES.map((s) => s.label) },
+      // Its choices come with each run (filterOptions).
+      { key: 'month', label: 'PRO Target Month', kind: 'enum' },
+      { key: 'week', label: 'Week', kind: 'enum', options: OP_QTY_WEEKS },
     ],
     columns: OP_QTY_COLUMNS,
+    sideScroll: true,
   },
   async run({ tx, companyId, filters }) {
     const search = filters['search'] ?? '';
@@ -57,11 +65,31 @@ export const opQtyStatusReport: RegisteredReport = {
     const show = enumFilter(filters['show'], OP_QTY_SHOW);
     const place = enumFilter(filters['place'], WORK_PLACES);
     const stage = opQtyStageKey(filters['stage']);
+    const month = filters['month']?.trim();
+    const week = filters['week'];
 
     const result = await tx.execute(sql`
-      WITH open_jc AS (
+      WITH RECURSIVE open_jc AS (
         SELECT jc.id FROM public.job_cards jc
         WHERE jc.company_id = ${companyId}::uuid AND ${jcOpenSql('jc')}
+      ),
+      -- The card's own PRO. A rework / repair card has none, so climb to the
+      -- nearest parent with one; depth-capped so a bad link cannot loop.
+      jc_up AS (
+        SELECT jc.id AS jc_id, jc.production_order_id, jc.parent_job_card_id, 0 AS d
+        FROM public.job_cards jc JOIN open_jc ON open_jc.id = jc.id
+        UNION ALL
+        SELECT jc_up.jc_id, p.production_order_id, p.parent_job_card_id, jc_up.d + 1
+        FROM public.job_cards p JOIN jc_up ON p.id = jc_up.parent_job_card_id
+        WHERE jc_up.production_order_id IS NULL AND jc_up.d < 20
+          AND p.company_id = ${companyId}::uuid AND p.deleted_at IS NULL
+      ),
+      jc_pro AS (
+        SELECT jc_up.jc_id, pro.target_date, pl.planned_end_date
+        FROM jc_up
+        JOIN public.production_orders pro ON pro.id = jc_up.production_order_id
+          AND pro.company_id = ${companyId}::uuid AND pro.deleted_at IS NULL
+        LEFT JOIN public.plans pl ON pl.id = pro.plan_id AND pl.deleted_at IS NULL
       ),
       -- Every operation of the card, also those holding no pieces now.
       jc_route AS (
@@ -132,6 +160,7 @@ export const opQtyStatusReport: RegisteredReport = {
         jc.code                                      AS jc_code,
         jc.order_qty                                 AS jc_qty,
         COALESCE(so.code, jwo.code)                  AS so_code,
+        COALESCE(so.so_date, jwo.jw_date)::text      AS so_date,
         so.internal_so_no                            AS so_internal_no,
         CASE WHEN jc.source_so_line_id IS NOT NULL THEN 'SO'
              WHEN jc.source_jw_line_id IS NOT NULL THEN 'JWSO' END AS order_kind,
@@ -140,6 +169,8 @@ export const opQtyStatusReport: RegisteredReport = {
           || COALESCE('/' || NULLIF(btrim(COALESCE(${drawingRevOf(sql`jc.item_revision_id`)}, sol.revision::text, jwl.revision::text)), ''), ''))
                                                      AS item_code,
         COALESCE(it.name, sol.part_name, jwl.part_name) AS item_name,
+        jc_pro.planned_end_date::text                AS planned_end_date,
+        jc_pro.target_date::text                     AS pro_target_date,
         jc_route.ops                                 AS route_ops,
         o.op_seq                                     AS op_seq,
         o.operation                                  AS operation,
@@ -158,6 +189,7 @@ export const opQtyStatusReport: RegisteredReport = {
       JOIN public.job_cards jc ON jc.id = open_jc.id
       JOIN public.jc_ops o ON o.job_card_id = jc.id AND o.deleted_at IS NULL
       JOIN jc_route ON jc_route.job_card_id = jc.id
+      LEFT JOIN jc_pro ON jc_pro.jc_id = jc.id
       JOIN public.v_jc_op_status v ON v.jc_op_id = o.id
       LEFT JOIN public.v_osp_wip w ON w.jc_op_id = o.id
       LEFT JOIN op_vendor ON op_vendor.jc_op_id = o.id
@@ -192,6 +224,7 @@ export const opQtyStatusReport: RegisteredReport = {
       if (!routeByJc.has(jcId)) routeByJc.set(jcId, opRouteText(r['route_ops'] as RouteOp[]));
     }
 
+    const targetDates = new Set<string | null>();
     const rows = raw.flatMap((r) => {
       const facts: OpQtyFacts = {
         opType: String(r['op_type']),
@@ -207,19 +240,26 @@ export const opQtyStatusReport: RegisteredReport = {
         grnHold: numCell(r['grn_hold']),
         ncOpen: numCell(r['nc_open']),
       };
+      const targetDate = textCell(r['pro_target_date']);
       const opRows = buildOpQtyRows(facts).map((q) => ({
         so_code: textCell(r['so_code']),
+        so_date: textCell(r['so_date']),
         client_po_line_no: textCell(r['client_po_line_no']),
         item_code: textCell(r['item_code']),
         item_name: textCell(r['item_name']),
         jc_code: String(r['jc_code'] ?? ''),
         jc_id: String(r['jc_id']),
         jc_qty: numCell(r['jc_qty']),
+        planned_end_date: textCell(r['planned_end_date']),
+        pro_target_date: targetDate,
+        pro_month: opQtyMonth(targetDate),
+        pro_week: salesWeek(targetDate),
         op_route: routeByJc.get(String(r['jc_id'])) ?? null,
         op_no: fmtOpSrNo(numCell(r['op_seq'])),
         operation: textCell(r['operation']),
         ...q,
       }));
+      if (opRows.length > 0) targetDates.add(targetDate);
       // The internal SO No. is searched, never returned.
       const soInternalNo = textCell(r['so_internal_no']);
       return opRows.filter((row) => opQtyMatchesSearch(row, soInternalNo, search));
@@ -230,8 +270,14 @@ export const opQtyStatusReport: RegisteredReport = {
     return {
       columns: opQtyStatusReport.definition.columns,
       rows: rows
-        .filter((r) => (!place || r.osp_in_house === place) && (!stage || r[stage] > 0))
+        .filter(
+          (r) =>
+            (!place || r.osp_in_house === place) &&
+            (!stage || r[stage] > 0) &&
+            opQtyMatchesTarget(r.pro_target_date, month, week),
+        )
         .slice(0, REPORT_ROW_CAP),
+      filterOptions: { month: opQtyMonths(targetDates) },
     };
   },
 };

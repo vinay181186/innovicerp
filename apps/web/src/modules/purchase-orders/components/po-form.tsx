@@ -330,6 +330,8 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
   }, [seedVendor, getValues]);
 
   // ── Live money. Subtotal is the sum of the LINES, not the source PR.
+  // react-hook-form returns the SAME array when a field inside a line changes, so
+  // `lines` must never be a useMemo / useEffect dependency: work from it directly.
   const lines = watch('lines') ?? [];
   const subtotal = linesBasicTotal(lines.map((l) => ({ qty: l.qty, rate: l.rate })));
   // 3 places: line qtys may be decimal (KGS / MTR, 0172) — no 0.1 + 0.2 drift.
@@ -492,7 +494,7 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
   // checks whichever the PR actually carries. When a PR names its vendor in a way
   // we cannot compare (text, but we do not know the chosen vendor's code), it is
   // left alone: a false block on a good line is worse than a missed warning.
-  const wrongVendorLines = useMemo(() => {
+  const wrongVendorLines = ((): number[] => {
     if (!vendorId) return [];
     return lines
       .map((l, i) => ({ i, pr: l.sourcePrId ? prById[l.sourcePrId] : undefined }))
@@ -503,7 +505,7 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
         return pr.vendorCodeText?.trim().toUpperCase() !== vendorCode;
       })
       .map((x) => x.i + 1);
-  }, [lines, prById, vendorId, vendorCode]);
+  })();
 
   // ADR-316 — one PO takes PRs of ONE SO only (blank SO is its own group). The
   // first PR line's SO is the PO's SO; a later PR line of another SO is named
@@ -516,7 +518,7 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
     () => new Set([...loadedPrIds].flatMap((id) => (prById[id] ? [prOrderKey(prById[id])] : []))),
     [loadedPrIds, prById],
   );
-  const wrongOrderLines = useMemo(() => {
+  const wrongOrderLines = ((): number[] => {
     const prLines = lines
       .map((l, i) => ({ i, id: l.sourcePrId, pr: l.sourcePrId ? prById[l.sourcePrId] : undefined }))
       .filter((x): x is { i: number; id: string; pr: PurchaseRequestDetail } => !!x.id && !!x.pr)
@@ -528,11 +530,11 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
     const first = prLines[0];
     if (first) allowed.add(first.key);
     return prLines.filter((x) => !allowed.has(x.key)).map((x) => x.i + 1);
-  }, [lines, prById, loadedOrderKeys]);
+  })();
 
   // ── The ONE blocking message, shown beside Save in amber. First problem wins,
   //    so the buyer is told what to do next rather than handed a list.
-  const blocking = useMemo((): string | null => {
+  const blocking = ((): string | null => {
     // ADR-227: nothing about the PO No. can block a save — it is not sent.
     if (poDate.trim() === '') return 'PO Date is required';
     // 0 days (same-day delivery) is fine; earlier than the PO date is not.
@@ -568,18 +570,7 @@ export function PoForm(props: PoFormProps): React.JSX.Element {
       return 'Pick a PR on at least one line';
     }
     return null;
-    // `lines` is a watched array — a new identity on every keystroke, which is
-    // exactly when this must recompute.
-  }, [
-    isEdit,
-    poDate,
-    deliveryDate,
-    vendorId,
-    vendorCodeText,
-    wrongVendorLines,
-    wrongOrderLines,
-    lines,
-  ]);
+  })();
 
   const submitting = formState.isSubmitting || createPo.isPending || updatePo.isPending;
   const disabled = submitting || blocking !== null;

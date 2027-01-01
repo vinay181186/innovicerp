@@ -35,6 +35,8 @@ export const reportColumnSchema = z.object({
    *  full width like a code; 'showHide' = a value that does not fit its cell
    *  opens on a line under the row with Show / Hide — never cut with "…". */
   longText: z.enum(['full', 'showHide']).optional(),
+  /** With longText 'showHide': the lines start closed (owner 2027-01-01). */
+  startClosed: z.boolean().optional(),
 });
 export type ReportColumn = z.infer<typeof reportColumnSchema>;
 
@@ -44,7 +46,7 @@ export const reportFilterFieldSchema = z.object({
   /** Date renders as a date input; enum as a Select; text as a free-text Input
    *  (substring match — case-insensitive against the report's chosen columns). */
   kind: z.enum(['date', 'enum', 'text', 'search']),
-  /** Required only for kind='enum'. */
+  /** Required only for kind='enum', unless the run sends them (filterOptions). */
   options: z.array(z.string()).optional(),
   /** Required only for kind='search': the master/document list the
    *  type-to-search box (SearchableSelect) picks from. The filter value is the
@@ -97,6 +99,9 @@ export const reportDefinitionSchema = z.object({
   /** Output columns in display order. */
   columns: z.array(reportColumnSchema),
   rowLink: reportRowLinkSchema.optional(),
+  /** true = columns that do not fit are reached by sideways scroll, the pinned
+   *  ones staying on the left; absent = they leave the screen (LST-1). */
+  sideScroll: z.boolean().optional(),
 });
 export type ReportDefinition = z.infer<typeof reportDefinitionSchema>;
 
@@ -134,6 +139,8 @@ export const runReportResponseSchema = z.object({
   generatedAt: z.string(),
   /** Echoes the filter values that produced this result, for header display. */
   filters: z.record(z.string()),
+  /** Choices of an enum filter that come from the data: filter key → values. */
+  filterOptions: z.record(z.array(z.string())).optional(),
   /** The definition's rowLink, echoed so the run page needs no second read. */
   rowLink: reportRowLinkSchema.optional(),
   /** A plain-words note shown above the grid, e.g. "Showing the first 2,000 rows —

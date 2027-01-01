@@ -5,6 +5,9 @@ import {
   type OpQtyFacts,
   opQtyMatchesSearch,
   opQtyMatchesShow,
+  opQtyMatchesTarget,
+  opQtyMonth,
+  opQtyMonths,
   type OpQtySearchCells,
   opQtyStageKey,
   opRouteText,
@@ -27,14 +30,19 @@ const facts = (over: Partial<OpQtyFacts>): OpQtyFacts => ({
 });
 
 describe('JC Operation Qty Status', () => {
-  it("shows the owner's 19 columns in the owner's order", () => {
+  it("shows the owner's 24 columns in the owner's order", () => {
     expect(OP_QTY_COLUMNS.map((c) => c.label)).toEqual([
       'SO No.',
+      'SO Date',
       'POL',
       'Item Code',
       'Item Name',
       'JC No.',
       'JC Qty',
+      'Planned End Date',
+      'PRO Target Date',
+      'Month',
+      'Week No.',
       'Operation Sequence',
       'Op No.',
       'Operation',
@@ -138,6 +146,51 @@ describe('JC Operation Qty Status Show filter', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('JC Operation Qty Status month and week of the PRO Target Date', () => {
+  const DEC = 'Dec 2026';
+
+  it('writes the month in words, blank without a date', () => {
+    expect(opQtyMonth('2026-12-31')).toBe(DEC);
+    expect(opQtyMonth(null)).toBeNull();
+  });
+
+  it('changes week after day 7 and day 28', () => {
+    const weekHas = (week: string, days: string[]) =>
+      days.filter((d) => opQtyMatchesTarget(`2026-12-${d}`, DEC, week));
+    const days = ['01', '07', '08', '14', '28', '29', '31'];
+    expect(weekHas('W1 (1-7)', days)).toEqual(['01', '07']);
+    expect(weekHas('W2 (8-14)', days)).toEqual(['08', '14']);
+    expect(weekHas('W4 (22-28)', days)).toEqual(['28']);
+    expect(weekHas('W5 (29-31)', days)).toEqual(['29', '31']);
+  });
+
+  it('needs both the month and the week', () => {
+    expect(opQtyMatchesTarget('2027-01-03', DEC, 'W1 (1-7)')).toBe(false);
+    expect(opQtyMatchesTarget('2027-01-03', undefined, 'W1 (1-7)')).toBe(true);
+    expect(opQtyMatchesTarget('2026-12-20', DEC, '')).toBe(true);
+  });
+
+  it('ignores an unknown week, and finds nothing for an unknown month', () => {
+    expect(opQtyMatchesTarget('2026-12-20', undefined, 'W9')).toBe(true);
+    expect(opQtyMatchesTarget('2026-12-20', 'nope', undefined)).toBe(false);
+  });
+
+  it('shows a row without a date only when neither is picked', () => {
+    expect(opQtyMatchesTarget(null, '', '')).toBe(true);
+    expect(opQtyMatchesTarget(null, DEC, undefined)).toBe(false);
+    expect(opQtyMatchesTarget(null, undefined, 'W1 (1-7)')).toBe(false);
+  });
+
+  it('lists each month once, earliest first', () => {
+    expect(opQtyMonths(['2027-01-05', null, '2026-12-30', '2026-04-01', '2026-12-02'])).toEqual([
+      'Apr 2026',
+      DEC,
+      'Jan 2027',
+    ]);
+    expect(opQtyMonths([null])).toEqual([]);
   });
 });
 

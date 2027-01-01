@@ -30,9 +30,11 @@ const onClear = vi.fn();
 function Page({
   start = {},
   filters = FILTERS,
+  filterOptions,
 }: {
   start?: Record<string, string>;
   filters?: ReportFilterField[];
+  filterOptions?: Record<string, string[]>;
 }): React.JSX.Element {
   const [values, setValues] = useState(start);
   const [resetKey, setResetKey] = useState(0);
@@ -41,6 +43,7 @@ function Page({
       filters={filters}
       values={values}
       resetKey={resetKey}
+      filterOptions={filterOptions}
       onChange={(key, value) => {
         onChange(key, value);
         setValues((v) => ({ ...v, [key]: value }));
@@ -138,6 +141,24 @@ describe('ReportFilterBar', () => {
     expect(box('Department').placeholder).toBe('Department');
     expect(screen.getByText('Log Date From')).toBeTruthy();
     expect(box('Log Date From').type).toBe('date');
+  });
+
+  it('a list that comes with the run; a picked value it lacks stays', () => {
+    const filters: ReportFilterField[] = [{ key: 'month', label: 'Month', kind: 'enum' }];
+    const options = (): string[] =>
+      [...screen.getByRole<HTMLSelectElement>('combobox', { name: 'Month' }).options].map(
+        (o) => o.text,
+      );
+    const start = { month: 'Dec 2026' };
+    const { rerender } = render(<Page start={start} filters={filters} />);
+    expect(options()).toEqual(['Month: All', 'Dec 2026']); // first load
+    rerender(
+      <Page start={start} filters={filters} filterOptions={{ month: ['Nov 2026', 'Dec 2026'] }} />,
+    );
+    expect(options()).toEqual(['Month: All', 'Nov 2026', 'Dec 2026']);
+    rerender(<Page start={start} filters={filters} filterOptions={{ month: ['Jan 2027'] }} />);
+    expect(options()).toEqual(['Month: All', 'Jan 2027', 'Dec 2026']);
+    expect(box('Month').value).toBe('Dec 2026');
   });
 
   it('the order picker has one ×, and Clear also drops text typed in it', () => {
