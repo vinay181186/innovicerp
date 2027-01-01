@@ -14,11 +14,17 @@
 // label on a GRN or Party GRN line (QC_GRN_TYPE_LABELS), on both tables.
 
 import { type SQL, sql } from 'drizzle-orm';
-import { QC_REGISTER_COMPLETED_SF_FIELDS, QC_REGISTER_PENDING_SF_FIELDS } from '@innovic/shared';
+import {
+  QC_REGISTER_COMPLETED_SF_FIELDS,
+  QC_REGISTER_PENDING_SF_FIELDS,
+  type QcRegisterResultValue,
+  type QcRegisterStageValue,
+} from '@innovic/shared';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import type { SfColumnDef, SfColumnType } from '../../lib/list-query';
 import { OP_LOG_QC_REMARKS } from '../../lib/op-log-qc-remarks';
 import { polSql } from '../../lib/pol';
+import { IQC_DISPOSITION_SQL } from '../incoming-qc/sf-columns';
 import {
   CLIENT_PO_NO_SQL,
   INC_ACCEPTED_NOW_SQL,
@@ -38,6 +44,7 @@ import {
   INC_PENDING_QTY,
   INC_SO_CODE,
   INC_SO_INTERNAL,
+  INC_WAIT_DAYS,
   ITEM_CODE,
   ITEM_REV,
   VENDOR,
@@ -50,6 +57,7 @@ import {
   PGRN_CREATED_AT,
   PGRN_CREATED_BY_NAME,
   PGRN_PENDING_QTY,
+  PGRN_WAIT_DAYS,
   PM_CODE,
   QC_DAY,
 } from './register-party';
@@ -60,7 +68,7 @@ export type QcCompletedSfField = (typeof QC_REGISTER_COMPLETED_SF_FIELDS)[number
 type Field = QcPendingSfField | QcCompletedSfField;
 
 /** Each field's column alias in the union and its type. */
-const COLS: Record<Field, { alias: string; type: Exclude<SfColumnType, 'list'> }> = {
+const COLS: Record<Field, { alias: string; type: SfColumnType }> = {
   soCode: { alias: 'sf_so_code', type: 'text' },
   createdOn: { alias: 'sf_created_on', type: 'date' },
   createdBy: { alias: 'sf_created_by', type: 'text' },
@@ -88,12 +96,17 @@ const COLS: Record<Field, { alias: string; type: Exclude<SfColumnType, 'list'> }
   logNo: { alias: 'sf_log_no', type: 'text' },
   remarks: { alias: 'sf_remarks', type: 'text' },
   deviationReason: { alias: 'sf_deviation_reason', type: 'text' },
+  stage: { alias: 'sf_stage', type: 'list' },
+  waitDays: { alias: 'sf_wait_days', type: 'num' },
+  qcResult: { alias: 'sf_qc_result', type: 'list' },
+  responseDays: { alias: 'sf_response_days', type: 'num' },
 };
 
-const CAST: Record<Exclude<SfColumnType, 'list'>, string> = {
+const CAST: Record<SfColumnType, string> = {
   text: 'text',
   num: 'numeric',
   date: 'date',
+  list: 'text',
 };
 
 function mapOf<F extends Field>(fields: readonly F[]): Record<F, SfColumnDef> {
@@ -130,7 +143,37 @@ export function sfNulls(view: 'pending' | 'completed'): SQL {
 
 // ── What each kind's cells show ────────────────────────────────────────────
 
+/** A Stage / QC Result word as a SQL literal (a shared constant, never user input). */
+const word = (w: QcRegisterStageValue | QcRegisterResultValue): SQL => sql.raw(`'${w}'`);
+
+// Stage (ADR-286): every job-card call is In-Process, the last operation too.
+const STAGE_OP = word('In-Process');
+const STAGE_INCOMING = word('Incoming');
+
+/** Whole days between two dates, never below 0; NULL when either is missing
+ *  (GREATEST skips NULLs, so GREATEST(0, NULL) would read as 0 = "Same day"). */
+function daysBetween(from: SQL, to: SQL): SQL {
+  return sql`CASE WHEN ${from} IS NOT NULL AND ${to} IS NOT NULL THEN GREATEST(0, (${to} - ${from})) END`;
+}
+
+/** The tail of a QC Result CASE: the word the two quantities give (the web's verdictOf). */
+function resultSql(accepted: SQL, rejected: SQL): SQL {
+  return sql`WHEN COALESCE(${rejected}, 0) > 0 AND COALESCE(${accepted}, 0) > 0 THEN ${word('Partly Accepted')}
+    WHEN COALESCE(${rejected}, 0) > 0 THEN ${word('Deviated')} ELSE ${word('Accepted')} END`;
+}
+
+// 'NCX-' = the put-back row of a cancelled NC (ADR-346).
+const OP_RESULT = sql`CASE WHEN ol.log_no LIKE 'NCX-%' THEN ${word('NC cancelled')}
+    ${resultSql(sql`ol.qty`, sql`ol.reject_qty`)}`;
+// The one GRN-line rule (dispositionOf), in this screen's words.
+const INC_RESULT = sql`CASE ${IQC_DISPOSITION_SQL} WHEN 'Partial Accept' THEN ${word('Partly Accepted')}
+    WHEN 'Rejected' THEN ${word('Deviated')} ELSE ${word('Accepted')} END`;
+const PGRN_RESULT = sql`CASE WHEN ${PGRN_PENDING_QTY} > 0 THEN ${word('Part QC')}
+    ${resultSql(sql`pgl.accepted_qty`, sql`pgl.rejected_qty`)}`;
+
 // Job-card op (pendingFrom / logsFrom aliases).
+// The day a pending call waits from: the QC call, else the last production entry.
+const OP_CALLED = sql`COALESCE(jo.qc_call_date, ${PEND_SINCE})`;
 const OP_SO_INTERNAL = sql`NULLIF(btrim(so.internal_so_no), '')`;
 
 // GRN line (incJoins aliases).
@@ -167,7 +210,7 @@ export const OP_PENDING_SF = sfSelect(P, {
   accepted: sql`vos.qc_accepted_qty`,
   rejected: OP_DEVIATED_NOW_SQL,
   qcPending: sql`vos.qc_pending`,
-  calledDate: sql`COALESCE(jo.qc_call_date, ${PEND_SINCE})`,
+  calledDate: OP_CALLED,
   pol: POL,
   soVendor: null,
   soInternalNo: OP_SO_INTERNAL,
@@ -177,6 +220,8 @@ export const OP_PENDING_SF = sfSelect(P, {
   assignedTo: sql`qa.inspector_name`,
   plannedMachine: plannedMachineSql(sql`vos.jc_op_id`),
   actualMachine: actualMachineSql(sql`vos.jc_op_id`),
+  stage: STAGE_OP,
+  waitDays: daysBetween(OP_CALLED, istDaySql(sql`now()`)),
 });
 
 export const INC_PENDING_SF = sfSelect(P, {
@@ -203,6 +248,8 @@ export const INC_PENDING_SF = sfSelect(P, {
   assignedTo: null,
   plannedMachine: null,
   actualMachine: null,
+  stage: STAGE_INCOMING,
+  waitDays: INC_WAIT_DAYS,
 });
 
 export const PGRN_PENDING_SF = sfSelect(P, {
@@ -229,6 +276,8 @@ export const PGRN_PENDING_SF = sfSelect(P, {
   assignedTo: null,
   plannedMachine: null,
   actualMachine: null,
+  stage: STAGE_INCOMING,
+  waitDays: PGRN_WAIT_DAYS,
 });
 
 // ── Completed parts ────────────────────────────────────────────────────────
@@ -259,6 +308,9 @@ export const OP_COMPLETED_SF = sfSelect(C, {
   deviationReason: null,
   plannedMachine: plannedMachineSql(sql`ol.jc_op_id`),
   actualMachine: actualMachineSql(sql`ol.jc_op_id`),
+  stage: STAGE_OP,
+  qcResult: OP_RESULT,
+  responseDays: daysBetween(sql`jo.qc_call_date`, sql`ol.log_date`),
 });
 
 export const INC_COMPLETED_SF = sfSelect(C, {
@@ -285,6 +337,9 @@ export const INC_COMPLETED_SF = sfSelect(C, {
   deviationReason: null,
   plannedMachine: null,
   actualMachine: null,
+  stage: STAGE_INCOMING,
+  qcResult: INC_RESULT,
+  responseDays: daysBetween(sql`h.grn_date`, sql`l.qc_date`),
 });
 
 export const PGRN_COMPLETED_SF = sfSelect(C, {
@@ -312,4 +367,7 @@ export const PGRN_COMPLETED_SF = sfSelect(C, {
   deviationReason: sql`pgl.reject_reason`,
   plannedMachine: null,
   actualMachine: null,
+  stage: STAGE_INCOMING,
+  qcResult: PGRN_RESULT,
+  responseDays: daysBetween(sql`pg.grn_date`, QC_DAY),
 });

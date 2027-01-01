@@ -26,6 +26,7 @@ import { canSeeFormPrice } from '../../lib/access';
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { AuthorizationError } from '../../lib/errors';
 import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
+import { ownPiecesReturnSql } from '../../lib/own-pieces-return';
 import { polSql } from '../../lib/pol';
 import { toEntryReports } from '../../lib/qc-entry-reports';
 import { likeEscape, readSf, sfOrderBy, sfWhere } from '../../lib/list-query';
@@ -143,6 +144,7 @@ export async function getIncomingQc(
         COALESCE(v.name, h.vendor_code_text) AS "vendorName",
         so.code AS "soCode", so.internal_so_no AS "soInternalNo",
         jc.code AS "jcCode", jco.op_seq AS "opSeq", jco.operation AS "opName",
+        ${ownPiecesReturnSql('l')} AS "stockUnchanged",
         COALESCE(i.code, l.item_code_text) AS "itemCode",
         -- The customer's drawing revision off the SO / JWSO line (never
         -- items.revision); text cast for a pre-0119 database.
@@ -172,6 +174,7 @@ export async function getIncomingQc(
       jcCode: str(r['jcCode']),
       opSeq: r['opSeq'] != null ? Number(r['opSeq']) : null,
       opName: str(r['opName']),
+      stockUnchanged: r['stockUnchanged'] === true,
       itemCode: str(r['itemCode']),
       itemRevision: str(r['itemRevision']),
       clientPoLineNo: str(r['clientPoLineNo']),

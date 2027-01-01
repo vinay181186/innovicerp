@@ -11,9 +11,10 @@
 //                         lines that cover a job-card operation (outsourced
 //                         work on our own pieces — those show as At Vendor /
 //                         in production, and their GRN credits no stock) and
-//                         service POs (no goods). A job-work / outsource PO
-//                         line with no op behind it comes back into store, so
-//                         it IS On PO — the same test the GRN stock credit uses.
+//                         service POs (no goods), and job-work lines that send
+//                         out our own pieces with no Job Card: they are still in
+//                         stock, so their return adds none — the same test the
+//                         GRN stock credit uses (lib/own-pieces-return.ts).
 //
 // ACCEPTED, not received. The two figures a PO line carries mean different
 // things: `received_qty` is what physically came in (kept by the GRN cascade),
@@ -36,6 +37,7 @@
 // are twins — change one, change the other, and keep both reading ACCEPTED.
 
 import { type SQL, sql } from 'drizzle-orm';
+import { jwDcSentQtySql, ownPiecesPoLineSql } from './own-pieces-return';
 import { poLineAcceptedGroupedSql, poLineAcceptedRaw } from './po-accepted';
 
 /** PO statuses whose un-received qty is still coming. */
@@ -55,10 +57,11 @@ export function poLinePendingSql(pol: string, po: string): SQL {
   return sql.raw(poLinePendingRaw(pol, po));
 }
 
-/** One PO line's still-to-come qty inside onPoLinesFromSql (aliases pol / acc). */
-export const ON_PO_LINE_PENDING_SQL: SQL = sql.raw(
-  'GREATEST(0, pol.qty - COALESCE(acc.accepted, 0))',
-);
+/** One PO line's still-to-come qty inside onPoLinesFromSql (aliases pol / po / acc).
+ *  Own pieces at a vendor: only what a JW DC took out of stock and is not back. */
+export const ON_PO_LINE_PENDING_SQL: SQL = sql`(CASE WHEN ${ownPiecesPoLineSql('pol', 'po')}
+  THEN GREATEST(0, LEAST(pol.qty, ${jwDcSentQtySql('pol')}) - COALESCE(acc.accepted, 0))
+  ELSE GREATEST(0, pol.qty - COALESCE(acc.accepted, 0)) END)`;
 
 /**
  * The ONE "On PO" line set, as `FROM … WHERE …` (aliases pol, po, acc):

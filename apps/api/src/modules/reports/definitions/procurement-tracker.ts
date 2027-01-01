@@ -5,6 +5,7 @@
 
 import { sql } from 'drizzle-orm';
 import { polSql } from '../../../lib/pol';
+import { PR_ITEM_REV } from '../../purchase-requests/sf-columns';
 import type { RegisteredReport } from '../registry';
 import {
   dateCell as dateOrNull,
@@ -83,7 +84,7 @@ export const procurementTrackerReport: RegisteredReport = {
         ${polSql('sol', 'rev_jwl')}                    AS client_po_line_no,
         (pr.created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS created_on,
         (COALESCE(it.code, pr.item_code_text, '—')
-          || COALESCE('/' || NULLIF(btrim(COALESCE(sol.revision::text, rev_jwl.revision::text)), ''), ''))
+          || COALESCE('/' || NULLIF(btrim(${PR_ITEM_REV}), ''), ''))
                                                        AS item_code,
         COALESCE(it.name, pr.item_name)                AS item_name,
         pr.qty                                         AS pr_qty,

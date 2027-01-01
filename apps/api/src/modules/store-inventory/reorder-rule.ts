@@ -14,6 +14,7 @@
 import { ITEM_TYPE_RULES, type ItemType } from '@innovic/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../db/with-user-context';
+import { ownPiecesPoLineSql } from '../../lib/own-pieces-return';
 import { onPoByItemSql } from '../../lib/po-pending';
 import { roundQty, WHOLE_NUMBER_UOMS } from '../../lib/stock-ledger';
 import { orderedQtySql } from '../purchase-requests/service';
@@ -221,8 +222,8 @@ export interface SuggestedVendor {
 
 /** Vendor of each item's latest purchase order line (by PO date, then created
  *  at): PO issued (not draft / cancelled), not deleted, not a service PO, not
- *  an outsourced job-card operation — the same OSP exclusion as
- *  onPoByItemSql (that vendor processed our pieces, it did not supply the
+ *  an outsourced job-card operation, not our own pieces sent out — the same
+ *  exclusions as onPoByItemSql (that vendor processed our pieces, it did not supply the
  *  item) — and the vendor still active. A PO that names its vendor only as
  *  text is matched to the master by code. */
 export async function readSuggestedVendors(
@@ -251,6 +252,7 @@ export async function readSuggestedVendors(
       AND pol.source_jc_op_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM public.jc_op_po_lines jl
                       WHERE jl.purchase_order_line_id = pol.id AND jl.deleted_at IS NULL)
+      AND NOT ${ownPiecesPoLineSql('pol', 'po')}
       AND pol.item_id = ANY(${sql.param(itemIds as string[])}::uuid[])
     ORDER BY pol.item_id, po.po_date DESC, po.created_at DESC
   `)) as unknown as Array<Record<string, unknown>>;

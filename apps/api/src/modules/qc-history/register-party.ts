@@ -17,7 +17,7 @@ import { likeEscape } from '../../lib/list-query';
 import { QC_OPEN_SQL, QC_PENDING_QTY_SQL } from '../party-grn/qc-state';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
 import { PGRN_CLIENT_PO_NO, PGRN_SO_QTY_SQL } from './register-facts';
-import { codeRevSql, tsOrNull } from './sql';
+import { codeRevSql, istDaySql, tsOrNull } from './sql';
 
 function pgrnJoins(): SQL {
   return sql`
@@ -69,6 +69,9 @@ export const PGRN_CREATED_AT = sql`COALESCE(pgl.created_at, pg.created_at)`;
 /** Created By (ADR-261 rev) — the user who entered the SAME record as PGRN_CREATED_AT. */
 export const PGRN_CREATED_BY_NAME = createdByNameSql(sql`COALESCE(pgl.created_by, pg.created_by)`);
 
+/** Waiting: whole days since the Party GRN Date, by the India date (as INC_WAIT_DAYS). */
+export const PGRN_WAIT_DAYS = sql`GREATEST(0, (${istDaySql(sql`now()`)} - pg.grn_date))`;
+
 const PGRN_COMMON = sql`
   pgl.id AS "partyGrnLineId", pg.id AS "partyGrnId", pg.code AS "partyGrnNo",
   pg.grn_date AS "grnDate", ${CUSTOMER} AS "customerName", ${JW_CODE} AS "jwCode",
@@ -86,7 +89,7 @@ const PGRN_COMMON = sql`
 
 export const PGRN_PENDING_SELECT = sql`${PGRN_COMMON},
   ${PGRN_PENDING_QTY} AS "pendingQty", ${PGRN_SO_QTY_SQL} AS "soQty", NULL::date AS "qcDate",
-  GREATEST(0, (CURRENT_DATE - pg.grn_date))::int AS "waitDays"`;
+  ${PGRN_WAIT_DAYS}::int AS "waitDays"`;
 
 export const PGRN_COMPLETED_SELECT = sql`${PGRN_COMMON},
   ${PGRN_PENDING_QTY} AS "pendingQty", ${QC_DAY} AS "qcDate",

@@ -279,6 +279,7 @@ export function pendingColumns(firstRowNo: number): DataTableColumn<PendingVM>[]
     },
     {
       id: 'days_waiting',
+      sortFilterField: 'waitDays',
       header: 'Days Waiting',
       align: 'right',
       nowrap: true,

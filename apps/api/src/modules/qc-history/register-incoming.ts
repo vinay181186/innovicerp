@@ -15,6 +15,7 @@ import {
 import { createdByNameSql } from '../../lib/created-by-sql';
 import { likeEscape } from '../../lib/list-query';
 import { grnLineReportsJsonSql } from '../../lib/grn-line-reports';
+import { ownPiecesReturnSql } from '../../lib/own-pieces-return';
 import { polSql } from '../../lib/pol';
 import { receivedLineRevSql } from '../../lib/received-line-rev';
 import { toEntryReports } from '../../lib/qc-entry-reports';
@@ -25,7 +26,7 @@ import {
   INC_SO_QTY_SQL,
 } from './register-facts';
 import { openQcHoldsSql, toQcHolds } from '../qc-holds/service';
-import { codeRevSql, OP_ORDER_CODE, tsOrNull } from './sql';
+import { codeRevSql, istDaySql, OP_ORDER_CODE, tsOrNull } from './sql';
 
 /** A GRN's own GRN Type (no Party GRN — that is a different table). */
 export type IncGrnType = Exclude<QcGrnType, 'party_grn'>;
@@ -128,18 +129,23 @@ export const INC_CREATED_AT = sql`COALESCE(l.created_at, h.created_at)`;
 /** Created By (ADR-261 rev) — the user who entered the SAME record as INC_CREATED_AT. */
 export const INC_CREATED_BY_NAME = createdByNameSql(sql`COALESCE(l.created_by, h.created_by)`);
 
+/** Waiting: whole days since the GRN Date, by the India date (CURRENT_DATE is the
+ *  UTC day). The cell and the register's `waitDays` sort / filter both read it. */
+export const INC_WAIT_DAYS = sql`GREATEST(0, (${istDaySql(sql`now()`)} - h.grn_date))`;
+
 export const INC_PENDING_SELECT = sql`
   l.id AS "grnLineId", h.id AS "grnId", h.code AS "grnNo", h.grn_date AS "grnDate",
   h.po_code_text AS "poCode", ${VENDOR} AS "vendorName", ${INC_SO_CODE} AS "soCode",
   ${INC_SO_INTERNAL} AS "soInternalNo", ${INC_CREATED_AT} AS "createdAt", ${INC_CREATED_BY_NAME} AS "createdByName",
   jc.code AS "jcCode", jco.op_seq AS "opSeq", jco.operation AS "opName",
+  ${ownPiecesReturnSql('l')} AS "stockUnchanged",
   ${ITEM_CODE} AS "itemCode", ${ITEM_REV} AS "itemRevision",
   ${polSql('sol', 'rev_jwl')} AS "clientPoLineNo", COALESCE(i.name, l.item_name) AS "itemName",
   l.received_qty AS "receivedQty", ${INC_PENDING_QTY} AS "pendingQty",
   ${INC_SO_QTY_SQL} AS "soQty", jc.order_qty AS "jcQty",
   ${INC_ACCEPTED_NOW_SQL} AS "acceptedQty", ${INC_DEVIATED_NOW_SQL} AS "rejectedQty",
   ${openQcHoldsSql('grn_line', sql`l.id`)} AS "qcHolds",
-  GREATEST(0, (CURRENT_DATE - h.grn_date))::int AS "waitDays", ${GRN_TYPE_SQL} AS "grnType"`;
+  ${INC_WAIT_DAYS}::int AS "waitDays", ${GRN_TYPE_SQL} AS "grnType"`;
 
 export const INC_COMPLETED_SELECT = sql`
   l.id AS "grnLineId", h.id AS "grnId", h.code AS "grnNo", h.grn_date AS "grnDate",
@@ -199,6 +205,7 @@ export function toIncPendingRow(r: Raw): IncomingQcPendingRow {
     jcCode: s(r['jcCode']),
     opSeq: r['opSeq'] != null ? Number(r['opSeq']) : null,
     opName: s(r['opName']),
+    stockUnchanged: r['stockUnchanged'] === true,
     itemCode: s(r['itemCode']),
     itemRevision: s(r['itemRevision']),
     clientPoLineNo: s(r['clientPoLineNo']),

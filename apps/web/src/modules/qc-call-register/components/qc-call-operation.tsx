@@ -6,6 +6,7 @@
 import {
   QC_GRN_TYPES,
   QC_GRN_TYPE_LABELS,
+  QC_REGISTER_STAGE_VALUES,
   opSrNo,
   type QcGrnType,
   type QcRegisterCompletedItem,
@@ -63,6 +64,8 @@ export function operationColumn<T extends QcCallVm>(): DataTableColumn<T> {
 export function stageColumn<T extends QcCallVm>(): DataTableColumn<T> {
   return {
     id: 'stage',
+    sortFilterField: 'stage',
+    filterOptions: QC_REGISTER_STAGE_VALUES.map((v) => ({ value: v, label: v })),
     kind: 'badge',
     header: 'Stage',
     nowrap: true,
