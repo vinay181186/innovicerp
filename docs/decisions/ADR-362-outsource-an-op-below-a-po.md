@@ -8,11 +8,11 @@ decided: 26-12-2026
 replaces:
 partly_replaces: ADR-083
 replaced_by:
-partly_replaced_by: ADR-364, ADR-366
+partly_replaced_by: ADR-364, ADR-366, ADR-374
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/job-cards/jc-op-edit.ts:200; apps/api/src/modules/job-cards/jc-op-edit.ts:233'
 ---
 
-> **Partly replaced.** Some of the text below is old. Reversed work no longer counts as started, the save now locks the operations first instead of re-checking the sent qty, and the yellow 'Differs from Route Card' line can be closed.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-374. Reversed work no longer counts as started, the save now locks the operations first instead of re-checking the sent qty, and the yellow 'Differs from Route Card' line can be closed.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

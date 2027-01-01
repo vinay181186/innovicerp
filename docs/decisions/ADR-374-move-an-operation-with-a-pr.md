@@ -3,16 +3,16 @@ id: ADR-374
 topic: 'Job Card'
 subject: 'Move an operation until a DC is made'
 rev: R4
-status: Proposed
+status: Latest
 decided: 01-01-2027
 replaces:
 partly_replaces: ADR-083, ADR-362, ADR-366
 replaced_by:
 partly_replaced_by:
-checked:
+checked: 'Live since 01-01-2027 04:35 PM, version 2c06a427'
 ---
 
-> **Proposed.** On TEST, not yet on the main site.
+> **Latest.** This is still the rule.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

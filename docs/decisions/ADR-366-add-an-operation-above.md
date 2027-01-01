@@ -3,16 +3,16 @@ id: ADR-366
 topic: 'Job Card'
 subject: 'Add an operation above'
 rev: R3
-status: Latest
+status: Partly replaced
 decided: 28-12-2026
 replaces:
 partly_replaces: ADR-083, ADR-362, ADR-363
 replaced_by:
-partly_replaced_by:
+partly_replaced_by: ADR-374
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/job-cards/service.ts:2370; apps/api/src/modules/job-cards/service.ts:2445; apps/web/src/modules/job-cards/components/jc-edit-op-row.tsx:311'
 ---
 
-> **Latest.** This is still the rule.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-374.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

@@ -5,10 +5,9 @@ Made by `node scripts/decisions.mjs`. Do not type in this file.
 The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the history.
 
 - Latest: 162
-- Partly replaced: 170
+- Partly replaced: 171
 - Replaced: 29
 - Finished work: 2
-- Proposed: 1
 
 <!-- prettier-ignore -->
 | ADR | Topic | Subject | Rev | Decided | Status | Replaced by |
@@ -89,7 +88,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-078](ADR-078-never-send-more-than-is-ready.md) | Outsourcing (OSP) | Never send more than is ready | R0 | 25-07-2026 | Latest |  |
 | [ADR-079](ADR-079-issue-return-and-bill-jwso-work.md) | Job work orders | Issue, return and bill JWSO work | R0 | 25-07-2026 | Partly replaced | ADR-103, ADR-106, ADR-194 |
 | [ADR-082](ADR-082-deviation-is-decided-only-at-incoming-qc.md) | Quality | Deviation is decided only at Incoming QC | R1 | 27-07-2026 | Latest |  |
-| [ADR-083](ADR-083-locks-when-editing-operations.md) | Job Card | Locks when editing operations | R1 | 28-07-2026 | Partly replaced | ADR-125, ADR-362, ADR-366 |
+| [ADR-083](ADR-083-locks-when-editing-operations.md) | Job Card | Locks when editing operations | R1 | 28-07-2026 | Partly replaced | ADR-125, ADR-362, ADR-366, ADR-374 |
 | [ADR-084](ADR-084-no-outsourcing-while-machine-runs.md) | Outsourcing (OSP) | No outsourcing while machine runs | R0 | 28-07-2026 | Latest |  |
 | [ADR-085](ADR-085-osp-operation-raises-its-pr.md) | Outsourcing (OSP) | OSP operation raises its PR | R1 | 30-07-2026 | Latest |  |
 | [ADR-086](ADR-086-po-type-comes-from-the-pr.md) | Purchase | PO type comes from the PR | R0 | 30-07-2026 | Partly replaced |  |
@@ -364,11 +363,11 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-359](ADR-359-drawing-rev-keeps-its-register-link.md) | Files and attachments | Drawing Rev keeps its Register link | R3 | 26-12-2026 | Latest |  |
 | [ADR-360](ADR-360-jc-operation-qty-status.md) | Reports | JC Operation Qty Status | R0 | 26-12-2026 | Latest |  |
 | [ADR-361](ADR-361-reports-page-print-and-excel.md) | Print, PDF and Excel | Reports page print and Excel | R1 | 26-12-2026 | Latest |  |
-| [ADR-362](ADR-362-outsource-an-op-below-a-po.md) | Job Card | Outsource an op below a PO | R2 | 26-12-2026 | Partly replaced | ADR-364, ADR-366 |
+| [ADR-362](ADR-362-outsource-an-op-below-a-po.md) | Job Card | Outsource an op below a PO | R2 | 26-12-2026 | Partly replaced | ADR-364, ADR-366, ADR-374 |
 | [ADR-363](ADR-363-operation-edited-in-a-pop-up.md) | Job Card | Operation edited in a pop-up | R1 | 26-12-2026 | Partly replaced | ADR-366 |
 | [ADR-364](ADR-364-close-the-route-card-difference-line.md) | Job Card | Close the Route Card difference line | R3 | 26-12-2026 | Latest |  |
 | [ADR-365](ADR-365-reports-use-list-filter-row.md) | Reports | Reports use list filter row | R0 | 28-12-2026 | Latest |  |
-| [ADR-366](ADR-366-add-an-operation-above.md) | Job Card | Add an operation above | R3 | 28-12-2026 | Latest |  |
+| [ADR-366](ADR-366-add-an-operation-above.md) | Job Card | Add an operation above | R3 | 28-12-2026 | Partly replaced | ADR-374 |
 | [ADR-367](ADR-367-erp-runs-on-our-own-server.md) | Hosting and backup | ERP runs on our own server | R1 | 29-12-2026 | Latest |  |
 | [ADR-368](ADR-368-vendor-return-uses-the-original-po.md) | Outsourcing (OSP) | Vendor return uses the original PO | R5 | 29-12-2026 | Latest |  |
 | [ADR-369](ADR-369-plan-all-pending-lines.md) | Planning | Plan all pending lines of an order in one save | R0 | 31-12-2026 | Latest |  |
@@ -376,7 +375,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-371](ADR-371-several-qc-reports.md) | QC | Several reports on one QC entry | R2 | 31-12-2026 | Latest |  |
 | [ADR-372](ADR-372-incoming-qc-several-reports.md) | QC | Several reports on one GRN line at Incoming QC | R0 | 31-12-2026 | Latest |  |
 | [ADR-373](ADR-373-cancel-many-plans.md) | Planning | Cancel many Plans of an order in one save | R0 | 31-12-2026 | Latest |  |
-| [ADR-374](ADR-374-move-an-operation-with-a-pr.md) | Job Card | Move an operation until a DC is made | R4 | 01-01-2027 | Proposed |  |
+| [ADR-374](ADR-374-move-an-operation-with-a-pr.md) | Job Card | Move an operation until a DC is made | R4 | 01-01-2027 | Latest |  |
 
 ## Numbers with no decision file
 

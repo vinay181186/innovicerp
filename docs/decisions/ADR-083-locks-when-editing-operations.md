@@ -8,11 +8,11 @@ decided: 28-07-2026
 replaces:
 partly_replaces: ADR-051
 replaced_by:
-partly_replaced_by: ADR-125, ADR-362, ADR-366
+partly_replaced_by: ADR-125, ADR-362, ADR-366, ADR-374
 checked: '29-12-2026, live version 28f13d72: apps/api/src/modules/job-cards/service.ts:3473-3545; apps/api/src/modules/job-cards/jc-op-edit.ts:200-220'
 ---
 
-> **Partly replaced.** Some of the text below is old. The machine of a started operation can now be changed once the session is stopped, and an OSP operation with only a PR / PO can be renumbered until a DC is made.
+> **Partly replaced.** Some of the text below is old. Changed by ADR-374. The machine of a started operation can now be changed once the session is stopped, and an OSP operation with only a PR / PO can be renumbered until a DC is made.
 >
 > Rules of today: `docs/DECISIONS.md` and `docs/features/`.
 

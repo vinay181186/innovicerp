@@ -33,7 +33,7 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Plan                             | `plan.md`                 | R3  | 49    | 1              |
 | Route Card                       | `route-card.md`           | R1  | 40    | 8              |
 | Production Order (PRO)           | `production-order.md`     | R2  | 35    | 2              |
-| Job Card                         | `job-card.md`             | R2  | 63    | 3              |
+| Job Card                         | `job-card.md`             | R3  | 63    | 3              |
 | Purchase Request (PR)            | `purchase-request.md`     | R0  | 31    | 5              |
 | Purchase Order (PO)              | `purchase-order.md`       | R3  | 43    | 8              |
 | Delivery Challan (DC, to vendor) | `delivery-challan.md`     | R0  | 36    | 4              |

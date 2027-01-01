@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R2                                                            |
-| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
+| **Latest Rev**        | R3                                                            |
+| **Live on main site** | 01-01-2027 04:35 PM, version 2c06a427                         |
 | **Basis**             | 3 rules from the owner, 60 from the live code or live records |
 
 ## 1. Scope
@@ -40,16 +40,16 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### OSP operations
 
-| No. | Rule                                                                                                                                                      | Source                    | Basis                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------- |
-| 10  | Changing an operation to OSP raises its PR automatically.                                                                                                 | ADR-085                   | Live code             |
-| 11  | An OSP operation with any live PR or PO cannot be removed, retyped or put in a different order. Only its number may change.                               | ADR-083, ADR-362, ADR-366 | Live code             |
-| 12  | The number is also locked once a DC is made. Cancelling the DC frees it.                                                                                  | ADR-362                   | Live code             |
-| 13  | An in-house operation not yet started can go to OSP while later OSP operations have a PO but no DC. It applies to that Job Card only, not the Route Card. | ADR-362                   | Live code             |
-| 14  | Send to vendor: never more than the operation before it has cleared.                                                                                      | ADR-078                   | Live code             |
-| 15  | Completed Qty of an OSP operation = accepted qty, not received qty.                                                                                       | ADR-070, ADR-073          | Live code             |
-| 16  | Cancelling a PR frees its operation.                                                                                                                      | ADR-101                   | Live code             |
-| 23  | Balance pieces sent to OSP from a started operation are inspected twice: at Incoming QC and again at DIR.                                                 | ADR-362                   | **Owner, 28-12-2026** |
+| No. | Rule                                                                                                                                                                              | Source           | Basis                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------- |
+| 10  | Changing an operation to OSP raises its PR automatically.                                                                                                                         | ADR-085          | Live code             |
+| 11  | An OSP operation with any live PR or PO cannot be removed or retyped. It can be moved, and other operations can be moved past it, until a DC is made; its PR and PO stay with it. | ADR-374          | Live code             |
+| 12  | An operation on a DC keeps its place and number. Cancelling the DC frees it.                                                                                                      | ADR-374          | Live code             |
+| 13  | An in-house operation not yet started can go to OSP while later OSP operations have a PO but no DC. It applies to that Job Card only, not the Route Card.                         | ADR-362          | Live code             |
+| 14  | Send to vendor: never more than the operation before it has cleared.                                                                                                              | ADR-078          | Live code             |
+| 15  | Completed Qty of an OSP operation = accepted qty, not received qty.                                                                                                               | ADR-070, ADR-073 | Live code             |
+| 16  | Cancelling a PR frees its operation.                                                                                                                                              | ADR-101          | Live code             |
+| 23  | Balance pieces sent to OSP from a started operation are inspected twice: at Incoming QC and again at DIR.                                                                         | ADR-362          | **Owner, 28-12-2026** |
 
 ### Qty, rework and finish
 
@@ -116,6 +116,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | **R0** | 28-12-2026 11:58 AM (a6f4d389)          | First issue: rules 1 to 21. Rules 23 to 27 were already true then, written down later the same day.                                                                                                                                         | -                                                                                                                                                                                                                                   | Release by the owner |
 | **R1** | 28-12-2026 04:10 PM (28f13d72)          | Rule 22 new: Add Op, QC Op and Outsource Op Above on Job Card Edit. Rule 7: reversed or cancelled work no longer counts as started; a cancelled NC no longer blocks Remove. Rule 11: any live PR blocks Remove and change of type. ADR-366. | Add below only; reversed operations stayed locked; only the newest PR was checked                                                                                                                                                   | Release by the owner |
 | R2     | 31-12-2026 06:46 PM (37be34c9)          | Rule 25 changed. One QC entry can hold several reports, for example one for each piece. ADR-371.                                                                                                                                            | A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. | Release by the owner |
+| R3     | 01-01-2027 04:35 PM (2c06a427)          | Rule 11 changed, Rule 12 changed. On Job Card Edit an operation can be moved above or below one that has a PR or PO, until a DC is made. ADR-374.                                                                                           | An OSP operation with any live PR or PO cannot be removed, retyped or put in a different order. Only its number may change. The number is also locked once a DC is made. Cancelling the DC frees it.                                | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 28, 29. The ERP did not change, so the Rev stays the same.
 
@@ -123,6 +124,8 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 | Old rule                                                                                                                                                                                                                            | Replaced by | Replaced on         |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------- |
+| An OSP operation with any live PR or PO cannot be removed, retyped or put in a different order. Only its number may change.                                                                                                         | Rule 11     | 01-01-2027, ADR-374 |
+| The number is also locked once a DC is made. Cancelling the DC frees it.                                                                                                                                                            | Rule 12     | 01-01-2027, ADR-374 |
 | A Job Card can be cancelled only while nothing was done on it: no live entry, running operation, PR / PO / DC, NC, rework card, material or tool issue, QC report, or stock from it. Each one is named and must be cancelled first. | Rule 25     | 31-12-2026, ADR-371 |
 | A normal Job Card can be raised by hand without a PRO. Its wording is still in the New Job Card screen; removing it is a separate job.                                                                                              | Rule 1      | 17-09-2026, ADR-170 |
 | DIR is the default last QC.                                                                                                                                                                                                         | Rule 5      | 17-09-2026, ADR-168 |
