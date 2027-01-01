@@ -1,7 +1,7 @@
 // JC Operation Qty Status (ADR-360) — one operation's figures → its report rows.
 // No database here: every rule about which stage a piece is counted in is below.
 
-import type { ReportColumn } from '@innovic/shared';
+import { fmtOpSrNo, type ReportColumn } from '@innovic/shared';
 
 export const WORK_PLACES = ['OSP', 'In-house'] as const;
 export type WorkPlace = (typeof WORK_PLACES)[number];
@@ -27,7 +27,7 @@ export const OP_QTY_STAGES = [
 ] as const;
 export type OpQtyStageKey = (typeof OP_QTY_STAGES)[number]['key'];
 
-/** The owner's 18 columns, in the owner's order. */
+/** The owner's 19 columns, in the owner's order. */
 export const OP_QTY_COLUMNS: ReportColumn[] = [
   { key: 'so_code', label: 'SO No.', type: 'text' },
   { key: 'client_po_line_no', label: 'POL', type: 'text' },
@@ -36,6 +36,14 @@ export const OP_QTY_COLUMNS: ReportColumn[] = [
   { key: 'jc_code', label: 'JC No.', type: 'text' },
   // Repeats on every operation of the card, so it is never totalled.
   { key: 'jc_qty', label: 'JC Qty', type: 'number', sum: false },
+  // The Job Card's complete route, the same on each of its rows.
+  {
+    key: 'op_route',
+    label: 'Operation Sequence',
+    header: 'Operation\nSequence',
+    type: 'text',
+    longText: 'showHide',
+  },
   { key: 'op_no', label: 'Op No.', type: 'text' },
   { key: 'operation', label: 'Operation', type: 'text' },
   { key: 'osp_in_house', label: 'OSP / In-house', header: 'OSP /\nIn-house', type: 'text' },
@@ -59,6 +67,18 @@ export const OP_QTY_COLUMNS: ReportColumn[] = [
   },
 ];
 
+export interface RouteOp {
+  seq: number;
+  name: string | null;
+}
+
+/** A Job Card's operations, in order, as one text: `10: BANDING → 20: TPI`. */
+export function opRouteText(ops: readonly RouteOp[]): string {
+  return ops
+    .map((o) => `${fmtOpSrNo(o.seq)}: ${(o.name ?? '').replace(/\s+/g, ' ').trim() || '—'}`)
+    .join(' → ');
+}
+
 /** The column of a Stage filter value; blank or unknown → null (no filter). */
 export function opQtyStageKey(label: string | undefined): OpQtyStageKey | null {
   return OP_QTY_STAGES.find((s) => s.label === label)?.key ?? null;
@@ -71,12 +91,15 @@ export interface OpQtySearchCells {
   item_code: string | null;
   item_name: string | null;
   jc_code: string | null;
+  op_route: string | null;
   operation: string | null;
   vendor_machine: string | null;
 }
 
 /** Every word typed must appear somewhere in the row (any column, any case);
- *  blank = every row. The internal SO No. is searched too, as on other lists. */
+ *  blank = every row. The internal SO No. is searched too, as on other lists.
+ *  The route is searched by its operation names: its numbers (`10: `) are on
+ *  every row, so a search for POL 10 would otherwise find them all. */
 export function opQtyMatchesSearch(
   r: OpQtySearchCells,
   soInternalNo: string | null,
@@ -89,6 +112,7 @@ export function opQtyMatchesSearch(
     r.item_code,
     r.item_name,
     r.jc_code,
+    r.op_route?.replace(/(^|→ )\d+: /g, '$1'),
     r.operation,
     r.vendor_machine,
   ]

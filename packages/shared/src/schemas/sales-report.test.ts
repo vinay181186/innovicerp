@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   filterSalesReport,
+  salesMonthLabel,
+  salesMonthsOf,
   salesOverdueDays,
   salesPendingQty,
   salesPeriodRange,
@@ -8,6 +10,7 @@ import {
   salesProState,
   salesReportQuerySchema,
   salesReportRowSchema,
+  salesWeek,
   totalSalesReport,
   type SalesReportFilter,
   type SalesReportRow,
@@ -19,6 +22,7 @@ const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
   lineId: uid(1),
   orderId: uid(2),
   orderCode: 'IN-JW-00033',
+  orderDate: '2026-09-15',
   customerId: uid(3),
   customerName: 'SMS India Private Limited',
   clientPoLineNo: '1',
@@ -26,6 +30,7 @@ const row = (over: Partial<SalesReportRow> = {}): SalesReportRow => ({
   itemName: 'Bearing Housing',
   lineStatus: 'open',
   plannedEndDate: '2026-12-10',
+  proTargetDate: '2026-12-15',
   customerDeliveryDate: '2026-10-30',
   orderQty: 108,
   planQty: 108,
@@ -151,6 +156,49 @@ describe('filterSalesReport', () => {
     expect(ids({ search: 'in-pro-1' })).toHaveLength(3);
     expect(ids({ search: 'nothing' })).toEqual([]);
     expect(ids({ customer: uid(99) })).toEqual([]);
+  });
+});
+
+describe('month and week of the PRO Target Date', () => {
+  it.each([
+    ['2026-12-01', 'W1'],
+    ['2026-12-07', 'W1'],
+    ['2026-12-08', 'W2'],
+    ['2026-12-14', 'W2'],
+    ['2026-12-15', 'W3'],
+    ['2026-12-21', 'W3'],
+    ['2026-12-22', 'W4'],
+    ['2027-02-28', 'W4'],
+    ['2026-12-29', 'W5'],
+    ['2026-12-31', 'W5'],
+  ])('%s is in %s', (day, week) => expect(salesWeek(day)).toBe(week));
+  it('a line with no PRO has no week and no month', () => {
+    expect(salesWeek(null)).toBeNull();
+    expect(salesMonthsOf([row({ proTargetDate: null })])).toEqual([]);
+  });
+  it('lists the months once, in date order', () => {
+    const at = (proTargetDate: string) => row({ proTargetDate });
+    expect(
+      salesMonthsOf([at('2027-01-02'), at('2026-12-30'), at('2026-12-01')]).map(salesMonthLabel),
+    ).toEqual(['Dec 2026', 'Jan 2027']);
+  });
+
+  const rows = [
+    row({ lineId: uid(31), proTargetDate: '2026-12-08' }),
+    row({ lineId: uid(32), proTargetDate: '2026-12-30' }),
+    row({ lineId: uid(33), proTargetDate: '2025-12-09' }),
+    row({ lineId: uid(34), proTargetDate: '2027-01-08', plannedEndDate: '2027-03-01' }),
+    row({ lineId: uid(35), proTargetDate: null }),
+  ];
+  const ids = (over: Partial<SalesReportFilter>): string[] =>
+    filterSalesReport(rows, f(over), TODAY).map((r) => r.lineId);
+  it('a month is used instead of the period, and keeps its year', () => {
+    expect(ids({ month: '2026-12' })).toEqual([uid(31), uid(32)]);
+    expect(ids({ month: '2027-01' })).toEqual([uid(34)]);
+  });
+  it('a week narrows the month, or the period when no month is picked', () => {
+    expect(ids({ month: '2026-12', week: 'W2' })).toEqual([uid(31)]);
+    expect(ids({ week: 'W2' })).toEqual([uid(31), uid(33)]);
   });
 });
 

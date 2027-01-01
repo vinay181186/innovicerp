@@ -238,6 +238,16 @@ function clockMin(s: string): number | null {
   return h * 60 + Number(m[2]);
 }
 
+const MONTH_WORDS = /^([A-Z][a-z]{2}) (\d{4})$/;
+const MONTH_ORDER = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+
+/** `Dec 2026` → a number in calendar order; null = not a month in words. */
+function monthNo(s: string): number | null {
+  const m = MONTH_WORDS.exec(s);
+  const at = m ? MONTH_ORDER.indexOf(m[1]!) : -1;
+  return m && at >= 0 && at % 3 === 0 ? Number(m[2]) * 12 + at / 3 : null;
+}
+
 /** Blanks always last, whichever way the column is sorted. */
 export function compareTyped(a: string | null, b: string | null, type: SfType): number {
   if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
@@ -257,6 +267,9 @@ export function compareTyped(a: string | null, b: string | null, type: SfType): 
       if (p !== null && q !== null && p !== q) return p - q;
     }
   }
+  const p = monthNo(a);
+  const q = monthNo(b);
+  if (p !== null && q !== null) return p - q;
   return collator.compare(a, b);
 }
 

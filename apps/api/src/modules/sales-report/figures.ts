@@ -10,6 +10,7 @@
 // Live PRO: not deleted, not cancelled, on a live plan of the line.
 //
 // plannedEndDate  latest planned_end_date of the live plans, part plans included
+// proTargetDate   latest target_date of the line's live PROs; none = no PRO
 // planQty         the line's own planned qty (soLineOwnPlannedRaw / jwLinePlannedRaw)
 // proClosedQty    credited qty of the live PROs on the line's own plans
 // Part plans count on THE equipment line only (ADR-221), in sets: the least covered
@@ -42,6 +43,7 @@ export interface LineSqlRow {
   lineId: string;
   orderId: string;
   orderCode: string;
+  orderDate: string;
   customerId: string | null;
   customerName: string | null;
   clientPoLineNo: string | null;
@@ -65,12 +67,14 @@ export interface ProSqlRow {
   status: SalesReportPro['status'];
   orderQty: number;
   closedQty: number;
+  targetDate: string;
 }
 
 interface KindSql {
   lines: SQL;
   orders: SQL;
   orderId: SQL;
+  orderDate: SQL;
   deliveredQty: SQL;
   planLineId: SQL;
   planQty: SQL;
@@ -117,6 +121,7 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     lines: sql`public.sales_order_lines`,
     orders: sql`public.sales_orders`,
     orderId: sql`l.sales_order_id`,
+    orderDate: sql`h.so_date`,
     deliveredQty: sql`l.dispatched_qty`,
     planLineId: sql`p.so_line_id`,
     planQty: soLinePlanQtySql,
@@ -130,6 +135,7 @@ const KIND_SQL: Record<SalesReportKind, KindSql> = {
     lines: sql`public.job_work_order_lines`,
     orders: sql`public.job_work_orders`,
     orderId: sql`l.job_work_order_id`,
+    orderDate: sql`h.jw_date`,
     deliveredQty: sql`l.returned_qty`,
     planLineId: sql`p.jw_line_id`,
     planQty: sql.raw(jwLinePlannedRaw('l')),
@@ -156,6 +162,7 @@ export async function loadSalesReport(
   const [lines, pros] = await Promise.all([
     tx.execute(sql`
       SELECT l.id AS "lineId", h.id AS "orderId", h.code AS "orderCode",
+             ${k.orderDate}::text AS "orderDate",
              h.client_id AS "customerId", COALESCE(cl.name, h.customer_name) AS "customerName",
              l.client_po_line_no AS "clientPoLineNo",
              COALESCE(i.code, l.item_code_text) AS "itemCode", COALESCE(NULLIF(btrim(ir.rev), ''), l.revision) AS "itemRev",
@@ -174,7 +181,8 @@ export async function loadSalesReport(
        ORDER BY h.code, l.client_po_line_no, l.line_no`),
     tx.execute(sql`
       SELECT ${k.planLineId} AS "lineId", po.id, po.code, po.status,
-             po.order_qty AS "orderQty", COALESCE(po.credited_qty, 0) AS "closedQty"
+             po.order_qty AS "orderQty", COALESCE(po.credited_qty, 0) AS "closedQty",
+             po.target_date::text AS "targetDate"
         FROM public.production_orders po
         JOIN public.plans p ON p.id = po.plan_id
        WHERE po.company_id = ${c} AND ${livePro}
@@ -194,7 +202,10 @@ export function foldSalesReport(
   priceVisible: boolean,
 ): SalesReportRow[] {
   const prosByLine = new Map<string, SalesReportPro[]>();
-  for (const { lineId, ...pro } of pros) {
+  const targetByLine = new Map<string, string>();
+  for (const { lineId, targetDate, ...pro } of pros) {
+    // yyyy-mm-dd, so the later text is the later day.
+    if (targetDate > (targetByLine.get(lineId) ?? '')) targetByLine.set(lineId, targetDate);
     const arr = prosByLine.get(lineId);
     if (arr) arr.push(pro);
     else prosByLine.set(lineId, [pro]);
@@ -202,6 +213,7 @@ export function foldSalesReport(
   return lines.map(({ itemRev, ...l }) => ({
     ...l,
     customerName: l.customerName ?? '',
+    proTargetDate: targetByLine.get(l.lineId) ?? null,
     itemCode: itemCodeWithRev(l.itemCode, itemRev, '') || null,
     orderQty: Number(l.orderQty),
     planQty: Number(l.planQty),

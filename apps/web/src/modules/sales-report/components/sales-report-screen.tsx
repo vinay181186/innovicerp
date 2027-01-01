@@ -11,14 +11,19 @@ import {
   SALES_PRO_CHOICES,
   SALES_PRO_CHOICE_LABEL,
   SALES_REPORT_PAGES,
+  SALES_WEEKS,
+  SALES_WEEK_LABEL,
   type SalesPeriod,
   type SalesProChoice,
   type SalesReportFilter,
   type SalesReportKind,
   type SalesReportRow,
+  type SalesWeek,
   filterSalesReport,
   salesCustomerKey,
   salesFilterRange,
+  salesMonthLabel,
+  salesMonthsOf,
   salesPeriodHasDates,
   salesPeriodRange,
 } from '@innovic/shared';
@@ -67,6 +72,13 @@ export const salesReportSearchSchema = z.object({
   from: day,
   to: day,
   customer: text,
+  /** yyyy-mm of the PRO Target Date; picked = the period is not used. */
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional()
+    .catch(undefined),
+  week: z.enum(SALES_WEEKS).optional().catch(undefined),
   pro: z.enum(SALES_PRO_CHOICES).optional().catch(undefined),
   price: z.enum(PRICE_CHOICES).optional().catch(undefined),
   search: text,
@@ -112,10 +124,12 @@ export function SalesReportScreen({
       from: s.from,
       to: s.to,
       customer: s.customer,
+      month: s.month,
+      week: s.week,
       pro: s.pro ?? SALES_DEFAULT_PRO,
       search: s.search,
     }),
-    [s.period, s.from, s.to, s.customer, s.pro, s.search],
+    [s.period, s.from, s.to, s.customer, s.month, s.week, s.pro, s.search],
   );
   const all = q.data?.rows ?? NO_ROWS;
   const priceVisible = q.data?.priceVisible === true;
@@ -123,7 +137,8 @@ export function SalesReportScreen({
   const showPrice = priceVisible && price === 'with';
 
   const range = salesFilterRange(filter, today);
-  const badRange = !!range?.from && range.from > range.to;
+  // A picked month is used instead of the period, so its dates do not matter.
+  const badRange = !filter.month && !!range?.from && range.from > range.to;
   const rows = useMemo(
     () => (badRange ? NO_ROWS : filterSalesReport(all, filter, today)),
     [all, filter, today, badRange],
@@ -134,6 +149,10 @@ export function SalesReportScreen({
       .map(([id, name]) => ({ id, code: null, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [all]);
+  const months = useMemo(
+    () => [...new Set([...salesMonthsOf(all), ...(filter.month ? [filter.month] : [])])].sort(),
+    [all, filter.month],
+  );
   const customer = customers.find((c) => c.id === filter.customer);
   const columns = useMemo(
     () => salesReportColumns({ kind, showPrice, today }),
@@ -143,7 +162,8 @@ export function SalesReportScreen({
   /** Change the filters: into the address, defaults left out. */
   const set = (patch: SalesReportSearch): void => {
     const n = { ...s, ...patch };
-    const period = n.period ?? DEFAULT_PERIOD;
+    // A month switches the period off.
+    const period = n.month ? DEFAULT_PERIOD : (n.period ?? DEFAULT_PERIOD);
     const own = salesPeriodRange(period, today);
     const typed = salesPeriodHasDates(period);
     setParams({
@@ -151,6 +171,8 @@ export function SalesReportScreen({
       from: typed && n.from !== own?.from ? n.from || undefined : undefined,
       to: typed && n.to !== own?.to ? n.to || undefined : undefined,
       customer: n.customer || undefined,
+      month: n.month || undefined,
+      week: n.week,
       pro: n.pro === SALES_DEFAULT_PRO ? undefined : n.pro,
       price: n.price === 'with' ? undefined : n.price,
       search: n.search || undefined,
@@ -235,43 +257,66 @@ export function SalesReportScreen({
     </>
   );
 
-  const dates = !range ? null : salesPeriodHasDates(filter.period) ? (
-    <>
-      <ReportFilter label="Start Date" htmlFor="sr-from">
-        <Input
-          id="sr-from"
-          type="date"
-          value={range.from ?? ''}
-          state={badRange ? 'bad' : undefined}
-          onChange={(e) => set({ from: e.target.value })}
-        />
+  const dates =
+    !range || filter.month ? null : salesPeriodHasDates(filter.period) ? (
+      <>
+        <ReportFilter label="Start Date" htmlFor="sr-from">
+          <Input
+            id="sr-from"
+            type="date"
+            value={range.from ?? ''}
+            state={badRange ? 'bad' : undefined}
+            onChange={(e) => set({ from: e.target.value })}
+          />
+        </ReportFilter>
+        <ReportFilter label="End Date" htmlFor="sr-to">
+          <Input
+            id="sr-to"
+            type="date"
+            value={range.to}
+            state={badRange ? 'bad' : undefined}
+            onChange={(e) => set({ to: e.target.value })}
+          />
+        </ReportFilter>
+      </>
+    ) : (
+      <ReportFilter label="Up to" htmlFor="sr-upto">
+        <Input id="sr-upto" type="date" value={range.to} disabled />
       </ReportFilter>
-      <ReportFilter label="End Date" htmlFor="sr-to">
-        <Input
-          id="sr-to"
-          type="date"
-          value={range.to}
-          state={badRange ? 'bad' : undefined}
-          onChange={(e) => set({ to: e.target.value })}
-        />
-      </ReportFilter>
-    </>
-  ) : (
-    <ReportFilter label="Up to" htmlFor="sr-upto">
-      <Input id="sr-upto" type="date" value={range.to} disabled />
-    </ReportFilter>
-  );
+    );
 
   const filters = (
     <>
       <FilterGroup label="Period (Planned End Date)">
         <SegButtons
           options={SALES_PERIODS.map((v) => ({ value: v, label: SALES_PERIOD_LABEL[v] }))}
-          value={filter.period}
-          onChange={(period) => set({ period, from: undefined, to: undefined })}
+          value={filter.month ? null : filter.period}
+          onChange={(period) => set({ period, month: undefined, from: undefined, to: undefined })}
         />
       </FilterGroup>
       {dates}
+      <ReportFilter label="PRO Target Month" htmlFor="sr-month">
+        <Select
+          id="sr-month"
+          value={filter.month ?? ''}
+          onChange={(e) => set({ month: e.target.value || undefined })}
+          options={[
+            { value: '', label: 'All months' },
+            ...months.map((m) => ({ value: m, label: salesMonthLabel(m) })),
+          ]}
+        />
+      </ReportFilter>
+      <ReportFilter label="Week" htmlFor="sr-week">
+        <Select
+          id="sr-week"
+          value={filter.week ?? ''}
+          onChange={(e) => set({ week: (e.target.value || undefined) as SalesWeek | undefined })}
+          options={[
+            { value: '', label: 'All weeks' },
+            ...SALES_WEEKS.map((w) => ({ value: w, label: SALES_WEEK_LABEL[w] })),
+          ]}
+        />
+      </ReportFilter>
       <ReportFilter label="Customer" htmlFor="sr-customer">
         <SearchableSelect
           id="sr-customer"
