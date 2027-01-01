@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R4                                                            |
-| **Live on main site** | 01-01-2027 02:32 PM, version 47ea70cd                         |
+| **Latest Rev**        | R5                                                            |
+| **Live on main site** | 01-01-2027 04:52 PM, version f4f3ad1b                         |
 | **Basis**             | 5 rules from the owner, 30 from the live code or live records |
 
 ## 1. Scope
@@ -97,6 +97,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | R2     | 31-12-2026 07:43 PM (60d28f46)          | No rule changed. One GRN line can hold several Incoming QC reports, and a later inspection adds to them. ADR-372.                                                                                                                                                                                                                                                                                                                                   | -        | Release by the owner |
 | R3     | 01-01-2027 09:50 AM (cabb24fb)          | No rule changed. Incoming QC and the QC Call Register show the POL, Client PO No. and Drawing Rev of an item bought straight for an SO, an item can be searched by its code with the Rev there and on the GRN list, the Completed list shows the Report column, and Customer Material shows who recorded it by name.                                                                                                                                | -        | Release by the owner |
 | R4     | 01-01-2027 02:32 PM (47ea70cd)          | No rule changed. On the QC Call Register and Incoming QC, Days Waiting, Stage, QC Result and Response Days can be sorted and filtered from the column name, and the waiting days of received material follow the India date. ADR-200. Own pieces coming back from a vendor on a Service PO, or on a Job Work PO without a Job Card, no longer add to store stock, and the Procurement Tracker shows the Drawing Rev only on the item it belongs to. | -        | Release by the owner |
+| R5     | 01-01-2027 04:52 PM (f4f3ad1b)          | No rule changed. On Home › Quality, pieces waiting for TPI show under TPI pending only, no longer under Final Inspection pending or In-process QC calls pending.                                                                                                                                                                                                                                                                                    | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 6. The ERP did not change, so the Rev stays the same.
 
