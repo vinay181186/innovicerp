@@ -79,7 +79,7 @@ const KEEP_ROWS = 8;
 const TALL_ROWS = 14;
 const PT = 25.4 / 72;
 const MAX_PT = 8;
-const MIN_PT = 5.2;
+const MIN_PT = 5.5;
 /** Left + right padding and line of a box, in mm. */
 const BOX_MM = 1.9;
 /** Bold is wider than regular. */
@@ -103,6 +103,16 @@ export function textEm(text: string): number {
   return w;
 }
 const longestWord = (t: string): number => Math.max(0, ...t.split(/\s+/).map(textEm));
+/** Widest piece of a value that stays on one line: a long code may wrap after its
+ *  own - or /, a document number may not (`boxText`). */
+const longestPiece = (t: string): number =>
+  Math.max(
+    0,
+    ...t
+      .split(/\s+/)
+      .flatMap((w) => (w.includes('-') && w.length <= 16 ? [w] : w.split(/(?<=[-/])(?=\D)/)))
+      .map(textEm),
+  );
 const sumOf = (ns: readonly number[]): number => ns.reduce((a, b) => a + b, 0);
 const widestOf = (texts: readonly string[], size: (t: string) => number): number =>
   texts.reduce((a, t) => Math.max(a, size(t)), 0) * BOLD;
@@ -114,7 +124,7 @@ export function reportGrid(s: ReportSection, pageMm: number): { spans: number[];
   const need = s.columns.map((c, i) => {
     const texts = [...body.map((r) => r[i]?.text ?? ''), ...totals.map((t) => t[i] ?? '')];
     const full = widestOf(texts, textEm);
-    const word = Math.min(9, widestOf(texts, longestWord));
+    const word = Math.min(9, widestOf(texts, longestPiece));
     const min = Math.max(longestWord(c.label) * BOLD + HEAD_SPARE, c.whole ? full : word);
     return { min, want: Math.max(min, Math.min(16, full)) };
   });
