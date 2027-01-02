@@ -3,13 +3,13 @@ id: ADR-375
 topic: 'Planning'
 subject: 'Plan every part of an equipment BOM in one save'
 rev: R0
-status: Proposed
+status: Latest
 decided: 02-01-2027
 replaces:
 partly_replaces:
 replaced_by:
 partly_replaced_by:
-checked: '02-01-2027, live version fa624f58: apps/web/src/modules/so-planning/components/bom-planning-modal.tsx, apps/api/src/modules/plans/service.ts'
+checked: 'Live since 02-01-2027 10:53 AM, version 8c504127'
 ---
 
 ## ADR-375: Plan every part of an equipment BOM in one save (owner 2027-01-02)

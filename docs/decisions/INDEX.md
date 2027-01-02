@@ -4,11 +4,10 @@ Made by `node scripts/decisions.mjs`. Do not type in this file.
 
 The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the history.
 
-- Latest: 162
+- Latest: 163
 - Partly replaced: 171
 - Replaced: 29
 - Finished work: 2
-- Proposed: 1
 
 <!-- prettier-ignore -->
 | ADR | Topic | Subject | Rev | Decided | Status | Replaced by |
@@ -377,7 +376,7 @@ The rules of today are in `docs/DECISIONS.md` and `docs/features/`. This is the 
 | [ADR-372](ADR-372-incoming-qc-several-reports.md) | QC | Several reports on one GRN line at Incoming QC | R0 | 31-12-2026 | Latest |  |
 | [ADR-373](ADR-373-cancel-many-plans.md) | Planning | Cancel many Plans of an order in one save | R0 | 31-12-2026 | Latest |  |
 | [ADR-374](ADR-374-move-an-operation-with-a-pr.md) | Job Card | Move an operation until a DC is made | R4 | 01-01-2027 | Latest |  |
-| [ADR-375](ADR-375-plan-a-whole-equipment-bom.md) | Planning | Plan every part of an equipment BOM in one save | R0 | 02-01-2027 | Proposed |  |
+| [ADR-375](ADR-375-plan-a-whole-equipment-bom.md) | Planning | Plan every part of an equipment BOM in one save | R0 | 02-01-2027 | Latest |  |
 
 ## Numbers with no decision file
 
