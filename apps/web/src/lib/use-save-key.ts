@@ -55,7 +55,7 @@ export interface SaveKey {
 }
 
 /** Did the server give a final answer, after which the same key must not be reused? */
-function isDefiniteAnswer(err: unknown): boolean {
+export function isDefiniteAnswer(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false; // a bug in the caller — keep the key
   if (err.status === 0) return false; // network_error / timeout: outcome unknown
   if (err.status >= 500) return false; // plugin dropped the row; a retry runs afresh

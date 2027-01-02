@@ -656,6 +656,7 @@ describe('plans — ADR-232 Access Control ticks alone decide', () => {
   it('createPlansBatch: Planning L2 with role operator passes the gate (empty batch writes nothing)', async () => {
     await expect(service.createPlansBatch({ plans: [] }, planningL2())).resolves.toEqual({
       plans: [],
+      prCodes: [],
     });
   });
 

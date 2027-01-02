@@ -15,6 +15,7 @@
 // BOM endpoint = 5.
 
 import {
+  wholePieces,
   ActivityAction,
   planningLineStatus,
   soLinePlanCoverage,
@@ -1058,6 +1059,7 @@ export async function getPlanningBom(
         parentClientPoLineNo: row.line.clientPoLineNo ?? null,
         parentItemName: row.itemName ?? row.line.partName,
         orderQty: row.line.orderQty,
+        dueDate: row.line.dueDate ?? null,
         supportsAssemblyPlan: !isEquipment && row.itemType === 'assembly',
         hasAssemblyPlan: false,
         children: [],
@@ -1084,6 +1086,8 @@ export async function getPlanningBom(
             );
     const stockMap = new Map<string, number>();
     for (const s of stockRows) stockMap.set(s.itemId, Number(s.qty));
+    // ADR-375 — free stock (Physical − Reserved), the same read as the lines above.
+    const positionByItem = await readStockPositions(tx, companyId, childItemIds);
 
     // 5. Existing plans on this SO line × per child code.
     const existing = await tx
@@ -1117,12 +1121,16 @@ export async function getPlanningBom(
           isNull(plans.deletedAt),
           sql`${plans.planStatus} <> 'cancelled'`,
         ),
-      );
+      )
+      // Oldest first: the newest plan of a part is the one left in the map below.
+      // Plans of one batch share a created_at, so the code decides.
+      .orderBy(asc(plans.createdAt), asc(plans.code));
     const posByPlan = await loadProductionOrdersByPlan(
       tx,
       existing.map((r) => r.plan.id),
     );
     const planByChildCode = new Map<string, PlanningPlanSummary>();
+    const plannedByChildCode = new Map<string, number>();
     let hasAssemblyPlan = false;
     for (const r of existing) {
       if (r.plan.planType === 'assembly') {
@@ -1131,6 +1139,10 @@ export async function getPlanningBom(
       }
       const childCode = r.plan.bomChildCode;
       if (!childCode) continue;
+      plannedByChildCode.set(
+        childCode,
+        (plannedByChildCode.get(childCode) ?? 0) + Number(r.plan.planQty),
+      );
       planByChildCode.set(childCode, {
         id: r.plan.id,
         code: r.plan.code,
@@ -1183,6 +1195,12 @@ export async function getPlanningBom(
       const shortfall = isCustomer
         ? Math.min(customerPart?.shortQty ?? totalNeed, totalNeed)
         : Math.max(0, totalNeed - stockQty);
+      const availableQty = isCustomer
+        ? stockQty
+        : Math.max(0, positionByItem.get(c.bml.childItemId)?.availableQty ?? 0);
+      const plannedQty = plannedByChildCode.get(c.childCode) ?? 0;
+      // ADR-375 — whole pieces, the same rounding as the cap.
+      const toPlanQty = isCustomer ? 0 : Math.max(0, wholePieces(totalNeed) - plannedQty);
       const existingPlan = isCustomer ? null : (planByChildCode.get(c.childCode) ?? null);
       return {
         customerPart,
@@ -1194,6 +1212,9 @@ export async function getPlanningBom(
         stockQty,
         shortfall,
         bomType,
+        availableQty,
+        plannedQty,
+        toPlanQty,
         existingPlan,
       };
     });
@@ -1211,6 +1232,7 @@ export async function getPlanningBom(
       parentClientPoLineNo: row.line.clientPoLineNo ?? null,
       parentItemName: row.itemName ?? row.line.partName,
       orderQty,
+      dueDate: row.line.dueDate ?? null,
       supportsAssemblyPlan: !isEquipment && row.itemType === 'assembly',
       hasAssemblyPlan,
       children,

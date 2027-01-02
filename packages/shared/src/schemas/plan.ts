@@ -423,10 +423,28 @@ export type CreatePlanInput = z.infer<typeof createPlanInputSchema>;
 
 /** BOM Planning "Save N Plans" — every child plan (and the assembly plan) in
  *  ONE call, saved in ONE transaction: all land or none do. */
+/** The most Plans one save takes. An equipment BOM can pass 200 parts (ADR-375);
+ *  the same number as Multi-Level Plan "Raise orders". */
+export const PLANS_BATCH_MAX = 500;
+
 export const createPlansBatchInputSchema = z.object({
-  plans: z.array(createPlanInputSchema).min(1).max(200),
+  plans: z
+    .array(createPlanInputSchema)
+    .min(1)
+    .max(PLANS_BATCH_MAX, `One save takes at most ${PLANS_BATCH_MAX} Plans.`),
+  /** ADR-375 — BOM Planning: raise the PR of every Buy PART plan (direct_purchase with
+   *  bomMasterId + bomChildCode) in the same transaction. The plan is then saved as
+   *  PR Created and linked to its PR, so the sets rule (ADR-221) still counts the plan.
+   *  Other plans in the batch are not touched by it. */
+  raiseBuyPartPrs: z.boolean().optional(),
 });
 export type CreatePlansBatchInput = z.infer<typeof createPlansBatchInputSchema>;
+
+/** POST /plans/batch. `prCodes`: the PRs raised by `raiseBuyPartPrs`, in plan order. */
+export interface CreatePlansBatchResult {
+  plans: PlanDetail[];
+  prCodes: string[];
+}
 
 export const updatePlanInputSchema = z.object({
   planDate: z
