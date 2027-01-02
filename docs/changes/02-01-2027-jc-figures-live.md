@@ -1,5 +1,5 @@
 ---
-features: job-card, in-process-qc, non-conformance
+features: job-card, in-process-qc, non-conformance, other-screens
 owner: 02-01-2027
 what: The Input, Available, Pending and vendor figures on a Job Card refresh by themselves after every save, and an operation put on a DC during an edit can be moved back to its saved place
 ---
