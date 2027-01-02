@@ -435,7 +435,16 @@ export const planningBomChildSchema = z.object({
    *  `shortfall` is then figures.shortQty (company stock ignored). */
   bomType: z.enum(BOM_LINE_TYPES),
   customerPart: soCustomerPartFiguresSchema.nullable().default(null),
-  /** Existing plan for this (so_line × child) cell, if one was already created. */
+  /** ADR-375 — free stock: Physical − Reserved (to any order). For information only,
+   *  never taken off `toPlanQty`. A customer part: same as `stockQty`. */
+  availableQty: z.number(),
+  /** ADR-375 — Σ plan_qty of this part's live, not cancelled plans on this line. */
+  plannedQty: z.number().nonnegative(),
+  /** ADR-375 — what may still be planned: max(0, ceil(totalNeed) − plannedQty), the
+   *  server's own cap (ADR-107). Whole pieces. 0 for a customer-supplied part. */
+  toPlanQty: z.number().int().nonnegative(),
+  /** Newest live plan for this (so_line × child) cell. A part may have several; it can
+   *  still be planned while `toPlanQty` is above 0. */
   existingPlan: planningPlanSummarySchema.nullable(),
 });
 export type PlanningBomChild = z.infer<typeof planningBomChildSchema>;
@@ -457,6 +466,8 @@ export const planningBomResponseSchema = z.object({
   parentClientPoLineNo: z.string().nullable().default(null),
   parentItemName: z.string().nullable(),
   orderQty: z.number().int().positive(),
+  /** ADR-375 — the SO line's Due Date; the Customer Dispatch Date starts from it. */
+  dueDate: z.string().nullable(),
   /** §9 'Final Assembly Job Card' applies only to assembly items, not Equipment SOs. */
   supportsAssemblyPlan: z.boolean(),
   /** When true, there's already an assembly plan for this SO line. */
