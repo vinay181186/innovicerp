@@ -1,6 +1,7 @@
 import type {
   CreatePlanInput,
   CreatePlansBatchInput,
+  CreatePlansBatchResult,
   DefaultRouteOpsResponse,
   DocumentEditStagedResult,
   ExecutePlanResultShape,
@@ -23,6 +24,7 @@ import { apiFetch } from '@/lib/api';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
 import { dashboardKeys } from '@/modules/dashboard/api';
+import { purchaseRequestsKeys } from '@/modules/purchase-requests/api';
 import { soPlanningKeys } from '@/modules/so-planning/api';
 
 export const plansKeys = {
@@ -126,19 +128,24 @@ export function useUnplannedOrders(enabled: boolean, q: UnplannedOrdersQuery = {
   });
 }
 
-/** BOM Planning "Save N Plans" — every plan in one call, one transaction. */
+/** BOM Planning and Plan All Pending: every plan in one call, one transaction. With
+ *  `raiseBuyPartPrs` the PRs of the Buy parts are raised in it too (ADR-375). */
 export function useCreatePlansBatch(saveKey?: SaveKey) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreatePlansBatchInput) =>
       withSaveKey(saveKey, (headers) =>
-        apiFetch<{ plans: PlanDetail[] }>('/plans/batch', {
+        apiFetch<CreatePlansBatchResult>('/plans/batch', {
           method: 'POST',
           json: input,
           ...(headers ? { headers } : {}),
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (_result, input) => {
+      if (input.raiseBuyPartPrs) {
+        void qc.invalidateQueries({ queryKey: purchaseRequestsKeys.all });
+      }
+      void qc.invalidateQueries({ queryKey: soPlanningKeys.all });
       void qc.invalidateQueries({ queryKey: plansKeys.all });
       void qc.invalidateQueries({ queryKey: dashboardKeys.home() });
       void qc.invalidateQueries({ queryKey: activityLogKeys.all });

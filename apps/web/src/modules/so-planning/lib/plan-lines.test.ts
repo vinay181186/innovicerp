@@ -125,15 +125,15 @@ describe('which lines', () => {
     expect(qtyTextOf(line(1), entries.get(id(1))!)).toBe('10');
   });
 
-  it('ticks the first 200 only, on opening and on tick-all', () => {
-    const lines = Array.from({ length: 205 }, (_, i) => line(i + 1));
+  it('ticks the first 500 only, on opening and on tick-all', () => {
+    const lines = Array.from({ length: 505 }, (_, i) => line(i + 1));
     const entries = openingEntries(lines);
-    expect(tickedLines(lines, entries)).toHaveLength(200);
-    expect(entries.get(id(201))?.checked).toBe(false);
+    expect(tickedLines(lines, entries)).toHaveLength(500);
+    expect(entries.get(id(501))?.checked).toBe(false);
     const again = tickAll(tickAll(entries, lines, false, ''), lines, true, '');
-    expect(tickedLines(lines, again)).toHaveLength(200);
-    expect(boxProblems(lines, tickLine(entries, id(201), true, ''), COMMON)).toEqual([
-      'One save takes 200 Plans. 201 lines are ticked.',
+    expect(tickedLines(lines, again)).toHaveLength(500);
+    expect(boxProblems(lines, tickLine(entries, id(501), true, ''), COMMON)).toEqual([
+      'One save takes 500 Plans. 501 lines are ticked.',
     ]);
   });
 });
