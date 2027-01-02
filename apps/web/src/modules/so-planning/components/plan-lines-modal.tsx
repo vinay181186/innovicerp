@@ -3,12 +3,12 @@
 // What the user typed is kept apart from the lines, so a refresh behind the open box
 // brings new figures and never overwrites an entry (SAV-8).
 
-import type { PlanningDetailResponse, PlanningLine } from '@innovic/shared';
+import type { CreatePlansBatchInput, PlanningDetailResponse, PlanningLine } from '@innovic/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayLocal } from '@/lib/date';
 import { docDrawingRev, itemCodeWithRev } from '@/lib/item-code';
 import { soNoWithInternal } from '@/lib/so-number';
-import { useSaveKey } from '@/lib/use-save-key';
+import { isDefiniteAnswer, useSaveKey } from '@/lib/use-save-key';
 import { useCreatePlansBatch } from '@/modules/plans/api';
 import { Badge, Button } from '@/ui/core';
 import { DataTable, ROW_TINT, type DataTableColumn } from '@/ui/data';
@@ -43,7 +43,7 @@ interface Props {
   perms: { entry: boolean };
   onClose: () => void;
   onSaved: () => void;
-  /** The server refused: read the lines again, so the rows show today's figures. */
+  /** Refused, or closed with no answer: read the lines again, so they show today's figures. */
   onRefused: () => void;
 }
 
@@ -63,38 +63,52 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
   const saveKey = useSaveKey();
   const createPlans = useCreatePlansBatch(saveKey);
   const sending = useRef(false);
-  const lastSent = useRef('');
+  // A save with no answer may be in the database already. Until the server answers, Save
+  // sends exactly this again with the same key, so nothing is planned twice.
+  const [unanswered, setUnanswered] = useState<CreatePlansBatchInput | null>(null);
   const toast = useToast();
 
   const busy = createPlans.isPending;
+  const locked = busy || unanswered !== null;
   const tickable = lines.filter(isTickable).length;
   const blocked = lines.length - tickable;
   const ticked = tickedLines(lines, entries).length;
+  const canSave = ticked > 0 || unanswered !== null;
+
+  const close = (): void => {
+    if (unanswered) onRefused();
+    onClose();
+  };
 
   const submit = async (): Promise<void> => {
     if (sending.current) return;
     const common = { startDate, endDate, remarks };
-    const problems = boxProblems(lines, entries, common);
+    const problems = unanswered ? [] : boxProblems(lines, entries, common);
     if (problems.length > 0) {
       setError(problems.join('\n'));
       return;
     }
     setError(null);
     sending.current = true;
+    const input = unanswered ?? {
+      plans: planPayloads(so, lines, entries, common, todayLocal()),
+    };
     try {
-      const input = { plans: planPayloads(so, lines, entries, common, todayLocal()) };
-      // After a lost answer the key is kept, so the same save cannot run twice. Different
-      // lines or dates are a NEW save: with the old key the server would answer with the
-      // first one and these would never be planned.
-      const body = JSON.stringify(input);
-      if (lastSent.current && lastSent.current !== body) saveKey.rotate();
-      lastSent.current = body;
       const { plans } = await createPlans.mutateAsync(input);
       toast.ok(savedMessage(plans));
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the Plans. Try again.');
-      onRefused();
+      const reason = e instanceof Error ? e.message : 'Could not save the Plans. Try again.';
+      if (isDefiniteAnswer(e)) {
+        setUnanswered(null);
+        setError(reason);
+        onRefused();
+      } else {
+        setUnanswered(input);
+        setError(
+          `${reason}\nTry Save Again sends the same Plans, and nothing is saved twice. To change something, close this box and open it again.`,
+        );
+      }
     } finally {
       sending.current = false;
     }
@@ -109,7 +123,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
           type="checkbox"
           aria-label="Tick all"
           checked={ticked > 0 && ticked >= Math.min(tickable, PLAN_BATCH_MAX)}
-          disabled={busy || tickable === 0}
+          disabled={locked || tickable === 0}
           onChange={(e) => {
             const on = e.target.checked;
             setStored((prev) => tickAll(prev, lines, on, topDate));
@@ -122,7 +136,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
           type="checkbox"
           aria-label={`Plan ${lineLabel(l)}`}
           checked={entries.get(l.soLineId)?.checked ?? false}
-          disabled={busy || !isTickable(l)}
+          disabled={locked || !isTickable(l)}
           onChange={(e) => {
             const on = e.target.checked;
             setStored((prev) => tickLine(prev, l.soLineId, on, topDate));
@@ -200,7 +214,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             min={1}
             step={1}
             max={l.remaining}
-            disabled={busy || !entry?.checked}
+            disabled={locked || !entry?.checked}
             value={entry ? qtyTextOf(l, entry) : ''}
             onChange={(e) => {
               const qtyText = e.target.value;
@@ -221,7 +235,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             className="innovic-input"
             aria-label={`Customer Dispatch Date ${lineLabel(l)}`}
             style={{ width: '16ch' }}
-            disabled={busy || !entry?.checked}
+            disabled={locked || !entry?.checked}
             value={entry ? dispatchDateOf(l, entry) : ''}
             onChange={(e) => {
               const date = e.target.value;
@@ -237,7 +251,8 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
   const rowNote = (l: PlanningLine): JSX.Element | null => {
     const entry = entries.get(l.soLineId);
     const note =
-      l.planBlockedReason ?? (entry?.checked ? qtyProblem(l, qtyTextOf(l, entry)) : null);
+      l.planBlockedReason ??
+      (entry?.checked && !unanswered ? qtyProblem(l, qtyTextOf(l, entry)) : null);
     if (!note) return null;
     return (
       <div
@@ -258,16 +273,16 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
         {ticked} of {lines.length} {lines.length === 1 ? 'line' : 'lines'} ticked
         {blocked > 0 ? ` · ${blocked} cannot be planned` : ''}
       </span>
-      <Button variant="ghost" onClick={onClose} disabled={busy}>
+      <Button variant="ghost" onClick={close} disabled={busy}>
         Cancel
       </Button>
       <Button
         onClick={() => void submit()}
         loading={busy}
-        disabled={ticked === 0}
-        {...(ticked === 0 ? { title: 'Tick at least one line' } : {})}
+        disabled={!canSave}
+        {...(!canSave ? { title: 'Tick at least one line' } : {})}
       >
-        {busy ? 'Saving…' : `Save ${planCount(ticked)}`}
+        {busy ? 'Saving…' : unanswered ? 'Try Save Again' : `Save ${planCount(ticked)}`}
       </Button>
     </>
   );
@@ -276,7 +291,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
     <Modal
       title={`Plan All Pending — ${soNoWithInternal(so.soCode, so.soInternalNo)}`}
       size="lg"
-      onClose={onClose}
+      onClose={close}
       closeLocked={busy}
       footer={footer}
       // The pop-up is at most 96vh with its title and footer bands (under 100px): the body
@@ -295,7 +310,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             id="plan-lines-start"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
@@ -305,7 +320,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             id="plan-lines-end"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
           />
@@ -320,7 +335,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             id="plan-lines-dispatch"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={topDate}
             onChange={(e) => {
               const date = e.target.value;
@@ -334,7 +349,7 @@ export function PlanLinesModal({ so, perms, onClose, onSaved, onRefused }: Props
             id="plan-lines-remarks"
             className="innovic-input"
             maxLength={500}
-            disabled={busy}
+            disabled={locked}
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
           />

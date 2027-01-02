@@ -359,8 +359,8 @@ test('@bommulti 02 — equipment SO, BOM attaches itself', async ({ page }) => {
 
 test('@bommulti 03 — explode into one plan per child', async ({ page }) => {
   await openSoInPlanning(page);
-  // BOM Planning is an item in the SO line's ⋯ menu ("BOM Planning (n)").
-  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^BOM Planning/);
+  // Plan Equipment BOM is an item in the SO line's ⋯ menu ("Plan Equipment BOM (n)").
+  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^Plan Equipment BOM/);
   if (!bomRow) {
     record({
       step: '03',
@@ -368,11 +368,11 @@ test('@bommulti 03 — explode into one plan per child', async ({ page }) => {
       code: '—',
       qty: '—',
       status: 'BLOCKED',
-      note: 'no BOM Planning button',
+      note: 'no Plan Equipment BOM item',
     });
     return;
   }
-  await clickRowMenuItem(page, bomRow, /^BOM Planning/);
+  await clickRowMenuItem(page, bomRow, /^Plan Equipment BOM/);
   await page.waitForTimeout(3000);
 
   const boxes = page.locator('table input[type="checkbox"]:not([disabled])');
@@ -399,6 +399,8 @@ test('@bommulti 03 — explode into one plan per child', async ({ page }) => {
     await page.waitForTimeout(500);
   }
 
+  // Planned End Date is required and never filled in by the box (ADR-375).
+  await page.locator('#bom-plan-end').fill(new Date().toLocaleDateString('en-CA'));
   await page
     .getByRole('button', { name: /Create|Plan/i })
     .last()

@@ -270,8 +270,8 @@ test('@bom3 03 — explode: what does each TYPE spawn?', async ({ page }) => {
   await page.getByText(state.soCode).first().click();
   await page.waitForTimeout(2500);
 
-  // BOM Planning is an item in the SO line's ⋯ menu ("BOM Planning (n)").
-  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^BOM Planning/);
+  // Plan Equipment BOM is an item in the SO line's ⋯ menu ("Plan Equipment BOM (n)").
+  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^Plan Equipment BOM/);
   if (!bomRow) {
     record({
       step: '03',
@@ -279,11 +279,11 @@ test('@bom3 03 — explode: what does each TYPE spawn?', async ({ page }) => {
       code: '—',
       qty: '—',
       status: 'NOT OFFERED',
-      note: 'no BOM Planning button',
+      note: 'no Plan Equipment BOM item',
     });
     return;
   }
-  await clickRowMenuItem(page, bomRow, /^BOM Planning/);
+  await clickRowMenuItem(page, bomRow, /^Plan Equipment BOM/);
   await page.waitForTimeout(3000);
 
   // Each child's Total Need = qty/set × order qty.
@@ -336,6 +336,8 @@ test('@bom3 03 — explode: what does each TYPE spawn?', async ({ page }) => {
     console.log(`>> ${c.code} (${c.type}) → vendor ${vendorText}`);
   }
 
+  // Planned End Date is required and never filled in by the box (ADR-375).
+  await page.locator('#bom-plan-end').fill(new Date().toLocaleDateString('en-CA'));
   await page
     .getByRole('button', { name: /Create|Plan/i })
     .last()
