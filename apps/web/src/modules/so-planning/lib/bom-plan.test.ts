@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement as h } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api';
 import { ToastProvider } from '@/ui/feedback';
 import { BomPlanningModal } from '../components/bom-planning-modal';
 import {
@@ -286,6 +287,12 @@ describe('what is sent', () => {
     expect(createPlansBatchInputSchema.safeParse(input).success).toBe(true);
   });
 
+  it('a decimal qty per set does not add a piece', () => {
+    const data = bom([part(1, { qtyPerSet: 0.55, totalNeed: 0.55 * 100, toPlanQty: 55 })]);
+    const input = batchPayload(data, 'S', openingEntries(data.children), COMMON, false, TODAY);
+    expect(input.plans[0]).toMatchObject({ orderQty: 55, planQty: 55 });
+  });
+
   it('275 parts pass the shared contract, with no raw-material field', () => {
     const data = bom(so575());
     const input = batchPayload(data, 'S', openingEntries(data.children), COMMON, false, TODAY);
@@ -376,6 +383,37 @@ describe('the box', () => {
     expect(
       screen.getByText('2 Plans saved: PLN-0001 to PLN-0275, 2 PRs: PR-0001 to PR-0175'),
     ).toBeTruthy();
+  }, 30_000); // 275 rows drawn several times: about 5 s in jsdom
+
+  it('no answer: the same Plans go again with the same key, whatever the BOM says now', async () => {
+    let toPlanQty = 20;
+    let tries = 0;
+    serve(
+      () => bom([buy(1, { toPlanQty })]),
+      () => {
+        toPlanQty = 15;
+        tries += 1;
+        if (tries === 1) throw new ApiError(0, 'timeout', 'No answer.');
+        return { plans: [{ code: 'PLN-0001' }], prCodes: ['PR-0001'] };
+      },
+    );
+    open();
+    await screen.findByText('Save 1 Plan + 1 PR');
+    type(/^Planned End Date/, '2099-01-01');
+    type('Plan Qty PART-1', '5');
+    fireEvent.click(screen.getByText('Save 1 Plan + 1 PR'));
+    const again = await screen.findByText('Try Save Again');
+    expect(input('Plan Qty PART-1').disabled).toBe(true);
+    expect(input(/^Planned End Date/).disabled).toBe(true);
+    fireEvent.click(again);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toEqual(posts()[0]);
+    const keys = (api.fetch.mock.calls as [string, { headers: Record<string, string> }][])
+      .filter(([url]) => url === '/plans/batch')
+      .map(([, init]) => init.headers['idempotency-key']);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it('a refused save keeps what was typed, shows the reason and reads the BOM again', async () => {
@@ -384,7 +422,7 @@ describe('the box', () => {
       () => bom([part(1, { toPlanQty }), buy(2)]),
       () => {
         toPlanQty = 5;
-        throw new Error('PART-1: 5 left to plan.\nPART-2 is refused.');
+        throw new ApiError(409, 'conflict', 'PART-1: 5 left to plan.\nPART-2 is refused.');
       },
     );
     open();

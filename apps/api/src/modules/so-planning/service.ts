@@ -15,6 +15,7 @@
 // BOM endpoint = 5.
 
 import {
+  wholePieces,
   ActivityAction,
   planningLineStatus,
   soLinePlanCoverage,
@@ -1198,8 +1199,8 @@ export async function getPlanningBom(
         ? stockQty
         : Math.max(0, positionByItem.get(c.bml.childItemId)?.availableQty ?? 0);
       const plannedQty = plannedByChildCode.get(c.childCode) ?? 0;
-      // ADR-375 — whole pieces. The slack keeps 0.1 × 30 = 3.0000000000000004 at 3.
-      const toPlanQty = isCustomer ? 0 : Math.max(0, Math.ceil(totalNeed - 1e-9) - plannedQty);
+      // ADR-375 — whole pieces, the same rounding as the cap.
+      const toPlanQty = isCustomer ? 0 : Math.max(0, wholePieces(totalNeed) - plannedQty);
       const existingPlan = isCustomer ? null : (planByChildCode.get(c.childCode) ?? null);
       return {
         customerPart,

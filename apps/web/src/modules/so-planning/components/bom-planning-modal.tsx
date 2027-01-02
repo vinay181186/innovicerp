@@ -4,12 +4,12 @@
 // What the user typed is kept apart from the parts, so a refresh behind the open box
 // brings new figures and never overwrites an entry (SAV-8).
 
-import type { PlanningBomChild, PlanningBomResponse } from '@innovic/shared';
+import type { CreatePlansBatchInput, PlanningBomChild, PlanningBomResponse } from '@innovic/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayLocal } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { soNoWithInternal } from '@/lib/so-number';
-import { useSaveKey } from '@/lib/use-save-key';
+import { isDefiniteAnswer, useSaveKey } from '@/lib/use-save-key';
 import { useCreatePlansBatch } from '@/modules/plans/api';
 import { useVendorsList } from '@/modules/vendors/api';
 import { Button } from '@/ui/core';
@@ -95,39 +95,48 @@ function BomPlanBox({
   const saveKey = useSaveKey();
   const createPlans = useCreatePlansBatch(saveKey);
   const sending = useRef(false);
-  const lastSent = useRef('');
+  // A save with no answer may be in the database already. Until the server answers, Save
+  // sends exactly this again with the same key, so nothing is planned twice.
+  const [unanswered, setUnanswered] = useState<CreatePlansBatchInput | null>(null);
   const toast = useToast();
 
   const busy = createPlans.isPending;
+  const locked = busy || unanswered !== null;
   const withAssembly = data.supportsAssemblyPlan && !data.hasAssemblyPlan && assemblyTick;
   const ticked = tickedParts(parts, entries);
   const buyTicked = ticked.filter((c) => c.bomType === 'purchase').length;
   const planTotal = ticked.length + (withAssembly ? 1 : 0);
+  const canSave = planTotal > 0 || unanswered !== null;
   const makeParts = tickableCount(parts, 'manufacture');
   const buyParts = tickableCount(parts, 'purchase');
 
   const submit = async (): Promise<void> => {
     if (sending.current) return;
     const common = { startDate, endDate, dispatchDate, remarks };
-    const problems = boxProblems(parts, entries, common, withAssembly);
+    const problems = unanswered ? [] : boxProblems(parts, entries, common, withAssembly);
     if (problems.length > 0) {
       setError(problems.join('\n'));
       return;
     }
     setError(null);
     sending.current = true;
+    const input =
+      unanswered ?? batchPayload(data, soCode, entries, common, withAssembly, todayLocal());
     try {
-      const input = batchPayload(data, soCode, entries, common, withAssembly, todayLocal());
-      // After a lost answer the key is kept, so the same save cannot run twice. Different
-      // parts or dates are a NEW save and need a new key.
-      const body = JSON.stringify(input);
-      if (lastSent.current && lastSent.current !== body) saveKey.rotate();
-      lastSent.current = body;
       toast.ok(bomSavedMessage(await createPlans.mutateAsync(input)));
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the Plans. Try again.');
-      onRefused();
+      const reason = e instanceof Error ? e.message : 'Could not save the Plans. Try again.';
+      if (isDefiniteAnswer(e)) {
+        setUnanswered(null);
+        setError(reason);
+        onRefused();
+      } else {
+        setUnanswered(input);
+        setError(
+          `${reason}\nTry Save Again sends the same Plans, and nothing is saved twice. To change something, close this box and open it again.`,
+        );
+      }
     } finally {
       sending.current = false;
     }
@@ -135,8 +144,8 @@ function BomPlanBox({
 
   // Kept between renders: typing a date or a remark does not draw every row again.
   const table = useMemo(
-    () => <PartsTable parts={parts} entries={entries} busy={busy} onEntries={setStored} />,
-    [parts, entries, busy],
+    () => <PartsTable parts={parts} entries={entries} busy={locked} onEntries={setStored} />,
+    [parts, entries, locked],
   );
 
   const footer = (
@@ -151,10 +160,10 @@ function BomPlanBox({
       <Button
         onClick={() => void submit()}
         loading={busy}
-        disabled={planTotal === 0}
-        {...(planTotal === 0 ? { title: 'Tick at least one part' } : {})}
+        disabled={!canSave}
+        {...(!canSave ? { title: 'Tick at least one part' } : {})}
       >
-        {busy ? 'Saving…' : saveLabel(planTotal, buyTicked)}
+        {busy ? 'Saving…' : unanswered ? 'Try Save Again' : saveLabel(planTotal, buyTicked)}
       </Button>
     </>
   );
@@ -187,7 +196,7 @@ function BomPlanBox({
             id="bom-plan-start"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
@@ -197,7 +206,7 @@ function BomPlanBox({
             id="bom-plan-end"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
           />
@@ -212,7 +221,7 @@ function BomPlanBox({
             id="bom-plan-dispatch"
             type="date"
             className="innovic-input"
-            disabled={busy}
+            disabled={locked}
             value={dispatchDate}
             onChange={(e) => setDispatchDate(e.target.value)}
           />
@@ -222,7 +231,7 @@ function BomPlanBox({
             id="bom-plan-remarks"
             className="innovic-input"
             maxLength={500}
-            disabled={busy}
+            disabled={locked}
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
           />
@@ -234,7 +243,7 @@ function BomPlanBox({
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy}
+              disabled={locked}
               onClick={() => setStored((prev) => tickOnly(prev, parts, 'manufacture'))}
             >
               {`All Make (${makeParts})`}
@@ -244,7 +253,7 @@ function BomPlanBox({
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy}
+              disabled={locked}
               onClick={() => setStored((prev) => tickOnly(prev, parts, 'purchase'))}
             >
               {`All Buy (${buyParts})`}
@@ -267,7 +276,7 @@ function BomPlanBox({
           <CheckField
             label={`Final Assembly Job Card${data.hasAssemblyPlan ? ' (already created)' : ''}`}
             checked={data.hasAssemblyPlan || assemblyTick}
-            disabled={busy || data.hasAssemblyPlan}
+            disabled={locked || data.hasAssemblyPlan}
             onChange={setAssemblyTick}
           />
         </div>

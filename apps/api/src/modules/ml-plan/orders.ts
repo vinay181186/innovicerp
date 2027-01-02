@@ -37,6 +37,7 @@ import {
 } from '@innovic/shared';
 import type { AuthContext, DbTransaction } from '../../db/with-user-context';
 import { requireFormAccess } from '../../lib/access';
+import { lockDocSeries } from '../../lib/doc-series-lock';
 import { assertUnchangedSinceOpened } from '../../lib/edit-conflict';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { routeCardUnusableMessage } from '../../lib/route-card-usable';
@@ -415,7 +416,10 @@ export async function raiseMlPlanOrdersTx(
     p.plan = parsed.data;
   }
 
-  // 5. Create — the plan / PR creators log their own documents.
+  // 5. Create — the plan / PR creators log their own documents. The plan series
+  //    first: a Buy row before a Make row would take the PR series first, the
+  //    other way round from the BOM Planning save (ADR-375).
+  if (prepared.some((p) => p.plan)) await lockDocSeries(tx, companyId, 'plans');
   const made: string[] = [];
   for (const p of prepared) {
     const item = label(p.node);

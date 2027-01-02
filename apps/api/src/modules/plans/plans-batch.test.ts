@@ -484,6 +484,16 @@ describe('createPlansBatch — BOM parts with their PRs (ADR-375)', () => {
     expect(await storedPrs()).toEqual([]);
   });
 
+  it('no PR for a part the BOM calls Make now', async () => {
+    const e = await refusal(
+      [{ ...makePart(10), ...buyPart(10), itemId: partId, bomChildCode: PART }],
+      true,
+    );
+    expect(e.message).toContain('is not a Buy part in the BOM any more');
+    expect(await stored()).toEqual([]);
+    expect(await storedPrs()).toEqual([]);
+  });
+
   it('the BOM read gives what is still to plan, and that is the cap', async () => {
     const read = async () => {
       const bom = await getPlanningBom(equipmentLineId, admin);

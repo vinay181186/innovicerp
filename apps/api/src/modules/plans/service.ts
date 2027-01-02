@@ -38,7 +38,7 @@ import type {
   ReserveStockInput,
   UpdatePlanInput,
 } from '@innovic/shared';
-import { ActivityAction, opSrNo, type ActivityChange } from '@innovic/shared';
+import { ActivityAction, opSrNo, wholePieces, type ActivityChange } from '@innovic/shared';
 import {
   bomMasters,
   items,
@@ -760,7 +760,7 @@ async function assertBomChildQtyWithinRequirement(
     );
   }
 
-  const required = Math.ceil(Number(req.qtyPerSet) * Number(req.orderQty));
+  const required = wholePieces(Number(req.qtyPerSet) * Number(req.orderQty));
   const excl = excludePlanId ? sql`AND p.id <> ${excludePlanId}::uuid` : sql``;
   const rows = (await tx.execute(sql`
     SELECT COALESCE(SUM(p.plan_qty), 0)::int AS "planned"
@@ -836,7 +836,7 @@ async function assertPlanQtyWithinRemaining(
     await tx.execute(sql`
       SELECT 1 FROM public.sales_order_lines sol
       WHERE sol.id = ${soLineId}::uuid AND sol.company_id = ${companyId}::uuid
-      FOR UPDATE OF sol
+      FOR NO KEY UPDATE OF sol
     `);
   }
 
@@ -991,6 +991,9 @@ function batchPlanLabel(one: CreatePlanInput): string {
  *       SO / JWSO cancel locks them in;
  *    3. the PR number series, last — nextSeriesCode takes it when a Buy part's
  *       PR is raised (ADR-375). raisePlanningPr also takes line, then PR series.
+ *  The SO line lock is FOR NO KEY UPDATE: every FOR UPDATE on the line still
+ *  queues, but a save that holds the PR series and inserts a PR on this line
+ *  (its foreign key takes KEY SHARE) does not wait, so the two cannot deadlock.
  *  Locking line by line in screen order could deadlock two savers. A line that
  *  is gone is not refused here: createPlanInTx says so, with its label. */
 async function lockForPlansBatch(
@@ -1000,6 +1003,29 @@ async function lockForPlansBatch(
 ): Promise<void> {
   await lockDocSeries(tx, companyId, 'plans');
   await lockPlanLines(tx, companyId, input.plans);
+}
+
+/** ADR-375 — a PR is raised only for what the BOM calls Buy NOW, not for what the
+ *  open box said: the BOM may have been edited since. */
+async function assertStillBuyPart(
+  tx: DbTransaction,
+  companyId: string,
+  bomMasterId: string,
+  childCode: string,
+): Promise<void> {
+  const rows = (await tx.execute(sql`
+    SELECT bml.bom_type::text AS "bomType"
+    FROM public.bom_master_lines bml
+    JOIN public.items i ON i.id = bml.child_item_id
+    WHERE bml.bom_master_id = ${bomMasterId}::uuid AND bml.company_id = ${companyId}::uuid
+      AND bml.deleted_at IS NULL AND i.code = ${childCode}
+    LIMIT 1
+  `)) as unknown as Array<{ bomType: string }>;
+  if (rows[0]?.bomType !== 'purchase') {
+    throw new ConflictError(
+      `${childCode} is not a Buy part in the BOM any more. Close this box and open it again.`,
+    );
+  }
 }
 
 /** Lock the SO / JWSO lines new plans hang on, in id order. Refuses nothing. */
@@ -1014,7 +1040,7 @@ async function lockPlanLines(
       SELECT sol.id FROM public.sales_order_lines sol
       WHERE sol.id = ANY(${sql.param(soLineIds)}::uuid[]) AND sol.company_id = ${companyId}::uuid
       ORDER BY sol.id
-      FOR UPDATE OF sol
+      FOR NO KEY UPDATE OF sol
     `);
   }
   const jwLineIds = [...new Set(forPlans.flatMap((p) => (p.jwLineId ? [p.jwLineId] : [])))];
@@ -1068,6 +1094,7 @@ export async function createPlansBatch(
           const isBuyPart =
             made.planType === 'direct_purchase' && made.bomMasterId && made.bomChildCode;
           if (!input.raiseBuyPartPrs || !isBuyPart) return { plan: made };
+          await assertStillBuyPart(spTx, companyId, made.bomMasterId!, made.bomChildCode!);
           const rows = await spTx
             .select()
             .from(plans)

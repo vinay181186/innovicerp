@@ -1078,6 +1078,17 @@ export async function insertPurchaseRequestTx(
    *  phase 4, the Multi-Level Plan row (a Buy row) that raised this PR. */
   opts: { systemRaised?: boolean; mlPlanNodeId?: string } = {},
 ): Promise<PurchaseRequest> {
+  // ADR-235 — a hand-raised PR on an SO line locks the line (the SO cancel locks
+  // header → lines, so a create racing it queues here). BEFORE the PR series:
+  // raisePlanningPr and the plan batch take line, then series (ADR-375).
+  // System-raised PRs keep their callers' own locking order.
+  if (input.sourceSoLineId && !opts.systemRaised) {
+    await tx.execute(sql`
+      SELECT 1 FROM public.sales_order_lines
+      WHERE id = ${input.sourceSoLineId}::uuid AND company_id = ${companyId}::uuid
+      FOR UPDATE
+    `);
+  }
   // T23: blank code → auto-generate the next IN-PR-#####. OSP callers pass an
   // explicit IN-JWPR- code, which is honoured; only the standalone PR form
   // leaves it blank. nextSeriesCode is prefix-scoped so the series don't mix.
@@ -1113,16 +1124,9 @@ export async function insertPurchaseRequestTx(
   if (input.sourceJcOpId) await assertJcOpExists(tx, input.sourceJcOpId, companyId);
   if (input.sourceSoLineId) {
     await assertSoLineExists(tx, input.sourceSoLineId, companyId);
-    // ADR-235 — a hand-raised PR on an SO line: lock the line (its own
-    // statement; the SO cancel locks header → lines, so a create racing it
-    // queues here), then read the header fresh and refuse a draft / cancelled
-    // order. System-raised PRs keep their callers' own locking order.
+    // ADR-235 — the line is locked at the top; read the header fresh and refuse
+    // a draft / cancelled order.
     if (!opts.systemRaised) {
-      await tx.execute(sql`
-        SELECT 1 FROM public.sales_order_lines
-        WHERE id = ${input.sourceSoLineId}::uuid AND company_id = ${companyId}::uuid
-        FOR UPDATE
-      `);
       const soRows = (await tx.execute(sql`
         SELECT so.status::text AS status, so.code
         FROM public.sales_order_lines sol
