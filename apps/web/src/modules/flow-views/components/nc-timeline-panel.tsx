@@ -8,6 +8,7 @@
 import { Link } from '@tanstack/react-router';
 import { Panel, Timeline, type TimelineEvent } from '@/ui/data';
 import { Note } from '@/modules/nc-register/components/nc-note';
+import { RefreshFailedNote, hardError } from '@/lib/refresh-failed-note';
 import { useNcTimeline } from '../api';
 import type { NcTimelineStep, NcTimelineStepKind } from '../types';
 
@@ -74,15 +75,19 @@ function toEvent(s: NcTimelineStep, i: number): TimelineEvent {
 }
 
 export function NcTimelinePanel({ ncId }: { ncId: string }): React.JSX.Element {
-  const { data, isLoading, isError, error } = useNcTimeline(ncId);
+  const timelineQ = useNcTimeline(ncId);
+  const { data, isLoading, isError, error } = timelineQ;
+  // A failed refresh keeps the steps on screen with a note above them.
+  const failed = isError && (!data || hardError(timelineQ));
   return (
     <Panel title="NC Timeline" style={{ marginBottom: 'var(--sp-3)' }}>
+      <RefreshFailedNote show={isError && !failed} />
       {data?.vendorOnly ? (
         <div style={{ marginBottom: 'var(--sp-3)' }}>
           <Note tone="blue">Vendor material: can only go back to the vendor.</Note>
         </div>
       ) : null}
-      {isError ? (
+      {failed ? (
         <div className="empty-state" style={{ color: 'var(--red2)' }}>
           {error instanceof Error ? error.message : 'Could not load the NC timeline.'}
         </div>

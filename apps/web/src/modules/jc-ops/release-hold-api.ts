@@ -5,7 +5,7 @@
 import type { ReleaseHoldInput } from '@innovic/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
-import { flowViewsKeys } from '@/modules/flow-views/api';
+import { flowViewsKeys, soLevelMatrixKeys } from '@/modules/flow-views/api';
 import { jobCardsKeys } from '@/modules/job-cards/api';
 import { opEntryKeys } from '@/modules/op-entry/api';
 import { jcOpsBoardKeys } from './api';
@@ -19,6 +19,7 @@ export function useReleaseOpHold() {
       void qc.invalidateQueries({ queryKey: jcOpsBoardKeys.all });
       void qc.invalidateQueries({ queryKey: opEntryKeys.all });
       void qc.invalidateQueries({ queryKey: flowViewsKeys.all });
+      void qc.invalidateQueries({ queryKey: soLevelMatrixKeys.all });
     },
   });
 }

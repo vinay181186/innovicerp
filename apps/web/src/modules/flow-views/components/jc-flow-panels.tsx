@@ -309,7 +309,7 @@ function OpFlowPanel({ jobCardId }: { jobCardId: string }): React.JSX.Element {
     <div className="panel" style={{ marginBottom: 'var(--sp-3)' }}>
       <SectionBar title="Op Qty Flow" open={open} onToggle={() => setOpen((v) => !v)} />
       {open ? (
-        isError ? (
+        isError && !data ? (
           <div className="empty-state" style={{ color: 'var(--red2)' }}>
             {error instanceof Error ? error.message : 'Could not load the op qty flow.'}
           </div>
