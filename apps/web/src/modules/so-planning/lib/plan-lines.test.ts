@@ -323,13 +323,14 @@ describe('words', () => {
 describe('the box', () => {
   const onSaved = vi.fn();
   const onRefused = vi.fn();
+  const onClose = vi.fn();
   const client = new QueryClient();
   const box = (lines: PlanningLine[]): ReactElement => {
     const so = { source: 'so', soCode: 'SO-571', lines } as unknown as PlanningDetailResponse;
     const modal = h(PlanLinesModal, {
       so,
       perms: { entry: true },
-      onClose: vi.fn(),
+      onClose,
       onSaved,
       onRefused,
     });
@@ -344,6 +345,7 @@ describe('the box', () => {
     api.fetch.mockReset();
     onSaved.mockReset();
     onRefused.mockReset();
+    onClose.mockReset();
   });
 
   it('shows 78 rows, 77 ticked, the refused one with its reason, and sends one POST', async () => {
@@ -381,7 +383,9 @@ describe('the box', () => {
     expect(screen.getByText('Save 76 Plans')).toBeTruthy();
     // No longer refused: it does not tick itself again.
     rerender(box(seventyEight()));
-    api.fetch.mockRejectedValue(new Error('Ln 1 is refused.\nLn 3 is refused.'));
+    api.fetch.mockRejectedValue(
+      new ApiError(409, 'conflict', 'Ln 1 is refused.\nLn 3 is refused.'),
+    );
     fireEvent.click(screen.getByText('Save 76 Plans'));
     expect(await screen.findByText(/Ln 3 is refused/)).toBeTruthy();
     expect(onRefused).toHaveBeenCalledTimes(1);
@@ -390,24 +394,59 @@ describe('the box', () => {
     expect(input(/^Planned End Date/).value).toBe('2099-01-01');
   });
 
-  it('after a lost answer: the same save keeps its key, a different one gets a new key', async () => {
-    render(box([line(1), line(2)]));
+  const sent = (): { json: CreatePlansBatchInput; headers: Record<string, string> }[] =>
+    (
+      api.fetch.mock.calls as [
+        string,
+        { json: CreatePlansBatchInput; headers: Record<string, string> },
+      ][]
+    ).map(([, init]) => init);
+  const QTY = 'Plan Qty Ln 1 · PART-1/1';
+  const loseAnswer = async (): Promise<ReturnType<typeof render>> => {
+    const view = render(box([line(1, { remaining: 10 })]));
     type(/^Planned End Date/, '2099-01-01');
-    api.fetch.mockRejectedValue(new ApiError(0, 'network_error', 'No connection'));
-    const key = (n: number): string =>
-      (api.fetch.mock.calls[n] as [string, { headers: Record<string, string> }])[1].headers[
-        'idempotency-key'
-      ]!;
-    for (const [n, label] of [
-      [1, 'Save 2 Plans'],
-      [2, 'Save 2 Plans'],
-      [3, 'Save 1 Plan'],
-    ] as const) {
-      if (n === 3) fireEvent.click(input('Plan Ln 2 · PART-2/1'));
-      fireEvent.click(await screen.findByText(label));
-      await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(n));
-    }
-    expect(key(1)).toBe(key(0));
-    expect(key(2)).not.toBe(key(0));
+    type(QTY, '3');
+    api.fetch.mockRejectedValueOnce(new ApiError(0, 'timeout', 'No answer.'));
+    fireEvent.click(screen.getByText('Save 1 Plan'));
+    await screen.findByText('Try Save Again');
+    return view;
+  };
+
+  it.each([
+    ['the line still has qty to plan', [line(1, { remaining: 7 })]],
+    ['the line left the box', []],
+  ])('no answer: the same Plans go again with the same key, %s', async (_when, now) => {
+    const { rerender } = await loseAnswer();
+    expect(input(QTY).disabled).toBe(true);
+    expect(input(/^Planned End Date/).disabled).toBe(true);
+    rerender(box(now));
+    api.fetch.mockResolvedValue({ plans: [{ code: 'PLN-0101' }] });
+    fireEvent.click(screen.getByText('Try Save Again'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[0]?.json.plans[0]?.planQty).toBe(3);
+    expect(sent()[1]?.json).toEqual(sent()[0]?.json);
+    expect(sent()[0]?.headers['idempotency-key']).toBeTruthy();
+    expect(sent()[1]?.headers['idempotency-key']).toBe(sent()[0]?.headers['idempotency-key']);
+  });
+
+  it('no answer, then refused: the box opens up again and the next save has a new key', async () => {
+    await loseAnswer();
+    api.fetch.mockRejectedValue(new ApiError(409, 'conflict', 'Ln 1 is refused.'));
+    fireEvent.click(screen.getByText('Try Save Again'));
+    await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(1));
+    expect(input(QTY).disabled).toBe(false);
+    fireEvent.click(await screen.findByText('Save 1 Plan'));
+    await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(2));
+    expect(sent()[2]?.headers['idempotency-key']).not.toBe(sent()[0]?.headers['idempotency-key']);
+  });
+
+  it('closed with no answer: the lines are read again', async () => {
+    await loseAnswer();
+    expect(onRefused).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByRole('button', { name: /^exit/i }));
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

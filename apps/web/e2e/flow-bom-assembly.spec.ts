@@ -337,11 +337,11 @@ test('@bom 03 — explode the BOM into child plans', async ({ page }) => {
   await page.getByText(state.soCode).first().click();
   await page.waitForTimeout(2500);
 
-  // BOM Planning is an item in the SO line's ⋯ menu ("BOM Planning (n)").
-  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^BOM Planning/);
+  // Plan Equipment BOM is an item in the SO line's ⋯ menu ("Plan Equipment BOM (n)").
+  const bomRow = await findRowWithMenuItem(page, planningLineRows(page), /^Plan Equipment BOM/);
   const hasBtn = bomRow !== null;
   // eslint-disable-next-line no-console
-  console.log(`>> BOM Planning button present: ${hasBtn}`);
+  console.log(`>> Plan Equipment BOM item present: ${hasBtn}`);
   if (!hasBtn) {
     const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
     // eslint-disable-next-line no-console
@@ -352,19 +352,19 @@ test('@bom 03 — explode the BOM into child plans', async ({ page }) => {
       code: '—',
       qty: '—',
       status: 'NOT OFFERED',
-      note: 'no BOM Planning button on the SO line',
+      note: 'no Plan Equipment BOM item on the SO line',
     });
     return;
   }
   await openRowMenu(page, bomRow!);
   const btnLabel = await page
-    .getByRole('menuitem', { name: /^BOM Planning/ })
+    .getByRole('menuitem', { name: /^Plan Equipment BOM/ })
     .first()
     .innerText();
   // eslint-disable-next-line no-console
   console.log(`>> ${btnLabel.replace(/\s+/g, ' ')}`);
   await page
-    .getByRole('menuitem', { name: /^BOM Planning/ })
+    .getByRole('menuitem', { name: /^Plan Equipment BOM/ })
     .first()
     .click();
   await page.waitForTimeout(3000);
@@ -396,6 +396,8 @@ test('@bom 03 — explode the BOM into child plans', async ({ page }) => {
   // eslint-disable-next-line no-console
   console.log(`>> ticked ${boxCount} plannable child row(s)`);
 
+  // Planned End Date is required and never filled in by the box (ADR-375).
+  await page.locator('#bom-plan-end').fill(new Date().toLocaleDateString('en-CA'));
   await page
     .getByRole('button', { name: /Create|Plan/i })
     .last()
