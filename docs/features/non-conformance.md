@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R1                                                            |
-| **Live on main site** | 31-12-2026 06:46 PM, version 37be34c9                         |
+| **Latest Rev**        | R2                                                            |
+| **Live on main site** | 02-01-2027 02:39 PM, version f90b2eb6                         |
 | **Basis**             | 4 rules from the owner, 33 from the live code or live records |
 
 ## 1. Scope
@@ -85,10 +85,11 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                                       | Replaced | Approved by          |
-| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                         | -        | Release by the owner |
-| R1     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                              | Replaced | Approved by          |
+| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30                                                                                                                                                                                | -        | Release by the owner |
+| R1     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.                                                                                        | -        | Release by the owner |
+| R2     | 02-01-2027 02:39 PM (f90b2eb6)          | No rule changed. The Input, Available, Pending and vendor figures on a Job Card refresh by themselves after every save, and an operation put on a DC during an edit can be moved back to its saved place. | -        | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31. The ERP did not change, so the Rev stays the same.
 
