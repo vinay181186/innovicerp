@@ -18,6 +18,7 @@ import { dayLogKeys } from '@/modules/day-logs/api';
 import { cancelKeys } from '@/modules/cancel-requests/api';
 import { deliveryChallansKeys } from '@/modules/delivery-challans/api';
 import { documentEditsKeys } from '@/modules/document-edits/api';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { goodsReceiptNotesKeys } from '@/modules/goods-receipt-notes/api';
 import { incomingQcKeys } from '@/modules/incoming-qc/api';
 import { invoiceKeys } from '@/modules/invoices/api';
@@ -51,9 +52,12 @@ import { soStatusKeys } from '@/modules/so-status/api';
 // cards, ops, sales orders, purchase documents, GRNs, PROs and edit requests, so
 // each of those tables refreshes it (only the home query, not KPIs / widgets).
 
-/** Everything that shows a job card's header, status or op progress. */
+/** Everything that shows a job card's header, status or op progress. flowViewsKeys:
+ *  the Input / Available / At Vendor figures on the Job Card page and Edit, read
+ *  from ops, entries, DCs, GRNs and NCs — so each of those tables lists it. */
 const PRODUCTION_VIEWS: readonly QueryKey[] = [
   jobCardsKeys.all,
+  flowViewsKeys.all,
   dashboardKeys.home(),
   jobQueueKeys.all,
   jcOpsBoardKeys.all,
@@ -88,6 +92,7 @@ const SALES_ORDER_VIEWS: readonly QueryKey[] = [
  *  QC Call Register hear that an incoming call was cleared. */
 const PURCHASE_ORDER_VIEWS: readonly QueryKey[] = [
   purchaseOrdersKeys.all,
+  flowViewsKeys.all,
   dashboardKeys.home(),
   goodsReceiptNotesKeys.all,
   approvalsKeys.all,
@@ -131,6 +136,7 @@ const DELIVERY_CHALLAN_VIEWS: readonly QueryKey[] = [
   deliveryChallansKeys.all,
   jcOpsBoardKeys.all,
   jobCardsKeys.all,
+  flowViewsKeys.all,
   purchaseOrdersKeys.all,
   ncRegisterKeys.all,
   goodsReceiptNotesKeys.all,
@@ -143,6 +149,7 @@ const NC_VIEWS: readonly QueryKey[] = [
   ncRegisterKeys.all,
   soPlanningKeys.all,
   jobCardsKeys.all,
+  flowViewsKeys.all,
   opEntryKeys.all,
   qcCommandKeys.all,
   incomingQcKeys.all,
@@ -175,6 +182,7 @@ export const LIVE_TABLE_KEYS: Readonly<Record<LiveTable, readonly QueryKey[]>> =
   // A new GRN raises an incoming QC call on the QC Call Register.
   goods_receipt_notes: [
     goodsReceiptNotesKeys.all,
+    flowViewsKeys.all,
     incomingQcKeys.all,
     qcHistoryKeys.all,
     purchaseOrdersKeys.all,

@@ -17,6 +17,7 @@ import { itemCodeWithRev } from '@/lib/item-code';
 import { Modal } from '@/ui/feedback';
 import { useOutsourceOpBalance } from '@/modules/jc-ops/api';
 import { useVendorsList } from '@/modules/vendors/api';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { jobCardsKeys } from '../api';
 
 export function OutsourceBalanceModal({
@@ -97,6 +98,7 @@ export function OutsourceBalanceModal({
       {
         onSuccess: () => {
           if (jcId) void qc.invalidateQueries({ queryKey: jobCardsKeys.detail(jcId) });
+          void qc.invalidateQueries({ queryKey: flowViewsKeys.all });
           onDone(qty);
         },
         onError: (e) =>

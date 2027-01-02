@@ -50,6 +50,14 @@ describe('moveBlockedReason', () => {
     );
   });
 
+  it('lets it go back step by step when it was moved several places', () => {
+    const at = (id: string, opSeq: number): JcOpEditValues => op(id, { opSeq });
+    const sent = [flow('a', 5)];
+    const moved = [at('b', 2), at('c', 3), at('a', 1), at('d', 4)];
+    expect(moveBlockedReason(moved, 2, -1, sent)).toBeUndefined();
+    expect(moveBlockedReason(moved, 2, 1, sent)).toBe('This operation is on a Delivery Challan');
+  });
+
   it('keeps the ends and the system Final Inspection in place', () => {
     expect(moveBlockedReason(ops, 0, -1, [])).toBe('Already first');
     expect(moveBlockedReason(ops, 3, 1, [])).toBe('Already last');
