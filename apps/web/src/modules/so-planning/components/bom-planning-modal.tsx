@@ -1,33 +1,40 @@
-// BOM Planning modal (PL-4b §8 + §9). Covers both:
-//   §8 Equipment SO with bomMasterId (`mode='equipment'`)
-//   §9 Assembly item where sales_order_lines.sourceBomMasterId is set
-//
-// Shows the BOM explosion (per child item: qty/set × orderQty = totalNeed,
-// stock, shortfall) and lets the planner select which children to plan +
-// what qty for each. Save creates every checked child's plan in ONE server
-// call / ONE transaction; a Make child is a Route-Card plan like "+ Plan".
-// Existing plans are shown disabled.
+// BOM Planning (ADR-375): every part of one equipment or assembly line, in one box and
+// one save. `mode='equipment'` = an Equipment SO with a BOM; `mode='assembly'` = an item
+// with a BOM on its SO line. The rules are in ../lib/bom-plan.ts; this file is the screen.
+// What the user typed is kept apart from the parts, so a refresh behind the open box
+// brings new figures and never overwrites an entry (SAV-8).
 
-import { isOwnSourcedBomLineType } from '@innovic/shared';
-import type {
-  PlanStatus,
-  PlanningBomChild,
-  PlanningBomResponse,
-  CreatePlanInput,
-} from '@innovic/shared';
-import { Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { SearchableSelect } from '@/ui/forms';
-import { addDaysLocal, todayLocal } from '@/lib/date';
+import type { PlanningBomChild, PlanningBomResponse } from '@innovic/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { todayLocal } from '@/lib/date';
 import { itemCodeWithRev } from '@/lib/item-code';
 import { soNoWithInternal } from '@/lib/so-number';
 import { useSaveKey } from '@/lib/use-save-key';
-import { PLAN_DEFAULT_SPAN_DAYS } from '@/modules/plans/components/plan-form';
 import { useCreatePlansBatch } from '@/modules/plans/api';
 import { useVendorsList } from '@/modules/vendors/api';
+import { Button } from '@/ui/core';
+import { DataTable, ROW_TINT, type DataTableColumn } from '@/ui/data';
+import { Banner, Modal, useToast } from '@/ui/feedback';
+import { CheckField, FormField, SearchableSelect } from '@/ui/forms';
 import { usePlanningBom } from '../api';
-import { Modal } from './modal';
-import { useToast } from '@/ui/feedback';
+import {
+  BOM_TYPE_TEXT,
+  batchPayload,
+  bomSavedMessage,
+  boxProblems,
+  editEntry,
+  isTickable,
+  openingEntries,
+  partProblems,
+  qtyTextOf,
+  saveLabel,
+  syncEntries,
+  tickOnly,
+  tickableCount,
+  tickedParts,
+  type BomPartEntries,
+  type BomPartEntry,
+} from '../lib/bom-plan';
 
 interface Props {
   mode: 'equipment' | 'assembly';
@@ -38,735 +45,460 @@ interface Props {
   onSaved: () => void;
 }
 
-type RowState = {
-  checked: boolean;
-  qty: number;
-  /** Vendor for the types that cannot be planned without one — see NEEDS_VENDOR. */
-  vendorId: string | null;
-  /** The vendor's CODE, snapshotted alongside the id. The Edit Plan modal reads
-   *  dpVendorCodeText / foVendorCodeText, not the FK — sending only the id left
-   *  it seeing a blank vendor and refusing to save with "Select a vendor for
-   *  direct purchase" on a plan that plainly had one. */
-  vendorCode: string;
-  vendorLabel: string;
-  /** full_outsource also demands a process description. */
-  process: string;
-};
+const titleOf = (mode: Props['mode'], soNo: string): string =>
+  `${mode === 'equipment' ? 'Plan Equipment BOM' : 'BOM Planning'} — ${soNo}`;
 
-// A BOM line type maps to the plan type that actually does the work:
-//   manufacture -> make it here          (job card, no vendor)
-//   purchase    -> buy the finished part (direct_purchase, needs a vendor)
-//   outsource   -> send it to a vendor   (full_outsource, needs vendor + process)
-//
-// `outsource` used to fall into the manufacture branch, so a BOM line marked
-// Outsource quietly became an in-house job card — the type had no effect at all.
-//   party_supplied -> the CUSTOMER sends it (ADR-307): never planned — null.
-function planTypeFor(bomType: PlanningBomChild['bomType']): CreatePlanInput['planType'] | null {
-  if (!isOwnSourcedBomLineType(bomType)) return null;
-  if (bomType === 'purchase') return 'direct_purchase';
-  if (bomType === 'outsource') return 'full_outsource';
-  return 'manufacture';
+export function BomPlanningModal(props: Props): JSX.Element {
+  const { mode, soId, soCode, soLineId, onClose } = props;
+  const { data, isFetching, error, refetch } = usePlanningBom(soId, soLineId);
+  // The box opens on today's figures: figures kept from an earlier visit would leave a
+  // part that can be planned again unticked. Once open, it stays open through a refresh.
+  const opened = useRef(false);
+  if (data && !isFetching) opened.current = true;
+
+  if (!data || !opened.current) {
+    return (
+      <Modal title={titleOf(mode, soCode)} size="lg" onClose={onClose}>
+        {error && !isFetching ? (
+          <Banner tone="error" role="alert" flush>
+            {error instanceof Error ? error.message : 'Could not load the BOM. Try again.'}
+          </Banner>
+        ) : (
+          <div className="empty-state">Loading BOM…</div>
+        )}
+      </Modal>
+    );
+  }
+  return <BomPlanBox {...props} data={data} onRefused={() => void refetch()} />;
 }
 
-const NEEDS_VENDOR = new Set<PlanningBomChild['bomType']>(['purchase', 'outsource']);
-
-// The BOM cascade stamps outsource PRs with operation='OUTSOURCE'; use the same
-// word as the default so the two paths describe the work identically. Editable.
-const DEFAULT_OSP_PROCESS = 'OUTSOURCE';
-
-// Legacy renders the raw stored (Title Case) status text. Kept per-file, matching
-// the plans module's existing convention (routes/list.tsx, detail.tsx, dashboard.tsx).
-const PLAN_STATUS_LABEL: Record<PlanStatus, string> = {
-  in_planning: 'In Planning',
-  planned: 'Planned',
-  jc_created: 'JC Created',
-  pr_created: 'PR Created',
-  in_production: 'In Production',
-  complete: 'Completed',
-  cancelled: 'Cancelled',
-};
-
-// Status colour for the "Plan Status" cell — same colour per state as
-// <StatusBadge kind="plan"> (owner 2026-11-04).
-function bomPlanStColor(status: PlanStatus): string {
-  if (status === 'in_planning') return 'var(--text3)';
-  if (status === 'planned') return 'var(--blue)';
-  if (status === 'complete') return 'var(--green)';
-  if (status === 'cancelled') return 'var(--red)';
-  return 'var(--amber)';
-}
-
-export function BomPlanningModal({
+function BomPlanBox({
   mode,
-  soId,
   soCode,
-  soLineId,
+  data,
   onClose,
   onSaved,
-}: Props): JSX.Element {
-  const { data, isLoading, error } = usePlanningBom(soId, soLineId);
+  onRefused,
+}: Props & { data: PlanningBomResponse; onRefused: () => void }): JSX.Element {
+  const parts = data.children;
+  const [startDate, setStartDate] = useState(todayLocal);
+  // Never filled in: a date nobody chose would show the parts as overdue later.
+  const [endDate, setEndDate] = useState('');
+  const [dispatchDate, setDispatchDate] = useState(() => data.dueDate?.slice(0, 10) ?? '');
+  const [remarks, setRemarks] = useState('');
+  const [assemblyTick, setAssemblyTick] = useState(true);
+  const [stored, setStored] = useState<BomPartEntries>(() => openingEntries(parts));
+  // `entries` is right on the very render a refresh arrives; the effect then keeps it.
+  const entries = useMemo(() => syncEntries(stored, parts), [stored, parts]);
+  useEffect(() => setStored((prev) => syncEntries(prev, parts)), [parts]);
+  const [error, setError] = useState<string | null>(null);
   const saveKey = useSaveKey();
-  const toast = useToast();
   const createPlans = useCreatePlansBatch(saveKey);
-  const [rowState, setRowState] = useState<Map<string, RowState>>(new Map());
-  const [planAssembly, setPlanAssembly] = useState<boolean>(false);
-  const [submitErr, setSubmitErr] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState<boolean>(false);
+  const sending = useRef(false);
+  const lastSent = useRef('');
+  const toast = useToast();
 
-  useEffect(() => {
-    if (!data) return;
-    const next = new Map<string, RowState>();
-    for (const c of data.children) {
-      const hasShortfall = c.shortfall > 0;
-      next.set(c.childItemCode, {
-        // ADR-307: a customer part is never pre-ticked — it is not plannable.
-        checked: !c.existingPlan && hasShortfall && isOwnSourcedBomLineType(c.bomType),
-        qty: c.shortfall,
-        vendorId: null,
-        vendorCode: '',
-        vendorLabel: '',
-        process: c.bomType === 'outsource' ? DEFAULT_OSP_PROCESS : '',
-      });
-    }
-    setRowState(next);
-    if (data.supportsAssemblyPlan && !data.hasAssemblyPlan) setPlanAssembly(true);
-  }, [data]);
+  const busy = createPlans.isPending;
+  const withAssembly = data.supportsAssemblyPlan && !data.hasAssemblyPlan && assemblyTick;
+  const ticked = tickedParts(parts, entries);
+  const buyTicked = ticked.filter((c) => c.bomType === 'purchase').length;
+  const planTotal = ticked.length + (withAssembly ? 1 : 0);
+  const makeParts = tickableCount(parts, 'manufacture');
+  const buyParts = tickableCount(parts, 'purchase');
 
-  // Rows that are ticked but cannot be sent yet. Caught HERE so the planner is
-  // told which row and what is missing, instead of the server's field-level
-  // "dpVendorId: direct_purchase plan requires a vendor".
-  const missing: string[] = [];
-  for (const c of data?.children ?? []) {
-    if (c.existingPlan || !isOwnSourcedBomLineType(c.bomType)) continue;
-    const s = rowState.get(c.childItemCode);
-    if (!s || !s.checked || s.qty <= 0) continue;
-    if (NEEDS_VENDOR.has(c.bomType) && !s.vendorId) {
-      missing.push(`${c.childItemCode} (${c.bomType}) — pick a vendor`);
-    }
-    if (c.bomType === 'outsource' && !s.process.trim()) {
-      missing.push(`${c.childItemCode} (outsource) — describe the process`);
-    }
-  }
-
-  const submit = async () => {
-    if (!data) return;
-    setSubmitErr(null);
-    if (missing.length > 0) {
-      setSubmitErr(`Cannot plan yet: ${missing.join('; ')}.`);
+  const submit = async (): Promise<void> => {
+    if (sending.current) return;
+    const common = { startDate, endDate, dispatchDate, remarks };
+    const problems = boxProblems(parts, entries, common, withAssembly);
+    if (problems.length > 0) {
+      setError(problems.join('\n'));
       return;
     }
-    // ONE call, ONE transaction: every ticked child (and the assembly plan)
-    // lands together or none does, so the planner never sees "2 created, 1
-    // could not" and has to work out what is half-saved.
-    //
-    // A Make child is saved exactly like SO Planning "+ Plan" (ADR-170): a
-    // Route-Card plan — its operations come from the child's Route Card when
-    // the Production Order is raised — born 'Planned' and dated start today,
-    // end PLAN_DEFAULT_SPAN_DAYS later, so nothing has to be opened and
-    // finished by hand. Buy / Outsource children keep their vendor plan.
-    const start = todayLocal();
-    const end = addDaysLocal(start, PLAN_DEFAULT_SPAN_DAYS);
-    const plansToSave: CreatePlanInput[] = [];
-    for (const c of data.children) {
-      if (c.existingPlan) continue;
-      const s = rowState.get(c.childItemCode);
-      if (!s || !s.checked || s.qty <= 0) continue;
-      const qty = Math.min(s.qty, c.totalNeed);
-      const planType = planTypeFor(c.bomType);
-      // ADR-307: a customer-supplied part is never sent, whatever the state says.
-      if (planType === null) continue;
-      plansToSave.push({
-        // code omitted → server assigns the next sequential PLN-NNNN.
-        planDate: start,
-        planType,
-        ...(planType === 'manufacture'
-          ? { opsSource: 'route_card' as const, plannedStartDate: start, plannedEndDate: end }
-          : {}),
-        soLineId,
-        soCodeText: soCode,
-        itemId: c.childItemId,
-        itemCodeText: c.childItemCode,
-        itemNameText: c.childItemName,
-        orderQty: c.totalNeed,
-        planQty: qty,
-        bomMasterId: data.bomMasterId,
-        bomParentCode: data.parentItemCode ?? null,
-        bomChildCode: c.childItemCode,
-        // Send the vendor's CODE as well as its id. The Edit Plan modal reads
-        // the *CodeText snapshot, so an id-only plan opened there showed a
-        // blank vendor and refused to save.
-        ...(planType === 'direct_purchase'
-          ? { dpVendorId: s.vendorId, dpVendorCodeText: s.vendorCode || null }
-          : {}),
-        ...(planType === 'full_outsource'
-          ? {
-              foVendorId: s.vendorId,
-              foVendorCodeText: s.vendorCode || null,
-              foProcess: s.process.trim(),
-            }
-          : {}),
-      });
-    }
-    if (data.supportsAssemblyPlan && !data.hasAssemblyPlan && planAssembly) {
-      plansToSave.push({
-        // code omitted → server assigns the next sequential PLN-NNNN.
-        planDate: start,
-        planType: 'assembly',
-        soLineId,
-        soCodeText: soCode,
-        itemCodeText: data.parentItemCode ?? '',
-        itemNameText: data.parentItemName ?? '',
-        orderQty: data.orderQty,
-        planQty: data.orderQty,
-        bomMasterId: data.bomMasterId,
-        bomParentCode: data.parentItemCode ?? null,
-      });
-    }
-    if (plansToSave.length === 0) {
-      setSubmitErr('No plans to create. Check at least one item.');
-      return;
-    }
-    setSubmitting(true);
+    setError(null);
+    sending.current = true;
     try {
-      await createPlans.mutateAsync({ plans: plansToSave });
-      toast.ok(`${plansToSave.length} Plan${plansToSave.length === 1 ? '' : 's'} saved`);
+      const input = batchPayload(data, soCode, entries, common, withAssembly, todayLocal());
+      // After a lost answer the key is kept, so the same save cannot run twice. Different
+      // parts or dates are a NEW save and need a new key.
+      const body = JSON.stringify(input);
+      if (lastSent.current && lastSent.current !== body) saveKey.rotate();
+      lastSent.current = body;
+      toast.ok(bomSavedMessage(await createPlans.mutateAsync(input)));
       onSaved();
     } catch (e) {
-      setSubmitErr(
-        e instanceof Error ? e.message : 'Could not create plans — nothing was saved. Try again.',
-      );
+      setError(e instanceof Error ? e.message : 'Could not save the Plans. Try again.');
+      onRefused();
     } finally {
-      setSubmitting(false);
+      sending.current = false;
     }
   };
 
-  // The button counts what Save will actually create: ticked rows with a qty,
-  // plus the assembly plan when it is ticked.
-  const saveCount =
-    (data?.children.filter((c) => {
-      if (c.existingPlan || !isOwnSourcedBomLineType(c.bomType)) return false;
-      const s = rowState.get(c.childItemCode);
-      return Boolean(s && s.checked && s.qty > 0);
-    }).length ?? 0) +
-    (data && data.supportsAssemblyPlan && !data.hasAssemblyPlan && planAssembly ? 1 : 0);
-
-  const title =
-    mode === 'equipment'
-      ? `📦 Equipment BOM Planning — ${soNoWithInternal(soCode, data?.soInternalNo)}`
-      : // The parent IS the SO line, so it is written CODE/REV with the
-        // customer's PO line beside it, like every other document.
-        `📦 BOM Planning — ${itemCodeWithRev(data?.parentItemCode, data?.parentItemRevision, '')} × ${data?.orderQty ?? ''}`;
+  // Kept between renders: typing a date or a remark does not draw every row again.
+  const table = useMemo(
+    () => <PartsTable parts={parts} entries={entries} busy={busy} onEntries={setStored} />,
+    [parts, entries, busy],
+  );
 
   const footer = (
     <>
-      <button type="button" className="btn btn-ghost" onClick={onClose}>
+      <span className="text3" style={{ marginRight: 'auto', fontSize: 'var(--fs-sm)' }}>
+        {ticked.length} of {parts.length} {parts.length === 1 ? 'part' : 'parts'} ticked
+        {buyTicked > 0 ? ' · Buy parts get a PR with no vendor' : ''}
+      </span>
+      <Button variant="ghost" onClick={onClose} disabled={busy}>
         Cancel
-      </button>
-      <button
-        type="button"
-        className="btn btn-primary"
-        disabled={submitting || isLoading || !data}
-        title={!data ? 'The BOM has not loaded' : undefined}
-        onClick={submit}
+      </Button>
+      <Button
+        onClick={() => void submit()}
+        loading={busy}
+        disabled={planTotal === 0}
+        {...(planTotal === 0 ? { title: 'Tick at least one part' } : {})}
       >
-        {submitting ? (
-          <>
-            <Loader2 className="inline-block animate-spin" style={{ width: 14, height: 14 }} />{' '}
-            Saving…
-          </>
-        ) : (
-          `Save ${saveCount} Plan${saveCount === 1 ? '' : 's'}`
-        )}
-      </button>
+        {busy ? 'Saving…' : saveLabel(planTotal, buyTicked)}
+      </Button>
     </>
   );
 
   return (
-    <Modal title={title} size="lg" onClose={onClose} footer={footer}>
-      {isLoading && (
-        <div className="empty-state" style={{ padding: 30 }}>
-          <Loader2 className="inline-block animate-spin" /> Loading BOM…
-        </div>
-      )}
-      {error && (
-        <div
-          style={{
-            padding: 'var(--sp-2)',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--red3)',
-            color: 'var(--red2)',
-            fontSize: 'var(--fs-sm)',
-          }}
+    <Modal
+      title={titleOf(mode, soNoWithInternal(data.soCode, data.soInternalNo))}
+      size="lg"
+      onClose={onClose}
+      closeLocked={busy}
+      footer={footer}
+      // As in Plan All Pending: only the rows scroll, the fields and Save stay in view.
+      bodyStyle={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--sp-3)',
+        maxHeight: 'calc(96vh - 100px)',
+        overflowY: 'auto',
+      }}
+    >
+      <div style={{ flexShrink: 0, fontSize: 'var(--fs-sm)' }}>
+        {data.parentClientPoLineNo ? `POL ${data.parentClientPoLineNo} · ` : ''}
+        <b className="mono">{itemCodeWithRev(data.parentItemCode, data.parentItemRevision)}</b>{' '}
+        {data.parentItemName} · Order Qty <b>{data.orderQty}</b> · {data.bomNo} BOM Rev{' '}
+        {data.bomRev}
+      </div>
+      <div className="form-grid-12" style={{ flexShrink: 0 }}>
+        <FormField label="Planned Start Date" required size="sm" htmlFor="bom-plan-start">
+          <input
+            id="bom-plan-start"
+            type="date"
+            className="innovic-input"
+            disabled={busy}
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+          />
+        </FormField>
+        <FormField label="Planned End Date" required size="sm" htmlFor="bom-plan-end">
+          <input
+            id="bom-plan-end"
+            type="date"
+            className="innovic-input"
+            disabled={busy}
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+          />
+        </FormField>
+        <FormField
+          label="Customer Dispatch Date"
+          size="sm"
+          htmlFor="bom-plan-dispatch"
+          {...(dispatchDate ? {} : { help: 'Blank: the Due Date of the SO line' })}
         >
-          {error instanceof Error ? error.message : 'Could not load BOM. Try again.'}
+          <input
+            id="bom-plan-dispatch"
+            type="date"
+            className="innovic-input"
+            disabled={busy}
+            value={dispatchDate}
+            onChange={(e) => setDispatchDate(e.target.value)}
+          />
+        </FormField>
+        <FormField label="Remarks" size="sm" htmlFor="bom-plan-remarks">
+          <input
+            id="bom-plan-remarks"
+            className="innovic-input"
+            maxLength={500}
+            disabled={busy}
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+          />
+        </FormField>
+      </div>
+      {makeParts + buyParts > 0 ? (
+        <div style={{ display: 'flex', gap: 'var(--sp-2)', flexShrink: 0 }}>
+          {makeParts > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setStored((prev) => tickOnly(prev, parts, 'manufacture'))}
+            >
+              {`All Make (${makeParts})`}
+            </Button>
+          ) : null}
+          {buyParts > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setStored((prev) => tickOnly(prev, parts, 'purchase'))}
+            >
+              {`All Buy (${buyParts})`}
+            </Button>
+          ) : null}
         </div>
-      )}
-      {data && (
-        <BomBody
-          mode={mode}
-          data={data}
-          rowState={rowState}
-          setRowState={setRowState}
-          planAssembly={planAssembly}
-          setPlanAssembly={setPlanAssembly}
-          submitErr={submitErr}
-        />
-      )}
+      ) : null}
+      {/* Shrinks to the room left, never under six rows; the table scrolls inside it. */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          minHeight: 'min(calc(var(--tbl-row-h) * 7), 40vh)',
+        }}
+      >
+        {table}
+      </div>
+      {data.supportsAssemblyPlan ? (
+        <div style={{ flexShrink: 0 }}>
+          <CheckField
+            label={`Final Assembly Job Card${data.hasAssemblyPlan ? ' (already created)' : ''}`}
+            checked={data.hasAssemblyPlan || assemblyTick}
+            disabled={busy || data.hasAssemblyPlan}
+            onChange={setAssemblyTick}
+          />
+        </div>
+      ) : null}
+      {error ? (
+        <div style={{ flexShrink: 0 }}>
+          <Banner tone="error" role="alert" flush onDismiss={() => setError(null)}>
+            <div
+              style={{
+                whiteSpace: 'pre-line',
+                overflowWrap: 'anywhere',
+                maxHeight: '20vh',
+                overflowY: 'auto',
+              }}
+            >
+              {error}
+            </div>
+          </Banner>
+        </div>
+      ) : null}
     </Modal>
   );
 }
 
-function BomBody({
-  mode,
-  data,
-  rowState,
-  setRowState,
-  planAssembly,
-  setPlanAssembly,
-  submitErr,
+function PartsTable({
+  parts,
+  entries,
+  busy,
+  onEntries,
 }: {
-  mode: 'equipment' | 'assembly';
-  data: PlanningBomResponse;
-  rowState: Map<string, RowState>;
-  setRowState: React.Dispatch<React.SetStateAction<Map<string, RowState>>>;
-  planAssembly: boolean;
-  setPlanAssembly: React.Dispatch<React.SetStateAction<boolean>>;
-  submitErr: string | null;
+  parts: PlanningBomChild[];
+  entries: BomPartEntries;
+  busy: boolean;
+  onEntries: React.Dispatch<React.SetStateAction<BomPartEntries>>;
 }): JSX.Element {
-  // Vendors for the Buy / Outsource rows. Server-side search, one shared term —
-  // only one picker is open at a time.
-  const [vendorSearch, setVendorSearch] = useState('');
-  // Active vendors only (A10): a disabled vendor is not offered for a new pick;
-  // a row's already-chosen vendor keeps its label (vendorLabel).
-  const { data: vendorPage, isFetching: vendorsFetching } = useVendorsList({
-    ...(vendorSearch.trim() ? { search: vendorSearch.trim() } : {}),
+  const tickable = tickableCount(parts);
+  const edit = (c: PlanningBomChild, patch: Partial<BomPartEntry>): void =>
+    onEntries((prev) => editEntry(prev, c.childItemId, patch));
+
+  const columns: DataTableColumn<PlanningBomChild>[] = [
+    {
+      id: 'tick',
+      label: 'Tick',
+      header: (
+        <input
+          type="checkbox"
+          aria-label="Tick all"
+          checked={tickable > 0 && tickedParts(parts, entries).length === tickable}
+          disabled={busy || tickable === 0}
+          onChange={(e) => {
+            const which = e.target.checked ? 'all' : 'none';
+            onEntries((prev) => tickOnly(prev, parts, which));
+          }}
+        />
+      ),
+      kind: 'control',
+      render: (c) => (
+        <input
+          type="checkbox"
+          aria-label={`Plan ${c.childItemCode}`}
+          checked={entries.get(c.childItemId)?.checked ?? false}
+          disabled={busy || !isTickable(c)}
+          onChange={(e) => edit(c, { checked: e.target.checked })}
+        />
+      ),
+    },
+    { header: 'Sr No', className: 'mono', nowrap: true, render: (_c, i) => i + 1 },
+    {
+      header: 'Item Code',
+      kind: 'code',
+      nowrap: true,
+      render: (c) => (
+        <span
+          className="mono fw-700"
+          style={{ color: isTickable(c) ? 'var(--text)' : 'var(--text3)' }}
+        >
+          {c.childItemCode}
+        </span>
+      ),
+    },
+    {
+      header: 'Item Name',
+      kind: 'text',
+      render: (c) => (
+        <span
+          style={{
+            display: 'block',
+            maxWidth: '32ch',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {c.childItemName}
+        </span>
+      ),
+      title: (c) => c.childItemName,
+    },
+    { header: 'BOM Type', kind: 'badge', nowrap: true, render: (c) => BOM_TYPE_TEXT[c.bomType] },
+    { header: 'Qty per Set', kind: 'num', className: 'mono', render: (c) => c.qtyPerSet },
+    { header: 'Total Need', kind: 'num', className: 'mono', render: (c) => c.totalNeed },
+    {
+      header: 'Available',
+      kind: 'num',
+      className: 'mono',
+      render: (c) => c.availableQty,
+      title: () => 'Free stock, not taken off To Plan',
+    },
+    { header: 'Planned', kind: 'num', className: 'mono', render: (c) => c.plannedQty },
+    { header: 'To Plan', kind: 'num', className: 'mono fw-700', render: (c) => c.toPlanQty },
+    {
+      header: 'Plan Qty',
+      kind: 'control',
+      render: (c) => {
+        const entry = entries.get(c.childItemId);
+        return (
+          <input
+            type="number"
+            className="innovic-input"
+            aria-label={`Plan Qty ${c.childItemCode}`}
+            style={{ width: '10ch' }}
+            min={1}
+            step={1}
+            max={c.toPlanQty}
+            disabled={busy || !entry?.checked}
+            value={isTickable(c) ? qtyTextOf(c, entry) : ''}
+            onChange={(e) => edit(c, { qtyText: e.target.value })}
+          />
+        );
+      },
+    },
+  ];
+
+  /** Under a ticked row: an Outsource part's vendor and process, and what is wrong. */
+  const underRow = (c: PlanningBomChild): JSX.Element | null => {
+    const entry = entries.get(c.childItemId);
+    if (!entry?.checked) return null;
+    const problems = partProblems(c, entry);
+    if (c.bomType !== 'outsource' && problems.length === 0) return null;
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--sp-2)',
+          padding: 'var(--sp-1) var(--sp-3)',
+          fontSize: 'var(--fs-xs)',
+        }}
+      >
+        {c.bomType === 'outsource' ? (
+          <OutsourceInputs part={c} entry={entry} busy={busy} onEdit={(patch) => edit(c, patch)} />
+        ) : null}
+        {problems.length > 0 ? (
+          <span
+            style={{ color: 'var(--red2)' }}
+          >{`${c.childItemCode}: ${problems.join(' ')}`}</span>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={parts}
+      rowKey={(c) => c.childItemId}
+      editable
+      autoWidth
+      maxHeight="none"
+      rowClassName={(c) => (isTickable(c) ? undefined : ROW_TINT.cancelled)}
+      renderExpanded={underRow}
+      emptyText="This BOM has no parts."
+    />
+  );
+}
+
+function OutsourceInputs({
+  part,
+  entry,
+  busy,
+  onEdit,
+}: {
+  part: PlanningBomChild;
+  entry: BomPartEntry;
+  busy: boolean;
+  onEdit: (patch: Partial<BomPartEntry>) => void;
+}): JSX.Element {
+  const [search, setSearch] = useState('');
+  // Active vendors only (A10): a disabled vendor is not offered for a new pick.
+  const vendors = useVendorsList({
+    ...(search.trim() ? { search: search.trim() } : {}),
     isActive: true,
     limit: 50,
     offset: 0,
   });
-  const vendors = useMemo(() => vendorPage?.vendors ?? [], [vendorPage]);
-  const vendorOptions = useMemo(
-    () => vendors.map((v) => ({ id: v.id, code: v.code, name: v.name })),
-    [vendors],
-  );
-
-  const update = (childCode: string, patch: Partial<RowState>) => {
-    setRowState((prev) => {
-      const next = new Map(prev);
-      const cur: RowState = next.get(childCode) ?? {
-        checked: false,
-        qty: 0,
-        vendorId: null,
-        vendorCode: '',
-        vendorLabel: '',
-        process: '',
-      };
-      next.set(childCode, { ...cur, ...patch });
-      return next;
-    });
-  };
-
+  const options = (vendors.data?.vendors ?? []).map(({ id, code, name }) => ({ id, code, name }));
   return (
     <>
-      <div
-        style={{
-          background: 'var(--bg3)',
-          padding: 'var(--sp-3)',
-          borderRadius: 'var(--radius2)',
-          border: '1px solid var(--border)',
-          marginBottom: 14,
-        }}
-      >
-        <div style={{ display: 'flex', gap: 'var(--sp-4)', flexWrap: 'wrap' }}>
-          {mode === 'equipment' ? (
-            <>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>
-                  Equipment SO
-                </span>
-                <br />
-                <b style={{ color: 'var(--cyan)' }}>
-                  {soNoWithInternal(data.soCode, data.soInternalNo)}
-                </b>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Equipment</span>
-                <br />
-                <b className="mono" style={{ color: 'var(--text)' }}>
-                  {data.parentClientPoLineNo ? `POL ${data.parentClientPoLineNo} · ` : ''}
-                  {itemCodeWithRev(data.parentItemCode, data.parentItemRevision)}{' '}
-                  {data.parentItemName}
-                </b>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Order Qty</span>
-                <br />
-                <b style={{ fontSize: 18 }}>{data.orderQty}</b>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>BOM</span>
-                <br />
-                <b style={{ color: 'var(--green2)' }}>
-                  {data.bomNo} BOM Rev {data.bomRev}
-                </b>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>BOM Items</span>
-                <br />
-                <b style={{ fontSize: 18 }}>{data.children.length}</b>
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Assembly</span>
-                <br />
-                <b className="mono" style={{ color: 'var(--text)' }}>
-                  {data.parentClientPoLineNo ? `POL ${data.parentClientPoLineNo} · ` : ''}
-                  {itemCodeWithRev(data.parentItemCode, data.parentItemRevision)}
-                </b>{' '}
-                {data.parentItemName}
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>SO/JW</span>
-                <br />
-                <b className="mono">{soNoWithInternal(data.soCode, data.soInternalNo)}</b>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Order Qty</span>
-                <br />
-                <b style={{ fontSize: 18 }}>{data.orderQty}</b> units
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>BOM Items</span>
-                <br />
-                <b style={{ fontSize: 18 }}>{data.children.length}</b>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div
-        style={{
-          fontSize: 'var(--fs-sm)',
-          fontWeight: 700,
-          color: 'var(--cyan)',
-          marginBottom: 'var(--sp-2)',
-        }}
-      >
-        {/* Equipment (L8899): "📦 BOM Explosion — N sets × BOM-NO".
-            Assembly  (L7172): "📦 BOM Explosion — N units" — no BOM no. */}
-        📦 BOM Explosion — {data.orderQty} {mode === 'equipment' ? `sets × ${data.bomNo}` : 'units'}
-      </div>
-
-      {/* No inline `overflow` here: it would beat .tbl-wrap's own
-          overflow-x/y:auto, and the house table's cells do not wrap — eleven
-          columns would then be clipped with no way to scroll to the Select
-          checkbox and Plan Qty box. The radius still clips: any non-visible
-          overflow does. */}
-      <div
-        className="tbl-wrap"
-        style={{
-          marginBottom: 14,
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius2)',
-        }}
-      >
-        {/* The house table (ADR-199): the class supplies the header band, the
-            gridlines and the cell type, so none of it is written inline here.
-            `tbl-edit` because the rows carry a checkbox and a qty input. */}
-        <table className="innovic-table tbl-grid tbl-edit">
-          <thead>
-            <tr>
-              <th className="th-ctr">Sr No</th>
-              <th>Item Code</th>
-              <th>Item Name</th>
-              <th className="th-num">Qty per Set</th>
-              <th className="th-num">Total Need</th>
-              <th className="th-num">Physical</th>
-              <th className="th-num" title="Total Need − Current Stock">
-                Short
-              </th>
-              <th>BOM Type</th>
-              <th className="th-ctr">Plan Status</th>
-              <th className="th-ctr">Select</th>
-              <th className="th-num">Plan Qty</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.children.map((c: PlanningBomChild, i) => {
-              const s = rowState.get(c.childItemCode) ?? {
-                checked: false,
-                qty: c.shortfall,
-                vendorId: null,
-                vendorCode: '',
-                vendorLabel: '',
-                process: '',
-              };
-              const hasSufficient = c.shortfall === 0;
-              // ADR-307: the customer sends this part — shown, never plannable.
-              const isCustomerPart = !isOwnSourcedBomLineType(c.bomType);
-              const typeIcon =
-                c.bomType === 'manufacture'
-                  ? '🏭 Mfg'
-                  : c.bomType === 'purchase'
-                    ? '🛒 Buy'
-                    : isCustomerPart
-                      ? 'Customer supplies'
-                      : '🏭 Outsrc';
-              const typeColor =
-                c.bomType === 'manufacture'
-                  ? 'var(--cyan)'
-                  : c.bomType === 'purchase'
-                    ? 'var(--green)'
-                    : isCustomerPart
-                      ? 'var(--text3)'
-                      : 'var(--amber)';
-              return (
-                <tr
-                  key={c.childItemCode}
-                  // Enough stock on the shelf — the theme's own "done" row wash
-                  // (ADR-199), not a colour written here. A customer part is greyed.
-                  className={hasSufficient ? 'row-done' : undefined}
-                  style={isCustomerPart ? { opacity: 0.6 } : undefined}
-                  title={
-                    isCustomerPart
-                      ? 'The customer supplies this part — not planned here'
-                      : undefined
-                  }
-                >
-                  <td className="td-ctr mono fw-700">{i + 1}</td>
-                  <td className="td-code" style={{ color: 'var(--text)' }}>
-                    {c.childItemCode}
-                  </td>
-                  <td>{c.childItemName}</td>
-                  <td className="td-num">{c.qtyPerSet}</td>
-                  <td className="td-num fw-700">{c.totalNeed}</td>
-                  <td className="td-num mono fw-700" style={{ color: 'var(--green2)' }}>
-                    {c.stockQty}
-                  </td>
-                  <td
-                    className="td-num mono fw-700"
-                    style={{ color: c.shortfall > 0 ? 'var(--red)' : 'var(--green)' }}
-                  >
-                    {c.shortfall}
-                    {hasSufficient ? ' ✅' : ''}
-                  </td>
-                  <td>
-                    <span style={{ color: typeColor, fontSize: 'var(--fs-xs)', fontWeight: 700 }}>
-                      {typeIcon}
-                    </span>
-                  </td>
-                  <td className="td-ctr" style={{ minWidth: 120 }}>
-                    {isCustomerPart ? (
-                      <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-xs)' }}>
-                        Customer supplies
-                      </span>
-                    ) : c.existingPlan ? (
-                      <>
-                        <span
-                          style={{
-                            fontWeight: 700,
-                            color: bomPlanStColor(c.existingPlan.planStatus),
-                          }}
-                        >
-                          {PLAN_STATUS_LABEL[c.existingPlan.planStatus]}
-                        </span>
-                        {c.existingPlan.jcCode ? (
-                          <>
-                            {' '}
-                            <span
-                              className="mono"
-                              style={{ fontSize: 'var(--fs-xs)', color: 'var(--cyan)' }}
-                            >
-                              {c.existingPlan.jcCode}
-                            </span>
-                          </>
-                        ) : null}
-                        {/* Only the assembly builder shows the DP PR no. (L7141);
-                            the equipment builder omits it. */}
-                        {mode === 'assembly' && c.existingPlan.dpPrCode ? (
-                          <>
-                            {' '}
-                            <span
-                              className="mono"
-                              style={{ fontSize: 'var(--fs-xs)', color: 'var(--blue)' }}
-                            >
-                              {c.existingPlan.dpPrCode}
-                            </span>
-                          </>
-                        ) : null}
-                      </>
-                    ) : (
-                      <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-xs)' }}>
-                        Not planned
-                      </span>
-                    )}
-                  </td>
-                  <td className="td-ctr">
-                    <input
-                      type="checkbox"
-                      disabled={!!c.existingPlan || isCustomerPart}
-                      checked={c.existingPlan ? true : isCustomerPart ? false : s.checked}
-                      onChange={(e) => update(c.childItemCode, { checked: e.target.checked })}
-                      style={{ width: 16, height: 16, accentColor: 'var(--cyan)' }}
-                    />
-                  </td>
-                  <td className="td-num">
-                    <input
-                      type="number"
-                      min={0}
-                      max={c.totalNeed}
-                      disabled={!!c.existingPlan || isCustomerPart}
-                      value={c.existingPlan ? c.existingPlan.planQty : s.qty}
-                      onChange={(e) => update(c.childItemCode, { qty: Number(e.target.value) })}
-                      style={{
-                        width: 70,
-                        textAlign: 'center',
-                        fontSize: 'var(--fs-sm)',
-                        fontWeight: 700,
-                      }}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-            {/* Buy and Outsource rows need a vendor before a plan can exist
-                (and Outsource a process too). A second row under the item
-                rather than another column: the table already carries eleven,
-                and only two of the three types ever need these. */}
-            {data.children.map((c: PlanningBomChild) => {
-              if (c.existingPlan || !NEEDS_VENDOR.has(c.bomType)) return null;
-              const s = rowState.get(c.childItemCode);
-              if (!s?.checked) return null;
-              const needProcess = c.bomType === 'outsource';
-              return (
-                <tr key={`${c.childItemCode}-vendor`} style={{ background: 'var(--bg3)' }}>
-                  <td />
-                  <td colSpan={10} style={{ padding: '8px 10px' }}>
-                    <div
-                      style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}
-                    >
-                      <span
-                        style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontWeight: 700 }}
-                      >
-                        ↳{' '}
-                        <span className="mono" style={{ color: 'var(--text)' }}>
-                          {c.childItemCode}
-                        </span>{' '}
-                        · {c.bomType === 'purchase' ? 'Buy from' : 'Send to'}
-                      </span>
-                      <div style={{ minWidth: 260 }}>
-                        <SearchableSelect
-                          id={`bomplan-vendor-${c.childItemCode}`}
-                          value={s.vendorId}
-                          onChange={(id) => {
-                            const v = vendors.find((x) => x.id === id);
-                            update(c.childItemCode, {
-                              vendorId: id,
-                              vendorCode: v?.code ?? '',
-                              vendorLabel: v ? `${v.code} — ${v.name}` : '',
-                            });
-                          }}
-                          onSearch={setVendorSearch}
-                          loading={vendorsFetching}
-                          options={vendorOptions}
-                          placeholder="Search vendor code or name…"
-                          emptyText="No matching vendor"
-                          {...(s.vendorLabel ? { valueLabel: s.vendorLabel } : {})}
-                        />
-                      </div>
-                      {needProcess ? (
-                        <input
-                          className="innovic-input"
-                          style={{ width: 220, fontSize: 'var(--fs-sm)' }}
-                          placeholder="Process (e.g. OUTSOURCE)"
-                          value={s.process}
-                          onChange={(e) => update(c.childItemCode, { process: e.target.value })}
-                        />
-                      ) : null}
-                      {!s.vendorId ? (
-                        <span
-                          style={{
-                            fontSize: 'var(--fs-xs)',
-                            color: 'var(--amber2)',
-                            fontWeight: 700,
-                          }}
-                        >
-                          vendor required
-                        </span>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {data.supportsAssemblyPlan && (
-        <div
-          style={{
-            padding: '10px 14px',
-            background: 'var(--bg3)',
-            borderRadius: 'var(--radius2)',
-            border: '1px solid var(--border)',
-            marginBottom: 14,
+      <div style={{ width: '40ch', maxWidth: '100%' }}>
+        <SearchableSelect
+          id={`bomplan-vendor-${part.childItemCode}`}
+          ariaLabel={`Vendor ${part.childItemCode}`}
+          value={entry.vendorId}
+          onChange={(id) => {
+            const v = options.find((o) => o.id === id);
+            onEdit({
+              vendorId: id,
+              vendorCode: v?.code ?? '',
+              vendorLabel: v ? `${v.code} — ${v.name}` : '',
+            });
           }}
-        >
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              cursor: data.hasAssemblyPlan ? 'not-allowed' : 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              disabled={data.hasAssemblyPlan}
-              checked={data.hasAssemblyPlan || planAssembly}
-              onChange={(e) => setPlanAssembly(e.target.checked)}
-              style={{ width: 16, height: 16, accentColor: 'var(--green)' }}
-            />
-            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--green2)' }}>
-              🛠 Final Assembly Job Card
-            </span>
-            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>
-              (created after child items are ready)
-            </span>
-            {data.hasAssemblyPlan ? (
-              <span style={{ fontWeight: 700, color: 'var(--cyan)', fontSize: 'var(--fs-xs)' }}>
-                — already created
-              </span>
-            ) : null}
-          </label>
-        </div>
-      )}
-
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 10 }}>
-        {/* The two modes have different footnotes in legacy — equipment L8901,
-            assembly L7185. They are not interchangeable. */}
-        {mode === 'equipment'
-          ? 'Total Need = Equipment Qty × Qty per Set.'
-          : 'Qty to Plan can go up to Total Need.'}
+          onSearch={setSearch}
+          loading={vendors.isFetching}
+          error={vendors.error}
+          disabled={busy}
+          options={options}
+          placeholder="Search vendor code or name…"
+          emptyText="No matching vendor"
+          {...(entry.vendorLabel ? { valueLabel: entry.vendorLabel } : {})}
+        />
       </div>
-
-      {submitErr ? (
-        <div
-          style={{
-            padding: 'var(--sp-2)',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--red3)',
-            color: 'var(--red2)',
-            fontSize: 'var(--fs-sm)',
-          }}
-        >
-          {submitErr}
-        </div>
-      ) : null}
+      <input
+        className="innovic-input"
+        style={{ width: '24ch' }}
+        aria-label={`Process ${part.childItemCode}`}
+        placeholder="Process"
+        maxLength={200}
+        disabled={busy}
+        value={entry.process}
+        onChange={(e) => onEdit({ process: e.target.value })}
+      />
     </>
   );
 }

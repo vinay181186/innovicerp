@@ -446,17 +446,28 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
 
   // Attach (or detach) as the resolved parent changes. Keyed on the item id so
   // it fires once per real change, not once per keystroke. On an EDIT form the
-  // first resolution is skipped — the saved SO already carries a BOM choice and
-  // silently overwriting it would lose a deliberate manual pick.
+  // first resolution never replaces a BOM the SO was saved with.
   // The BOM list must have ANSWERED before this may write. While its query is
   // in flight `boms` is empty, so an early run reads "this parent has no BOM",
   // writes '' — and the "already handled this id" guard below then blocks the
   // re-run, so the real BOM never attached once the list arrived.
   const bomsLoaded = Boolean(bomsData);
   const lastEquipItemId = useRef<string | null>(isEdit ? '__initial__' : null);
+  const attachedBomId = watch('header.bomMasterId') ?? '';
+  // ADR-375: a BOM made after the SO was saved is attached by the next edit. Only a
+  // blank is filled, also the blank a kept draft puts back. Not on an order that is over.
+  const fillsBlankBom =
+    props.mode === 'edit' &&
+    props.detail.status !== 'cancelled' &&
+    props.detail.status !== 'closed';
   useEffect(() => {
     if (!isEquip || !bomsLoaded) return;
     const id = equipItem?.id ?? null;
+    const fillBlank = (): void => {
+      if (fillsBlankBom && !attachedBomId && equipBom) {
+        setValue('header.bomMasterId', equipBom.id, { shouldDirty: true });
+      }
+    };
     if (lastEquipItemId.current === '__initial__') {
       // Stay armed until the saved parent actually RESOLVES. Disarming on the
       // first run — when the items page is still loading and id is null — made
@@ -465,22 +476,25 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
       // whenever the auto-match came up empty).
       if (!id) return;
       lastEquipItemId.current = id;
+      fillBlank();
       return;
     }
-    if (lastEquipItemId.current === id) return;
+    if (lastEquipItemId.current === id) {
+      fillBlank();
+      return;
+    }
     lastEquipItemId.current = id;
     // Never leave the previous parent's BOM attached to a different item — and
     // that includes clearing the parent outright, which used to keep the old
     // BOM (and so a "BOM Assigned" status) on an SO with no equipment on it.
     setValue('header.bomMasterId', id ? (equipBom?.id ?? '') : '', { shouldDirty: true });
-  }, [isEquip, bomsLoaded, equipItem, equipBom, setValue]);
+  }, [isEquip, bomsLoaded, equipItem, equipBom, attachedBomId, fillsBlankBom, setValue]);
 
   // What the (read-only) BOM field shows. Read off the attached id rather than
   // off equipBom: an edit form keeps whatever BOM was saved, which may not be
   // the one the parent item resolves to today. A saved id we can't look up
   // (inactive BOM, or past the list page) still reports as attached — claiming
   // "BOM Pending" for an SO that has one would be the worse lie.
-  const attachedBomId = watch('header.bomMasterId') ?? '';
   const attachedBom = attachedBomId ? (boms.find((b) => b.id === attachedBomId) ?? null) : null;
   const attachedBomLabel = attachedBom
     ? `${attachedBom.bomNo} — ${attachedBom.bomName} (BOM Rev ${attachedBom.revision}, ${attachedBom.lineCount} items)`
@@ -1337,8 +1351,9 @@ export function SalesOrderForm(props: SalesOrderFormProps): React.JSX.Element {
               />
               <input type="hidden" {...register('header.bomMasterId')} />
               {/* Say which BOM was attached, or that none exists — and hand the
-                  user the way out. Silent while no item has resolved yet. */}
-              {equipItem ? (
+                  user the way out. Silent while no item has resolved yet, and when
+                  the SO carries another BOM: the box above names that one. */}
+              {equipItem && bomsLoaded && attachedBomId === (equipBom?.id ?? '') ? (
                 <Banner tone={equipBom ? 'success' : 'warn'} flush>
                   {equipBom ? (
                     <>
