@@ -3,6 +3,7 @@
 // pays nothing for it.
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { LIVE_FALLBACK_POLL_MS } from '@/lib/live-updates/constants';
 import type {
   LevelMatrixResponse,
   NcTimelineResponse,
@@ -23,6 +24,7 @@ export function useOpFlow(jobCardId: string, enabled = true) {
     queryKey: flowViewsKeys.opFlow(jobCardId),
     queryFn: () => apiFetch<OpFlowResponse>(`/flow-views/job-cards/${jobCardId}/op-flow`),
     enabled: enabled && Boolean(jobCardId),
+    refetchInterval: LIVE_FALLBACK_POLL_MS,
   });
 }
 

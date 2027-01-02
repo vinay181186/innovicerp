@@ -12,7 +12,7 @@ const sentOpIds = (flowOps: readonly OpFlowRow[]): Set<string> =>
 
 /** Why row `i` cannot move one place up (-1) or down (1); undefined = it can. The
  *  two rows swap numbers, so neither may have started or be on a Delivery Challan,
- *  unless the swap takes it back to its stored number (it was locked after the move);
+ *  unless the swap takes it nearer its stored number (it was locked after the move);
  *  a live PR / PO does not matter (ADR-374). The ⋯ menu greys with it and moveOp
  *  (jc-status-content.tsx) refuses with it. */
 export function moveBlockedReason(
@@ -33,7 +33,7 @@ export function moveBlockedReason(
     [j, i, dir < 0 ? 'The operation above' : 'The operation below'],
   ] as const) {
     const o = ops[at]!;
-    if (o.opSeq === to + 1) continue;
+    if (o.opSeq && Math.abs(to + 1 - o.opSeq) < Math.abs(at + 1 - o.opSeq)) continue;
     if (o.hasStarted) return `${who} has started`;
     if (o.id && sent.has(o.id)) return `${who} is on a Delivery Challan`;
   }

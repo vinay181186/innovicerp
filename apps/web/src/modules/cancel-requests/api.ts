@@ -62,6 +62,7 @@ import { stockCountKeys } from '@/modules/stock-counts/api';
 import { storeInventoryKeys } from '@/modules/store-inventory/api';
 import { storeIssuesKeys } from '@/modules/store-issues/api';
 import { storeTransactionsKeys } from '@/modules/store-transactions/api';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { toolIssuesKeys } from '@/modules/tool-issues/api';
 
 export const cancelKeys = {
@@ -116,6 +117,7 @@ function invalidateAfterCancel(qc: QueryClient): void {
     stockReservationKeys.all,
     // Phase C part 2.
     jobCardsKeys.all,
+    flowViewsKeys.all,
     productionOrdersKeys.all,
     approvalsKeys.all,
     dashboardKeys.all,

@@ -7,7 +7,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { REFRESH_POLICY, ROOTS_DEFINED_BY_HELPERS } from './refresh-policy';
+import {
+  LOOKUP,
+  MASTER,
+  READ_ON_OPEN_ON_LIVE_PAGES,
+  REFRESH_POLICY,
+  ROOTS_DEFINED_BY_HELPERS,
+} from './refresh-policy';
 
 // table-keys imports module api files, which import the API client and
 // validate env at load. Neither is used here.
@@ -34,6 +40,9 @@ const KEY_LOOP = /for\s*\(\s*const\s+\w+\s+of\s+\[([\s\S]*?)\]\s*\)/g;
 const LITERAL_IN_LIST = /(?:^|[\s,])\[\s*'([^']+)'/g;
 const FACTORY_ROOT = /\ball:\s*\[\s*'([^']+)'/g;
 const QUERY_KEY = /queryKey:\s*\[\s*'([^']+)'/g;
+
+/** Names imported from another module: `import { useX, YPanel } from '@/modules/<name>/…'`. */
+const SHOWN_IMPORT = /import\s*\{([^}]*)\}\s*from\s*'@\/modules\/([^/']+)/g;
 
 interface Scan {
   /** root → files that define a query under it */
@@ -93,6 +102,34 @@ const liveRoots = new Set(
   Object.values(LIVE_TABLE_KEYS).flatMap((keys) => keys.map((k) => String(k[0]))),
 );
 
+/** `<page module>: <root>` for each on-open list whose hook or panel a live / polled
+ *  module shows. Master data and form look-ups are left out: nobody watches them. */
+function onOpenOnLivePages(withExceptions = false): string[] {
+  const rootsOf = new Map<string, string[]>();
+  for (const [root, files] of defined) {
+    for (const f of files) rootsOf.set(moduleOf(f), [...(rootsOf.get(moduleOf(f)) ?? []), root]);
+  }
+  const watched = (module: string): boolean =>
+    (rootsOf.get(module) ?? []).some((r) => (REFRESH_POLICY[r]?.mode ?? 'on-open') !== 'on-open');
+  const onOpenRoots = (module: string): string[] =>
+    [...new Set(rootsOf.get(module) ?? [])].filter((r) => {
+      const rule = REFRESH_POLICY[r];
+      if (rule?.mode !== 'on-open' || rule.why === MASTER || rule.why === LOOKUP) return false;
+      return withExceptions || !(r in READ_ON_OPEN_ON_LIVE_PAGES);
+    });
+  const out = new Set<string>();
+  for (const path of sourceFiles(SRC)) {
+    const page = moduleOf(relative(SRC, path).split(sep).join('/'));
+    if (!watched(page)) continue;
+    for (const m of readFileSync(path, 'utf8').matchAll(SHOWN_IMPORT)) {
+      if (!/\buse[A-Z]|Panel\b/.test(m[1] as string)) continue;
+      const from = `modules/${m[2]}`;
+      if (from !== page) for (const r of onOpenRoots(from)) out.add(`${page}: ${r}`);
+    }
+  }
+  return [...out].sort();
+}
+
 describe('refresh coverage (CLAUDE.md §22)', () => {
   it('finds the key factories (scan sanity)', () => {
     expect(defined.size).toBeGreaterThan(80);
@@ -137,5 +174,19 @@ describe('refresh coverage (CLAUDE.md §22)', () => {
       })
       .map(([root]) => root);
     expect(wrong).toEqual([]);
+  });
+
+  // 2027-01-01: the Job Card's Input / Available were declared "report, read on open"
+  // while the page around them was live, so a save left the old figures on screen.
+  it('a live page shows no data that is only read on open', () => {
+    expect(
+      onOpenOnLivePages(),
+      'make the list live / poll, or give the reason in READ_ON_OPEN_ON_LIVE_PAGES',
+    ).toEqual([]);
+  });
+
+  it('every exception is still in use and still read on open', () => {
+    const found = new Set(onOpenOnLivePages(true).map((v) => v.split(': ')[1]));
+    expect(Object.keys(READ_ON_OPEN_ON_LIVE_PAGES).filter((r) => !found.has(r))).toEqual([]);
   });
 });
