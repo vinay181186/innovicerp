@@ -59,7 +59,6 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   'sales-report': live('sales orders / production_orders / customer_dispatches'),
   'shop-floor': live('job_cards / jc_ops'),
   'so-documents': live('qc_documents (0227) / op_log (ADR-371)'),
-  'so-qc-status': live('qc_documents (0227) / op_log (ADR-371)'),
   'so-overview': live('sales orders + production'),
   'so-planning': live('production_orders / route_cards / sales_order_lines / purchase_requests'),
   'so-status': live('sales orders + production'),
@@ -151,6 +150,8 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   // ADR-337: always the figures of now; the page's Refresh button re-reads.
   'customer-jwso-status': onOpen(REPORT),
   'so-drawing-history': onOpen(LOOKUP),
+  'so-level-matrix': onOpen(REPORT),
+  'so-qc-status': onOpen(REPORT),
   'so-timeline': onOpen(REPORT),
   'stock-counts': onOpen('count sheets, one counter at a time'),
   'stock-valuation': onOpen(REPORT),
@@ -171,10 +172,12 @@ export const ROOTS_DEFINED_BY_HELPERS: readonly string[] = ['me', 'session'];
  *  (refresh-coverage.test.ts). Anything else on a live page must be live or poll. */
 export const READ_ON_OPEN_ON_LIVE_PAGES: Readonly<Record<string, string>> = {
   'activity-log': 'History tab: every save refreshes it on the PC that saved',
-  capa: 'the NC page only creates one; it shows no CAPA list',
   'day-log-pending-mine': 'only a save by that person changes it',
   'jwso-documents': 'files tab, no qty or status',
   // Open points: a change made on ANOTHER PC shows only when the page is opened again.
+  capa: 'open point — CAPA view on the NC page',
+  'so-level-matrix': 'open point — Level Matrix on the SO page and Preview',
+  'so-qc-status': 'open point — SO Status in QC Documents; live for reports and QC entries only',
   material: 'open point — Material panel on the Job Card and Assembly page',
   'stock-reservations': 'open point — reserved / free stock on planning and stock pages',
   'so-timeline': 'open point — stage dates on SO Status',
