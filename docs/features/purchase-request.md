@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R0                                                            |
-| **Live on main site** | 28-12-2026 04:10 PM, version 28f13d72                         |
+| **Latest Rev**        | R1                                                            |
+| **Live on main site** | 02-01-2027 10:53 AM, version 8c504127                         |
 | **Basis**             | 5 rules from the owner, 26 from the live code or live records |
 
 ## 1. Scope
@@ -18,21 +18,21 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Raising a PR
 
-| No. | Rule                                                                                                                                                                             | Source                           | Basis     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | --------- |
-| 1   | One PR is for one item and one Qty. A PR raised by hand needs a vendor, an item and a Qty above 0.                                                                               | `purchase-request.ts`            | Live code |
-| 2   | Raising a PR by hand needs the Entry right on Purchase Requests.                                                                                                                 | `purchase-requests/service.ts`   | Live code |
-| 3   | A PR raised by hand can point to an SO line, but not if that SO is a draft or cancelled.                                                                                         | ADR-235                          | Live code |
-| 4   | From Planning, "+ PR" works only on an SO line whose item Source is Buy. The Qty cannot be more than what is left to plan on the line. It needs the Entry right on Planning.     | ADR-171, ADR-185                 | Live code |
-| 5   | A Direct Purchase plan raises one PR for the Plan Qty. A JWSO plan cannot be Direct Purchase.                                                                                    | ADR-101                          | Live code |
-| 6   | A Full Outsource plan raises one Job Work PR for the Plan Qty and no material PR.                                                                                                | ADR-095                          | Live code |
-| 7   | When a Job Card is made, each OSP operation gets its own Job Work PR for the full Job Card Qty. Changing an operation to OSP later does the same.                                | ADR-085, ADR-182                 | Live code |
-| 8   | The balance of an in-house operation can be sent out on its own PR, up to the pending Qty not already covered by a PR. It needs Edit on Job Card and Entry on Purchase Requests. | `outsource-balance.ts`           | Live code |
-| 9   | A Buy or Outsource part of an SO line BOM gets its own PR, Qty = order Qty x Qty per set. The SO form has no BOM box on the line, so this does not happen from the screen.       | `bom-master/cascade.ts`, ADR-110 | Live code |
-| 10  | A Buy row on a Multi-Level Plan raises a PR for that row, never above its To Raise Qty.                                                                                          | ADR-225                          | Live code |
-| 11  | From the Store Reorder List, a PR is raised only when Available + On PO is below the Reorder Level and the item has no open PR.                                                  | ADR-193                          | Live code |
-| 12  | Customer's material can never be on a PR.                                                                                                                                        | ADR-203                          | Live code |
-| 13  | A decimal Qty is allowed only for KGS and MTR items.                                                                                                                             | `purchase-requests/service.ts`   | Live code |
+| No. | Rule                                                                                                                                                                                                                        | Source                           | Basis     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | --------- |
+| 1   | One PR is for one item and one Qty. A PR raised by hand needs a vendor, an item and a Qty above 0.                                                                                                                          | `purchase-request.ts`            | Live code |
+| 2   | Raising a PR by hand needs the Entry right on Purchase Requests.                                                                                                                                                            | `purchase-requests/service.ts`   | Live code |
+| 3   | A PR raised by hand can point to an SO line, but not if that SO is a draft or cancelled.                                                                                                                                    | ADR-235                          | Live code |
+| 4   | From Planning, "+ PR" works only on an SO line whose item Source is Buy. The Qty cannot be more than what is left to plan on the line. It needs the Entry right on Planning.                                                | ADR-171, ADR-185                 | Live code |
+| 5   | A Direct Purchase plan raises one PR for the Plan Qty, and its Required Date is the Planned End Date of the Plan. From BOM Planning the PR is made in the same save, with no vendor. A JWSO plan cannot be Direct Purchase. | ADR-375                          | Live code |
+| 6   | A Full Outsource plan raises one Job Work PR for the Plan Qty and no material PR.                                                                                                                                           | ADR-095                          | Live code |
+| 7   | When a Job Card is made, each OSP operation gets its own Job Work PR for the full Job Card Qty. Changing an operation to OSP later does the same.                                                                           | ADR-085, ADR-182                 | Live code |
+| 8   | The balance of an in-house operation can be sent out on its own PR, up to the pending Qty not already covered by a PR. It needs Edit on Job Card and Entry on Purchase Requests.                                            | `outsource-balance.ts`           | Live code |
+| 9   | A Buy or Outsource part of an SO line BOM gets its own PR, Qty = order Qty x Qty per set. The SO form has no BOM box on the line, so this does not happen from the screen.                                                  | `bom-master/cascade.ts`, ADR-110 | Live code |
+| 10  | A Buy row on a Multi-Level Plan raises a PR for that row, never above its To Raise Qty.                                                                                                                                     | ADR-225                          | Live code |
+| 11  | From the Store Reorder List, a PR is raised only when Available + On PO is below the Reorder Level and the item has no open PR.                                                                                             | ADR-193                          | Live code |
+| 12  | Customer's material can never be on a PR.                                                                                                                                                                                   | ADR-203                          | Live code |
+| 13  | A decimal Qty is allowed only for KGS and MTR items.                                                                                                                                                                        | `purchase-requests/service.ts`   | Live code |
 
 ### Kinds of PR
 
@@ -84,21 +84,23 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ## 3. Revision history
 
-| Rev | Live on main site (date, time, version) | What changed               | Replaced | Approved by          |
-| --- | --------------------------------------- | -------------------------- | -------- | -------------------- |
-| R0  | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28 | -        | Release by the owner |
+| Rev | Live on main site (date, time, version) | What changed                                                                                                                                       | Replaced                                                                                      | Approved by          |
+| --- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------- |
+| R0  | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 28                                                                                                                         | -                                                                                             | Release by the owner |
+| R1  | 02-01-2027 10:53 AM (8c504127)          | Rule 5 changed. All parts of an equipment BOM can be planned in one save, Buy parts with their PR, and Edit SO attaches a BOM made later. ADR-375. | A Direct Purchase plan raises one PR for the Plan Qty. A JWSO plan cannot be Direct Purchase. | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: corrected 9. The ERP did not change, so the Rev stays the same.
 
 ## 4. Old, not to be used
 
-| Old rule                                                              | Replaced by | Replaced on         |
-| --------------------------------------------------------------------- | ----------- | ------------------- |
-| A PR must be approved before a PO is made.                            | Rule 15     | 31-10-2026, ADR-262 |
-| The person who raised a PR may approve it.                            | Rule 15     | 31-10-2026, ADR-262 |
-| Cancelling a PR needs approval.                                       | Rule 23     | 31-10-2026, ADR-262 |
-| Short Close of a PR needs the Approve right.                          | Rule 27     | 31-10-2026, ADR-262 |
-| One PR goes on one PO only, whatever Qty the PO takes.                | Rule 17     | 07-09-2026, ADR-152 |
-| Cancelling a PR leaves its Job Card operation blocked.                | Rule 25     | 04-08-2026, ADR-101 |
-| A Full Outsource plan also raises a PR for the material.              | Rule 6      | 03-08-2026, ADR-095 |
-| A Job Work PR takes the Plan Qty, even when the Job Card is for less. | Rule 7      | 24-09-2026, ADR-182 |
+| Old rule                                                                                      | Replaced by | Replaced on         |
+| --------------------------------------------------------------------------------------------- | ----------- | ------------------- |
+| A Direct Purchase plan raises one PR for the Plan Qty. A JWSO plan cannot be Direct Purchase. | Rule 5      | 02-01-2027, ADR-375 |
+| A PR must be approved before a PO is made.                                                    | Rule 15     | 31-10-2026, ADR-262 |
+| The person who raised a PR may approve it.                                                    | Rule 15     | 31-10-2026, ADR-262 |
+| Cancelling a PR needs approval.                                                               | Rule 23     | 31-10-2026, ADR-262 |
+| Short Close of a PR needs the Approve right.                                                  | Rule 27     | 31-10-2026, ADR-262 |
+| One PR goes on one PO only, whatever Qty the PO takes.                                        | Rule 17     | 07-09-2026, ADR-152 |
+| Cancelling a PR leaves its Job Card operation blocked.                                        | Rule 25     | 04-08-2026, ADR-101 |
+| A Full Outsource plan also raises a PR for the material.                                      | Rule 6      | 03-08-2026, ADR-095 |
+| A Job Work PR takes the Plan Qty, even when the Job Card is for less.                         | Rule 7      | 24-09-2026, ADR-182 |

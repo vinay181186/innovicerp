@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R3                                                            |
-| **Live on main site** | 31-12-2026 07:43 PM, version 60d28f46                         |
+| **Latest Rev**        | R4                                                            |
+| **Live on main site** | 02-01-2027 10:53 AM, version 8c504127                         |
 | **Basis**             | 1 rules from the owner, 42 from the live code or live records |
 
 ## 1. Scope
@@ -19,16 +19,16 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Making a Plan
 
-| No. | Rule                                                                                                                                | Source            | Basis     |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- | --------- |
-| 1   | A Plan is made on an SO or JWSO line. It holds Qty, dates and raw material. The operations come from the Route Card.                | ADR-170           | Live code |
-| 2   | A normal Plan is Planned as soon as it is saved, with no approval. A Full Outsource or Buy part Plan starts as In Planning.         | ADR-170           | Live code |
-| 3   | A Buy item on an SO line is not planned. A PR is raised from the line, for not more than the Qty still to plan.                     | ADR-171           | Live code |
-| 4   | Plan Qty cannot be more than the line Qty still to plan. Other Plans, and Job Cards raised directly on the line, are counted first. | ADR-185           | Live code |
-| 5   | No Plan on a draft or cancelled SO, on an SO line closed short, or on a JWSO line that is not open.                                 | ADR-185, 196, 235 | Live code |
-| 6   | A part supplied by the customer is never planned.                                                                                   | ADR-307           | Live code |
-| 7   | A Plan takes the Drawing Rev of its order line or BOM line. An Obsolete Rev is refused; Verified and Unverified are allowed.        | ADR-323           | Live code |
-| 8   | One order line uses either a Multi-Level Plan or normal Plans, never both.                                                          | ADR-225           | Live code |
+| No. | Rule                                                                                                                                                                                      | Source            | Basis     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | --------- |
+| 1   | A Plan is made on an SO or JWSO line. It holds Qty, dates and raw material. The operations come from the Route Card.                                                                      | ADR-170           | Live code |
+| 2   | A normal Plan is Planned as soon as it is saved, with no approval. A Full Outsource Plan starts as In Planning. A Buy part Plan made in BOM Planning is saved as PR Created, with its PR. | ADR-375           | Live code |
+| 3   | A Buy item on an SO line is not planned. A PR is raised from the line, for not more than the Qty still to plan.                                                                           | ADR-171           | Live code |
+| 4   | Plan Qty cannot be more than the line Qty still to plan. Other Plans, and Job Cards raised directly on the line, are counted first.                                                       | ADR-185           | Live code |
+| 5   | No Plan on a draft or cancelled SO, on an SO line closed short, or on a JWSO line that is not open.                                                                                       | ADR-185, 196, 235 | Live code |
+| 6   | A part supplied by the customer is never planned.                                                                                                                                         | ADR-307           | Live code |
+| 7   | A Plan takes the Drawing Rev of its order line or BOM line. An Obsolete Rev is refused; Verified and Unverified are allowed.                                                              | ADR-323           | Live code |
+| 8   | One order line uses either a Multi-Level Plan or normal Plans, never both.                                                                                                                | ADR-225           | Live code |
 
 ### Equipment and BOM parts
 
@@ -67,11 +67,11 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Full Outsource and Buy part Plans
 
-| No. | Rule                                                                                                                                            | Source             | Basis     |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------- |
-| 23  | A Full Outsource Plan needs a vendor and a process. It makes one Job Card with one OSP operation and one PR. No separate material PR is raised. | ADR-077, 095       | Live code |
-| 24  | A Buy part Plan needs a vendor and makes one PR. It is not allowed on a JWSO.                                                                   | `plans/service.ts` | Live code |
-| 25  | If the PR or the Job Card made from such a Plan is cancelled, the Plan goes back to Planned.                                                    | ADR-324            | Live code |
+| No. | Rule                                                                                                                                                                          | Source       | Basis     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | --------- |
+| 23  | A Full Outsource Plan needs a vendor and a process. It makes one Job Card with one OSP operation and one PR. No separate material PR is raised.                               | ADR-077, 095 | Live code |
+| 24  | A Buy part Plan makes one PR. In BOM Planning the Plan and the PR are made in the same save with no vendor; Purchase picks the vendor on the PO. It is not allowed on a JWSO. | ADR-375      | Live code |
+| 25  | If the PR or the Job Card made from such a Plan is cancelled, the Plan goes back to Planned.                                                                                  | ADR-324      | Live code |
 
 ### Cancel and delete
 
@@ -84,9 +84,9 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 
 ### Rights
 
-| No. | Rule                                                                                                                                                                                                | Source       | Basis     |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | --------- |
-| 30  | On the SO/JWSO Planning page: Entry makes a Plan or PR, Edit changes a Plan, Advance marks it Planned and makes the Job Card or PR of a Full Outsource or Buy part Plan, Approve approves a cancel. | ADR-231, 235 | Live code |
+| No. | Rule                                                                                                                                                                                                                                                 | Source  | Basis     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| 30  | On the SO/JWSO Planning page: Entry makes a Plan or PR, also the PR of a Buy part in BOM Planning. Edit changes a Plan, Advance marks it Planned and makes the Job Card or PR of a saved Full Outsource or Buy part Plan, Approve approves a cancel. | ADR-375 | Live code |
 
 ### Added from the check of all decisions, 29-12-2026
 
@@ -110,26 +110,33 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | 47  | Cancel Plans on the Planning page of an order cancels the ticked Plans with one reason, at most 200 in one save. It needs both the Edit and the Approve right. All are cancelled or none, and every refused Plan is named with its reason. | ADR-373 | Live code |
 | 48  | Each Plan cancelled together with others still has its own cancel request and its own Activity Log entry.                                                                                                                                  | ADR-373 | Live code |
 | 49  | Cancelling a Plan on a line closed short does not put its qty back to To Plan.                                                                                                                                                             | ADR-373 | Live code |
+| 50  | BOM Planning fills every part with its full qty still to plan. Free stock is shown and not taken off. A part planned for some of its qty can be planned again for the balance.                                                             | ADR-375 | Live code |
+| 51  | BOM Planning has one tick for all parts, All Make and All Buy. One save takes at most 500 Plans. All are saved or none, and every refused part is named with its reason.                                                                   | ADR-375 | Live code |
+| 52  | In BOM Planning the planned dates, Customer Dispatch Date and Remarks are typed once for all parts. Planned End Date has to be typed.                                                                                                      | ADR-375 | Live code |
 
 ## 3. Revision history
 
-| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                               | Replaced | Approved by          |
-| ------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------- |
-| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30.                                                                                                                                                                                | -        | Release by the owner |
-| R1     | 31-12-2026 03:21 PM (7dd52ead)          | Rule 44 new, Rule 45 new, Rule 46 new. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369.                                                                     | -        | Release by the owner |
-| R2     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.                                                                                         | -        | Release by the owner |
-| R3     | 31-12-2026 07:43 PM (60d28f46)          | Rule 47 new, Rule 48 new, Rule 49 new. Many Plans of one SO or JWSO can be cancelled in one save from the Planning page, and no PRO can be made from a Plan whose cancel is waiting for approval. ADR-373. | -        | Release by the owner |
+| Rev    | Live on main site (date, time, version) | What changed                                                                                                                                                                                                                | Replaced                                                                                                                                                                                                                                                                                                                                                                                                      | Approved by          |
+| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **R0** | 28-12-2026 04:10 PM (28f13d72)          | First issue: rules 1 to 30.                                                                                                                                                                                                 | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
+| R1     | 31-12-2026 03:21 PM (7dd52ead)          | Rule 44 new, Rule 45 new, Rule 46 new. All pending lines of one SO or JWSO can be planned in one save from the Planning page. ADR-369.                                                                                      | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
+| R2     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.                                                                                                          | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
+| R3     | 31-12-2026 07:43 PM (60d28f46)          | Rule 47 new, Rule 48 new, Rule 49 new. Many Plans of one SO or JWSO can be cancelled in one save from the Planning page, and no PRO can be made from a Plan whose cancel is waiting for approval. ADR-373.                  | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
+| R4     | 02-01-2027 10:53 AM (8c504127)          | Rule 2 changed, Rule 24 changed, Rule 30 changed, Rule 50 new, Rule 51 new, Rule 52 new. All parts of an equipment BOM can be planned in one save, Buy parts with their PR, and Edit SO attaches a BOM made later. ADR-375. | A normal Plan is Planned as soon as it is saved, with no approval. A Full Outsource or Buy part Plan starts as In Planning. A Buy part Plan needs a vendor and makes one PR. It is not allowed on a JWSO. On the SO/JWSO Planning page: Entry makes a Plan or PR, Edit changes a Plan, Advance marks it Planned and makes the Job Card or PR of a Full Outsource or Buy part Plan, Approve approves a cancel. | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31. The ERP did not change, so the Rev stays the same.
 
 ## 4. Old, not to be used
 
-| Old rule                                                                              | Replaced by | Replaced on         |
-| ------------------------------------------------------------------------------------- | ----------- | ------------------- |
-| The Plan carried its own operations, and Execute on the Plan made the Job Card.       | Rule 1      | 17-09-2026, ADR-170 |
-| A Buy item was planned as a Direct Purchase Plan.                                     | Rule 3      | 17-09-2026, ADR-171 |
-| A Full Outsource Plan also raised a material PR.                                      | Rule 23     | 03-08-2026, ADR-095 |
-| A BOM part Plan was limited by the Qty of the order line.                             | Rule 10     | 06-08-2026, ADR-107 |
-| One Plan could have only one PRO.                                                     | Rule 15     | 24-09-2026, ADR-182 |
-| A Short Closed PRO gave its whole Qty back to the Plan, even pieces already in stock. | Rule 15     | 26-09-2026, ADR-184 |
-| The Drawing Rev of a line could never go backwards.                                   | Rule 22     | 24-12-2026, ADR-352 |
+| Old rule                                                                                                                                                                                            | Replaced by | Replaced on         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------- |
+| A normal Plan is Planned as soon as it is saved, with no approval. A Full Outsource or Buy part Plan starts as In Planning.                                                                         | Rule 2      | 02-01-2027, ADR-375 |
+| A Buy part Plan needs a vendor and makes one PR. It is not allowed on a JWSO.                                                                                                                       | Rule 24     | 02-01-2027, ADR-375 |
+| On the SO/JWSO Planning page: Entry makes a Plan or PR, Edit changes a Plan, Advance marks it Planned and makes the Job Card or PR of a Full Outsource or Buy part Plan, Approve approves a cancel. | Rule 30     | 02-01-2027, ADR-375 |
+| The Plan carried its own operations, and Execute on the Plan made the Job Card.                                                                                                                     | Rule 1      | 17-09-2026, ADR-170 |
+| A Buy item was planned as a Direct Purchase Plan.                                                                                                                                                   | Rule 3      | 17-09-2026, ADR-171 |
+| A Full Outsource Plan also raised a material PR.                                                                                                                                                    | Rule 23     | 03-08-2026, ADR-095 |
+| A BOM part Plan was limited by the Qty of the order line.                                                                                                                                           | Rule 10     | 06-08-2026, ADR-107 |
+| One Plan could have only one PRO.                                                                                                                                                                   | Rule 15     | 24-09-2026, ADR-182 |
+| A Short Closed PRO gave its whole Qty back to the Plan, even pieces already in stock.                                                                                                               | Rule 15     | 26-09-2026, ADR-184 |
+| The Drawing Rev of a line could never go backwards.                                                                                                                                                 | Rule 22     | 24-12-2026, ADR-352 |
