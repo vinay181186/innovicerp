@@ -33,15 +33,15 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Plan                             | `plan.md`                 | R4  | 52    | 1              |
 | Route Card                       | `route-card.md`           | R1  | 40    | 8              |
 | Production Order (PRO)           | `production-order.md`     | R2  | 35    | 2              |
-| Job Card                         | `job-card.md`             | R3  | 63    | 3              |
+| Job Card                         | `job-card.md`             | R4  | 64    | 4              |
 | Purchase Request (PR)            | `purchase-request.md`     | R1  | 31    | 5              |
 | Purchase Order (PO)              | `purchase-order.md`       | R3  | 43    | 8              |
 | Delivery Challan (DC, to vendor) | `delivery-challan.md`     | R0  | 36    | 4              |
 | Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R4  | 33    | 7              |
 | Party GRN and Customer Material  | `party-grn.md`            | R2  | 33    | 9              |
 | Incoming QC                      | `incoming-qc.md`          | R3  | 34    | 5              |
-| In-process QC and TPI            | `in-process-qc.md`        | R5  | 37    | 5              |
-| Non-Conformance (NC)             | `non-conformance.md`      | R1  | 37    | 4              |
+| In-process QC and TPI            | `in-process-qc.md`        | R6  | 37    | 5              |
+| Non-Conformance (NC)             | `non-conformance.md`      | R2  | 37    | 4              |
 | Store Issue and Stock            | `store-issue.md`          | R1  | 36    | 6              |
 | Customer Dispatch                | `customer-dispatch.md`    | R1  | 33    | 2              |
 | Invoice                          | `invoice.md`              | R2  | 34    | 4              |
