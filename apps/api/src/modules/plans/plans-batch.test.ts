@@ -4,7 +4,7 @@
 // NOTE: like every api integration test this writes to the database DATABASE_URL
 // points at — TEST only, never production (house rules).
 
-import { createPlanInputSchema, type CreatePlanInput } from '@innovic/shared';
+import { createPlanInputSchema, PR_VENDOR_TBD, type CreatePlanInput } from '@innovic/shared';
 import { eq, inArray, like, or } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../../db/client';
@@ -19,22 +19,26 @@ import {
   mlBoms,
   mlPlans,
   plans,
+  purchaseRequests,
   salesOrderLines,
   salesOrders,
   users,
 } from '../../db/schema';
 import type { AuthContext } from '../../db/with-user-context';
 import { type AppError, ConflictError, ValidationError } from '../../lib/errors';
+import { getPlanningBom } from '../so-planning/service';
 import { createPlansBatch } from './service';
 
 const P = 'TPLB-';
 const ADMIN_EMAIL = 'innovic.technology@gmail.com';
 const ITEM = `${P}ITM`;
 const PART = `${P}PART`;
+const BUY = `${P}BUY`;
 
 let admin: AuthContext;
 let itemId: string;
 let partId: string;
+let buyId: string;
 let bomId: string;
 let equipmentLineId: string;
 /** SO lines 1-6 (qty 10): 5 = Obsolete Rev, 6 = live Multi-Level Plan. */
@@ -52,9 +56,22 @@ async function deletePlansOnLines(soLineIds: string[], jwLineIds: string[]): Pro
       .from(plans)
       .where(or(inArray(plans.soLineId, soLineIds), inArray(plans.jwLineId, jwLineIds)))
   ).map((r) => r.id);
-  if (ids.length === 0) return;
-  await db.delete(plans).where(inArray(plans.id, ids));
-  await db.delete(activityLog).where(inArray(activityLog.entityId, ids));
+  // The PRs of Buy part plans hang on the same SO lines. Plans first: dp_pr_id
+  // points at the PR.
+  const prIds = (
+    await db
+      .select({ id: purchaseRequests.id })
+      .from(purchaseRequests)
+      .where(inArray(purchaseRequests.sourceSoLineId, soLineIds))
+  ).map((r) => r.id);
+  if (ids.length > 0) await db.delete(plans).where(inArray(plans.id, ids));
+  if (prIds.length > 0) {
+    await db.delete(purchaseRequests).where(inArray(purchaseRequests.id, prIds));
+  }
+  const logged = [...ids, ...prIds];
+  if (logged.length > 0) {
+    await db.delete(activityLog).where(inArray(activityLog.entityId, logged));
+  }
 }
 
 async function cleanup(): Promise<void> {
@@ -117,6 +134,7 @@ beforeAll(async () => {
     )[0]!.id;
   itemId = await item(ITEM);
   partId = await item(PART);
+  buyId = await item(BUY);
   const machineId = await item(`${P}MACHINE`);
   const obsoleteRev = (
     await db
@@ -131,14 +149,24 @@ beforeAll(async () => {
       .values({ ...who, bomNo: `${P}BOM`, bomName: 'Machine', parentItemId: machineId })
       .returning({ id: bomMasters.id })
   )[0]!.id;
-  await db.insert(bomMasterLines).values({
-    ...who,
-    bomMasterId: bomId,
-    lineNo: 1,
-    childItemId: partId,
-    qtyPerSet: '1',
-    bomType: 'manufacture',
-  });
+  await db.insert(bomMasterLines).values([
+    {
+      ...who,
+      bomMasterId: bomId,
+      lineNo: 1,
+      childItemId: partId,
+      qtyPerSet: '1',
+      bomType: 'manufacture',
+    },
+    {
+      ...who,
+      bomMasterId: bomId,
+      lineNo: 2,
+      childItemId: buyId,
+      qtyPerSet: '2',
+      bomType: 'purchase',
+    },
+  ]);
 
   const so = async (
     code: string,
@@ -185,6 +213,7 @@ beforeAll(async () => {
         itemId: machineId,
         partName: 'Machine',
         orderQty: 10,
+        dueDate: '2026-12-31',
         status: 'open',
       })
       .returning({ id: salesOrderLines.id })
@@ -261,8 +290,35 @@ const stored = () =>
     .from(plans)
     .where(or(inArray(plans.soLineId, ourSoLineIds()), inArray(plans.jwLineId, ourJwLineIds())));
 
-const refusal = (input: CreatePlanInput[]): Promise<AppError> =>
-  createPlansBatch({ plans: input }, admin).then(
+/** A Make part (need 10) and a Buy part (need 20) of the equipment line. */
+const makePart = (planQty: number): CreatePlanInput =>
+  plan(1, planQty, {
+    soLineId: equipmentLineId,
+    itemId: partId,
+    itemCodeText: PART,
+    bomMasterId: bomId,
+    bomChildCode: PART,
+  });
+const buyPart = (planQty: number): CreatePlanInput =>
+  plan(1, planQty, {
+    planType: 'direct_purchase',
+    opsSource: 'plan',
+    soLineId: equipmentLineId,
+    itemId: buyId,
+    itemCodeText: BUY,
+    bomMasterId: bomId,
+    bomChildCode: BUY,
+    dpVendorCodeText: PR_VENDOR_TBD,
+    plannedEndDate: '2026-12-15',
+  });
+const storedPrs = () =>
+  db
+    .select()
+    .from(purchaseRequests)
+    .where(inArray(purchaseRequests.sourceSoLineId, ourSoLineIds()));
+
+const refusal = (input: CreatePlanInput[], raiseBuyPartPrs = false): Promise<AppError> =>
+  createPlansBatch({ plans: input, raiseBuyPartPrs }, admin).then(
     () => {
       throw new Error('The batch was not refused');
     },
@@ -358,5 +414,93 @@ describe('createPlansBatch (ADR-369)', () => {
     expect(e.message.startsWith(`${PART}: `)).toBe(true);
     expect(e.message.endsWith(' Nothing was saved.')).toBe(true);
     expect(await stored()).toEqual([]);
+  });
+});
+
+describe('createPlansBatch — BOM parts with their PRs (ADR-375)', () => {
+  it('raiseBuyPartPrs: the Buy part gets its plan and a linked PR, the Make part only a plan', async () => {
+    const res = await createPlansBatch(
+      { plans: [makePart(10), buyPart(20)], raiseBuyPartPrs: true },
+      admin,
+    );
+    const [make, buy] = res.plans;
+    expect(make).toMatchObject({ planStatus: 'planned', dpPrId: null });
+    expect(buy).toMatchObject({ planStatus: 'pr_created', planQty: 20 });
+    const prs = await storedPrs();
+    expect(prs).toHaveLength(1);
+    expect(prs[0]).toMatchObject({
+      id: buy!.dpPrId,
+      status: 'open',
+      prType: 'standard',
+      itemId: buyId,
+      requiredDate: '2026-12-15',
+      sourceSoLineId: equipmentLineId,
+      vendorId: null,
+      vendorCodeText: PR_VENDOR_TBD,
+    });
+    expect(Number(prs[0]!.qty)).toBe(20);
+    expect(res.prCodes).toEqual([prs[0]!.code]);
+  });
+
+  it('without the flag the Buy part plan is only In Planning, with no PR', async () => {
+    const res = await createPlansBatch({ plans: [buyPart(20)] }, admin);
+    expect(res.prCodes).toEqual([]);
+    expect(res.plans[0]).toMatchObject({ planStatus: 'in_planning', dpPrId: null });
+    expect(await storedPrs()).toEqual([]);
+  });
+
+  it('a bad part takes back the good Buy part: no plan and no PR', async () => {
+    const e = await refusal([buyPart(20), makePart(11)], true);
+    expect(e.message.startsWith(`${PART}: `)).toBe(true);
+    expect(e.details).toHaveLength(1);
+    expect(await stored()).toEqual([]);
+    expect(await storedPrs()).toEqual([]);
+  });
+
+  it('two saves of the same Buy part at once: one plan, one PR', async () => {
+    const save = () => createPlansBatch({ plans: [buyPart(20)], raiseBuyPartPrs: true }, admin);
+    const results = await Promise.allSettled([save(), save()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await stored()).toHaveLength(1);
+    expect(await storedPrs()).toHaveLength(1);
+  });
+
+  it('a part on a cancelled order, or not in the BOM any more, is refused', async () => {
+    const setStatus = (status: 'open' | 'cancelled') =>
+      db
+        .update(salesOrders)
+        .set({ status })
+        .where(eq(salesOrders.code, `${P}EQ`));
+    await setStatus('cancelled');
+    try {
+      const e = await refusal([buyPart(20)], true);
+      expect(e.message).toContain('is cancelled');
+    } finally {
+      await setStatus('open');
+    }
+    const gone = await refusal([{ ...buyPart(20), bomChildCode: `${P}GONE` }], true);
+    expect(gone.message).toContain('is not in the BOM any more');
+    expect(await stored()).toEqual([]);
+    expect(await storedPrs()).toEqual([]);
+  });
+
+  it('the BOM read gives what is still to plan, and that is the cap', async () => {
+    const read = async () => {
+      const bom = await getPlanningBom(equipmentLineId, admin);
+      return { bom, part: bom.children.find((c) => c.childItemCode === PART)! };
+    };
+    const before = await read();
+    expect(before.bom.dueDate).toBe('2026-12-31');
+    expect(before.part).toMatchObject({ availableQty: 0, plannedQty: 0, toPlanQty: 10 });
+
+    await createPlansBatch({ plans: [makePart(4)] }, admin);
+    expect((await read()).part).toMatchObject({ plannedQty: 4, toPlanQty: 6 });
+    expect((await refusal([makePart(7)])).message).toContain('Pending to Plan (6)');
+
+    // A second plan: both are counted, and the newest one is shown.
+    const { plans: second } = await createPlansBatch({ plans: [makePart(6)] }, admin);
+    const after = (await read()).part;
+    expect(after).toMatchObject({ plannedQty: 10, toPlanQty: 0 });
+    expect(after.existingPlan?.id).toBe(second[0]!.id);
   });
 });
