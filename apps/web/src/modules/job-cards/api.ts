@@ -22,6 +22,7 @@ import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
 import { activityLogKeys } from '@/modules/activity-log/api';
 import { approvalsKeys } from '@/modules/approvals/api';
 import { documentEditsKeys } from '@/modules/document-edits/api';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { routeCardsKeys } from '@/modules/route-cards/api';
 
 /** ADR-235 — `includeCancelled` is optional for callers (the shared schema's
@@ -262,6 +263,8 @@ export function useUpdateJobCard(id: string) {
         return;
       }
       qc.setQueryData(jobCardsKeys.detail(id), updated);
+      // A new order or a new operation moves every Input / Available on the card.
+      void qc.invalidateQueries({ queryKey: flowViewsKeys.all });
     },
   });
 }

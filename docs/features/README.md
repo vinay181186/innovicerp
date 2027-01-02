@@ -25,16 +25,16 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 
 | Feature                          | File                      | Rev | Rules | From the owner |
 | -------------------------------- | ------------------------- | --- | ----- | -------------- |
-| Sales Order (SO)                 | `sales-order.md`          | R2  | 47    | 10             |
+| Sales Order (SO)                 | `sales-order.md`          | R3  | 48    | 10             |
 | Job Work Sales Order (JWSO)      | `job-work-sales-order.md` | R2  | 36    | 8              |
 | Item Master                      | `item-master.md`          | R1  | 31    | 6              |
 | Drawing and Rev                  | `drawing-revision.md`     | R1  | 39    | 9              |
-| BOM and Assembly                 | `bom-assembly.md`         | R2  | 38    | 6              |
-| Plan                             | `plan.md`                 | R3  | 49    | 1              |
+| BOM and Assembly                 | `bom-assembly.md`         | R3  | 38    | 6              |
+| Plan                             | `plan.md`                 | R4  | 52    | 1              |
 | Route Card                       | `route-card.md`           | R1  | 40    | 8              |
 | Production Order (PRO)           | `production-order.md`     | R2  | 35    | 2              |
 | Job Card                         | `job-card.md`             | R3  | 63    | 3              |
-| Purchase Request (PR)            | `purchase-request.md`     | R0  | 31    | 5              |
+| Purchase Request (PR)            | `purchase-request.md`     | R1  | 31    | 5              |
 | Purchase Order (PO)              | `purchase-order.md`       | R3  | 43    | 8              |
 | Delivery Challan (DC, to vendor) | `delivery-challan.md`     | R0  | 36    | 4              |
 | Goods Receipt Note (GRN)         | `goods-receipt-note.md`   | R4  | 33    | 7              |

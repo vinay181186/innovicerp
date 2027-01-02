@@ -47,6 +47,7 @@ import { opLogKeys } from '@/modules/op-log/api';
 import { qcCommandKeys } from '@/modules/qc-command/api';
 import { QC_ENTRY_REPORT_VIEWS } from '@/modules/qc-documents/api';
 import { qcHistoryKeys } from '@/modules/qc-history/api';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { shopFloorKeys } from '@/modules/shop-floor/api';
 
 export const opEntryKeys = {
@@ -140,6 +141,7 @@ interface OptimisticContext {
  *  instead of waiting on the global staleTime / the queue's 60s interval. */
 function invalidateProductionViews(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: jobCardsKeys.all });
+  void qc.invalidateQueries({ queryKey: flowViewsKeys.all });
   void qc.invalidateQueries({ queryKey: jobQueueKeys.all });
   void qc.invalidateQueries({ queryKey: jcOpsBoardKeys.all });
   // The Live Operations Board's "By Machine" tab reads /shop-floor, a separate

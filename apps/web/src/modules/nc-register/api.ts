@@ -23,6 +23,7 @@ import { opEntryKeys } from '@/modules/op-entry/api';
 import { soPlanningKeys } from '@/modules/so-planning/api';
 import { apiFetch } from '@/lib/api';
 import { type SaveKey, withSaveKey } from '@/lib/use-save-key';
+import { flowViewsKeys } from '@/modules/flow-views/api';
 import { activityLogKeys } from '@/modules/activity-log/api';
 
 export const ncRegisterKeys = {
@@ -240,6 +241,7 @@ function useInvalidateNcCascadeMany() {
     void qc.invalidateQueries({ queryKey: activityLogKeys.all });
     for (const [ncId, nc] of ncs) qc.setQueryData(ncRegisterKeys.detail(ncId), nc);
     void qc.invalidateQueries({ queryKey: jobCardsKeys.all });
+    void qc.invalidateQueries({ queryKey: flowViewsKeys.all });
     // Prefix of every `opEntryKeys.jcOps(q)` key, whatever the query was.
     void qc.invalidateQueries({ queryKey: [...opEntryKeys.all, 'jc-ops'] });
     void qc.invalidateQueries({ queryKey: deliveryChallansKeys.all });

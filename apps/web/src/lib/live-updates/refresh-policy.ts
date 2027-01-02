@@ -20,9 +20,9 @@ const live = (why: string): RefreshRule => ({ mode: 'live', why });
 const poll = (why: string): RefreshRule => ({ mode: 'poll', why });
 const onOpen = (why: string): RefreshRule => ({ mode: 'on-open', why });
 
-const MASTER = 'master data — changes rarely; open/focus is enough';
+export const MASTER = 'master data — changes rarely; open/focus is enough';
 const REPORT = 'report / analysis read on demand';
-const LOOKUP = 'look-up for one form, re-read when the form opens';
+export const LOOKUP = 'look-up for one form, re-read when the form opens';
 
 export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   // ── Live (LIVE_TABLE_KEYS) ──
@@ -34,6 +34,7 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   'day-log-pending-mine': onOpen('banner on every page; only a save by that person changes it'),
   'delivery-challans': live('delivery_challans (0227)'),
   'document-edits': live('document_edit_requests'),
+  'flow-views': live('jc_ops / op_log / delivery_challans / GRN / PO lines / nc_register'),
   'goods-receipt-notes': live('goods_receipt_notes'),
   'incoming-qc': live('goods_receipt_notes / purchase_order_lines'),
   'jc-ops-board': live('jc_ops / op_log'),
@@ -110,7 +111,6 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   'cost-centers': onOpen(MASTER),
   'daily-task-reports': onOpen(REPORT),
   'doc-number': onOpen(LOOKUP),
-  'flow-views': onOpen(REPORT),
   'global-search': onOpen(LOOKUP),
   instruments: onOpen(MASTER),
   'item-image': onOpen(LOOKUP),
@@ -150,6 +150,7 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
   // ADR-337: always the figures of now; the page's Refresh button re-reads.
   'customer-jwso-status': onOpen(REPORT),
   'so-drawing-history': onOpen(LOOKUP),
+  'so-level-matrix': onOpen(REPORT),
   'so-qc-status': onOpen(REPORT),
   'so-timeline': onOpen(REPORT),
   'stock-counts': onOpen('count sheets, one counter at a time'),
@@ -166,3 +167,18 @@ export const REFRESH_POLICY: Readonly<Record<string, RefreshRule>> = {
 /** Roots built by helpers the scan cannot see as a literal (`['me', …]`,
  *  `sessionQueryKey`). Kept here so the test knows they are real. */
 export const ROOTS_DEFINED_BY_HELPERS: readonly string[] = ['me', 'session'];
+
+/** On-open lists that a live page shows on purpose, each with its reason
+ *  (refresh-coverage.test.ts). Anything else on a live page must be live or poll. */
+export const READ_ON_OPEN_ON_LIVE_PAGES: Readonly<Record<string, string>> = {
+  'activity-log': 'History tab: every save refreshes it on the PC that saved',
+  'day-log-pending-mine': 'only a save by that person changes it',
+  'jwso-documents': 'files tab, no qty or status',
+  // Open points: a change made on ANOTHER PC shows only when the page is opened again.
+  capa: 'open point — CAPA view on the NC page',
+  'so-level-matrix': 'open point — Level Matrix on the SO page and Preview',
+  'so-qc-status': 'open point — SO Status in QC Documents; live for reports and QC entries only',
+  material: 'open point — Material panel on the Job Card and Assembly page',
+  'stock-reservations': 'open point — reserved / free stock on planning and stock pages',
+  'so-timeline': 'open point — stage dates on SO Status',
+};
