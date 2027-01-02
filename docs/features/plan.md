@@ -2,8 +2,8 @@
 
 |                       |                                                               |
 | --------------------- | ------------------------------------------------------------- |
-| **Latest Rev**        | R4                                                            |
-| **Live on main site** | 02-01-2027 10:53 AM, version 8c504127                         |
+| **Latest Rev**        | R5                                                            |
+| **Live on main site** | 02-01-2027 02:46 PM, version 519a5246                         |
 | **Basis**             | 1 rules from the owner, 42 from the live code or live records |
 
 ## 1. Scope
@@ -123,6 +123,7 @@ A rule number never changes. A new rule takes the next free number, so numbers m
 | R2     | 31-12-2026 06:46 PM (37be34c9)          | No rule changed. An Obsolete Drawing Rev can be brought back, and an order can no longer be saved on one. ADR-370.                                                                                                          | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
 | R3     | 31-12-2026 07:43 PM (60d28f46)          | Rule 47 new, Rule 48 new, Rule 49 new. Many Plans of one SO or JWSO can be cancelled in one save from the Planning page, and no PRO can be made from a Plan whose cancel is waiting for approval. ADR-373.                  | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
 | R4     | 02-01-2027 10:53 AM (8c504127)          | Rule 2 changed, Rule 24 changed, Rule 30 changed, Rule 50 new, Rule 51 new, Rule 52 new. All parts of an equipment BOM can be planned in one save, Buy parts with their PR, and Edit SO attaches a BOM made later. ADR-375. | A normal Plan is Planned as soon as it is saved, with no approval. A Full Outsource or Buy part Plan starts as In Planning. A Buy part Plan needs a vendor and makes one PR. It is not allowed on a JWSO. On the SO/JWSO Planning page: Entry makes a Plan or PR, Edit changes a Plan, Advance marks it Planned and makes the Job Card or PR of a Full Outsource or Buy part Plan, Approve approves a cancel. | Release by the owner |
+| R5     | 02-01-2027 02:46 PM (519a5246)          | No rule changed. In Plan All Pending, a save that got no answer can be sent again without planning a line twice.                                                                                                            | -                                                                                                                                                                                                                                                                                                                                                                                                             | Release by the owner |
 
 **Checked again on 28-12-2026** against `CLAUDE.md`, the decision log and the live code: added 31. The ERP did not change, so the Rev stays the same.
 

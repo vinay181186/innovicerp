@@ -30,7 +30,7 @@ Open questions go in `Open-Questions.xlsx`, not in the file. Copy `job-card.md` 
 | Item Master                      | `item-master.md`          | R1  | 31    | 6              |
 | Drawing and Rev                  | `drawing-revision.md`     | R1  | 39    | 9              |
 | BOM and Assembly                 | `bom-assembly.md`         | R3  | 38    | 6              |
-| Plan                             | `plan.md`                 | R4  | 52    | 1              |
+| Plan                             | `plan.md`                 | R5  | 52    | 1              |
 | Route Card                       | `route-card.md`           | R1  | 40    | 8              |
 | Production Order (PRO)           | `production-order.md`     | R2  | 35    | 2              |
 | Job Card                         | `job-card.md`             | R4  | 64    | 4              |
