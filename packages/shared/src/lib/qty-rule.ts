@@ -31,6 +31,12 @@ export function roundQty(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
+/** A BOM part's need in whole pieces, rounded up (ADR-375). The slack keeps
+ *  0.55 x 100 = 55.00000000000001 at 55. The box, the BOM read and the cap use it. */
+export function wholePieces(need: number): number {
+  return Math.ceil(need - 1e-9);
+}
+
 /** True when `n` has no more than 3 decimal places. */
 export function hasQtyPrecision(n: number): boolean {
   return Number.isFinite(n) && Math.abs(roundQty(n) - n) < 1e-9;

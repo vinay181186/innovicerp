@@ -2,18 +2,19 @@
 // them, what is refused before the save, and what is sent. No React, so it is tested
 // alone (plan-lines.test.ts). The server checks everything again.
 
-import type {
-  CreatePlanInput,
-  PlanDetail,
-  PlanningDetailResponse,
-  PlanningLine,
+import {
+  PLANS_BATCH_MAX,
+  type CreatePlanInput,
+  type PlanDetail,
+  type PlanningDetailResponse,
+  type PlanningLine,
 } from '@innovic/shared';
 import { docDrawingRev, itemCodeWithRev } from '@/lib/item-code';
 import type { BadgeTone } from '@/ui/core';
 import { canCreatePlanForLine } from '../components/planning-line-menu';
 
 /** The most Plans one save takes (`createPlansBatchInputSchema`). */
-export const PLAN_BATCH_MAX = 200;
+export const PLAN_BATCH_MAX = PLANS_BATCH_MAX;
 
 /** What the user ticked and typed on one line. Kept by line id, apart from the
  *  line itself, so a refresh can bring new figures without touching it (SAV-8). */
@@ -142,8 +143,8 @@ export function tickedLines(lines: PlanningLine[], entries: PlanLineEntries): Pl
   return lines.filter((l) => isTickable(l) && entries.get(l.soLineId)?.checked);
 }
 
-/** What is wrong with a line's Plan Qty, or null. */
-export function qtyProblem(line: PlanningLine, qtyText: string): string | null {
+/** What is wrong with a Plan Qty, or null. BOM Planning uses it too. */
+export function qtyProblem(line: Pick<PlanningLine, 'remaining'>, qtyText: string): string | null {
   const raw = qtyText.trim();
   const qty = Number(raw);
   if (raw === '' || !Number.isInteger(qty) || qty < 1) {
@@ -159,6 +160,17 @@ export function lineLabel(line: PlanningLine): string {
   return `Ln ${line.lineNo} · ${itemCodeWithRev(line.itemCode, docDrawingRev(line))}`;
 }
 
+/** What is wrong with the planned dates at the top. BOM Planning uses it too. */
+export function dateProblems(common: Pick<PlanLinesCommon, 'startDate' | 'endDate'>): string[] {
+  const out: string[] = [];
+  if (!common.startDate) out.push('Planned Start Date is required.');
+  if (!common.endDate) out.push('Planned End Date is required.');
+  if (common.startDate && common.endDate && common.endDate < common.startDate) {
+    out.push('Planned End Date cannot be before Planned Start Date.');
+  }
+  return out;
+}
+
 /** Everything that stops the save, one sentence each. Empty = send it. */
 export function boxProblems(
   lines: PlanningLine[],
@@ -171,11 +183,7 @@ export function boxProblems(
   if (ticked.length > PLAN_BATCH_MAX) {
     out.push(`One save takes ${PLAN_BATCH_MAX} Plans. ${ticked.length} lines are ticked.`);
   }
-  if (!common.startDate) out.push('Planned Start Date is required.');
-  if (!common.endDate) out.push('Planned End Date is required.');
-  if (common.startDate && common.endDate && common.endDate < common.startDate) {
-    out.push('Planned End Date cannot be before Planned Start Date.');
-  }
+  out.push(...dateProblems(common));
   for (const line of ticked) {
     const entry = entries.get(line.soLineId);
     const problem = entry ? qtyProblem(line, qtyTextOf(line, entry)) : null;
@@ -230,12 +238,15 @@ export function rcStatusOf(status: PlanningLine['routeCardApprovalStatus']): {
 
 export const planCount = (n: number): string => `${n} ${n === 1 ? 'Plan' : 'Plans'}`;
 
+/** "PLN-0101 to PLN-0177", or the one number. */
+export function codeRange(codes: readonly string[]): string {
+  const sorted = [...codes].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const first = sorted[0] ?? '';
+  const last = sorted[sorted.length - 1] ?? '';
+  return first === last ? first : `${first} to ${last}`;
+}
+
 /** "77 Plans saved: PLN-0101 to PLN-0177", from the server's own answer. */
 export function savedMessage(plans: Pick<PlanDetail, 'code'>[]): string {
-  const codes = plans
-    .map((p) => p.code)
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const first = codes[0] ?? '';
-  const last = codes[codes.length - 1] ?? '';
-  return `${planCount(codes.length)} saved: ${first === last ? first : `${first} to ${last}`}`;
+  return `${planCount(plans.length)} saved: ${codeRange(plans.map((p) => p.code))}`;
 }

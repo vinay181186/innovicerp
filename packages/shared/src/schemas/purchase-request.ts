@@ -280,6 +280,8 @@ export type RejectPurchaseRequestInput = z.infer<typeof rejectPurchaseRequestInp
  *  (OSP PRs). Upper-cased. A PR carrying one of these fits ANY vendor — the
  *  buyer picks the vendor on the PO. One list for the PO form AND the server. */
 export const PR_VENDOR_TBD_TEXTS: ReadonlySet<string> = new Set(['TBD', '(VENDOR TBD)']);
+/** What a PR raised by Planning carries until Purchase picks the vendor on the PO. */
+export const PR_VENDOR_TBD = 'TBD';
 
 /** True when a PR's vendor text is blank or a TBD placeholder. */
 export function isPrVendorTbdText(text: string | null | undefined): boolean {

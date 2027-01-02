@@ -18,6 +18,7 @@ import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm
 import type {
   CreatePlanInput,
   CreatePlansBatchInput,
+  CreatePlansBatchResult,
   CreateRouteCardOpInput,
   DefaultRouteOpsResponse,
   DocumentEditStagedResult,
@@ -37,7 +38,7 @@ import type {
   ReserveStockInput,
   UpdatePlanInput,
 } from '@innovic/shared';
-import { ActivityAction, opSrNo, type ActivityChange } from '@innovic/shared';
+import { ActivityAction, opSrNo, wholePieces, type ActivityChange } from '@innovic/shared';
 import {
   bomMasters,
   items,
@@ -749,12 +750,17 @@ async function assertBomChildQtyWithinRequirement(
     LIMIT 1
   `)) as unknown as Array<{ orderQty: number; qtyPerSet: string; childCode: string }>;
   const req = reqRows[0];
-  // No matching BOM line (e.g. the BOM was edited after the modal opened) —
-  // fall through silently rather than inventing an allowance; the FK and the
-  // downstream execute-time guards still apply.
-  if (!req) return;
+  // No matching BOM line: the BOM was edited after the box was opened. A new plan
+  // has no limit to be checked against, so it is refused (ADR-375: it may raise a
+  // PR too). An existing plan can still be edited.
+  if (!req) {
+    if (excludePlanId) return;
+    throw new ConflictError(
+      `${bomChildCode} is not in the BOM any more. Close this box and open it again.`,
+    );
+  }
 
-  const required = Math.ceil(Number(req.qtyPerSet) * Number(req.orderQty));
+  const required = wholePieces(Number(req.qtyPerSet) * Number(req.orderQty));
   const excl = excludePlanId ? sql`AND p.id <> ${excludePlanId}::uuid` : sql``;
   const rows = (await tx.execute(sql`
     SELECT COALESCE(SUM(p.plan_qty), 0)::int AS "planned"
@@ -774,6 +780,29 @@ async function assertBomChildQtyWithinRequirement(
       `Plan Qty (${planQty}) for ${bomChildCode} cannot be more than Pending to Plan ` +
         `(${Math.max(0, remaining)}).`,
     );
+  }
+}
+
+/** No part plan on a draft / cancelled order or a line closed short (the own-plan
+ *  branch below asks the same). The caller has locked the SO line. */
+async function assertSoLineAcceptsPartPlan(
+  tx: DbTransaction,
+  companyId: string,
+  soLineId: string,
+): Promise<void> {
+  const rows = (await tx.execute(sql`
+    SELECT so.status::text AS status, so.code, sol.line_no AS "lineNo",
+           sol.short_closed_at IS NOT NULL AS "shortClosed"
+    FROM public.sales_order_lines sol
+    JOIN public.sales_orders so ON so.id = sol.sales_order_id
+    WHERE sol.id = ${soLineId}::uuid AND sol.company_id = ${companyId}::uuid
+      AND sol.deleted_at IS NULL
+  `)) as unknown as Array<{ status: string; code: string; lineNo: number; shortClosed: boolean }>;
+  const line = rows[0];
+  if (!line) throw new NotFoundError('Sales Order line not found. Refresh the page.');
+  assertSoAcceptsWork(line.status, line.code, 'it cannot be planned');
+  if (line.shortClosed) {
+    throw new ValidationError(soLineClosedShortMessage(line.code, line.lineNo));
   }
 }
 
@@ -807,7 +836,7 @@ async function assertPlanQtyWithinRemaining(
     await tx.execute(sql`
       SELECT 1 FROM public.sales_order_lines sol
       WHERE sol.id = ${soLineId}::uuid AND sol.company_id = ${companyId}::uuid
-      FOR UPDATE OF sol
+      FOR NO KEY UPDATE OF sol
     `);
   }
 
@@ -818,6 +847,8 @@ async function assertPlanQtyWithinRemaining(
   // whole line allowance so every sibling was refused. Cap a child against its
   // own requirement, and count only other plans for that same child.
   if (bomMasterId && bomChildCode && soLineId) {
+    // ADR-375 — a NEW part plan obeys the same order checks as any other plan.
+    if (!excludePlanId) await assertSoLineAcceptsPartPlan(tx, companyId, soLineId);
     await assertBomChildQtyWithinRequirement(tx, companyId, {
       soLineId,
       bomMasterId,
@@ -957,7 +988,12 @@ function batchPlanLabel(one: CreatePlanInput): string {
 /** Take every lock a batch needs before its first plan. ORDER MATTERS:
  *    1. the plan number series — a single createPlan takes it first too;
  *    2. the SO lines, then the JWSO lines, each ORDER BY id — the order the
- *       SO / JWSO cancel locks them in.
+ *       SO / JWSO cancel locks them in;
+ *    3. the PR number series, last — nextSeriesCode takes it when a Buy part's
+ *       PR is raised (ADR-375). raisePlanningPr also takes line, then PR series.
+ *  The SO line lock is FOR NO KEY UPDATE: every FOR UPDATE on the line still
+ *  queues, but a save that holds the PR series and inserts a PR on this line
+ *  (its foreign key takes KEY SHARE) does not wait, so the two cannot deadlock.
  *  Locking line by line in screen order could deadlock two savers. A line that
  *  is gone is not refused here: createPlanInTx says so, with its label. */
 async function lockForPlansBatch(
@@ -967,6 +1003,29 @@ async function lockForPlansBatch(
 ): Promise<void> {
   await lockDocSeries(tx, companyId, 'plans');
   await lockPlanLines(tx, companyId, input.plans);
+}
+
+/** ADR-375 — a PR is raised only for what the BOM calls Buy NOW, not for what the
+ *  open box said: the BOM may have been edited since. */
+async function assertStillBuyPart(
+  tx: DbTransaction,
+  companyId: string,
+  bomMasterId: string,
+  childCode: string,
+): Promise<void> {
+  const rows = (await tx.execute(sql`
+    SELECT bml.bom_type::text AS "bomType"
+    FROM public.bom_master_lines bml
+    JOIN public.items i ON i.id = bml.child_item_id
+    WHERE bml.bom_master_id = ${bomMasterId}::uuid AND bml.company_id = ${companyId}::uuid
+      AND bml.deleted_at IS NULL AND i.code = ${childCode}
+    LIMIT 1
+  `)) as unknown as Array<{ bomType: string }>;
+  if (rows[0]?.bomType !== 'purchase') {
+    throw new ConflictError(
+      `${childCode} is not a Buy part in the BOM any more. Close this box and open it again.`,
+    );
+  }
 }
 
 /** Lock the SO / JWSO lines new plans hang on, in id order. Refuses nothing. */
@@ -981,7 +1040,7 @@ async function lockPlanLines(
       SELECT sol.id FROM public.sales_order_lines sol
       WHERE sol.id = ANY(${sql.param(soLineIds)}::uuid[]) AND sol.company_id = ${companyId}::uuid
       ORDER BY sol.id
-      FOR UPDATE OF sol
+      FOR NO KEY UPDATE OF sol
     `);
   }
   const jwLineIds = [...new Set(forPlans.flatMap((p) => (p.jwLineId ? [p.jwLineId] : [])))];
@@ -1003,17 +1062,23 @@ async function lockPlanLines(
  * planner never ends up with rows 1–2 saved and row 3 missing. EVERY refused
  * plan is named in one error. Plans are created in input order, so their
  * numbers follow the screen.
+ *
+ * ADR-375 — `raiseBuyPartPrs` (BOM Planning) also raises the PR of every Buy
+ * PART plan, in that plan's own savepoint: a refusal takes back both. The gate
+ * stays `plan_create` entry, not the `advance` that executePlan asks: here the
+ * PR is part of making the plan, as in raisePlanningPr ("+ PR" on a Buy line).
  */
 export async function createPlansBatch(
   input: CreatePlansBatchInput,
   user: AuthContext,
-): Promise<{ plans: PlanDetail[] }> {
+): Promise<CreatePlansBatchResult> {
   await requireFormAccess(user, 'plan_create', 'entry');
   const companyId = requireCompany(user);
 
   return withUserContext(user, async (tx) => {
     const out: PlanDetail[] = [];
-    if (input.plans.length === 0) return { plans: out };
+    const prCodes: string[] = [];
+    if (input.plans.length === 0) return { plans: out, prCodes };
     await lockForPlansBatch(tx, companyId, input);
 
     const refused: Array<{ label: string; reason: string; one: CreatePlanInput }> = [];
@@ -1023,9 +1088,22 @@ export async function createPlansBatch(
         // Own savepoint: a plan refused AFTER its row went in (its operations)
         // must not stay counted, or a later good plan on the same line would
         // read as over Pending to Plan.
-        out.push(
-          await tx.transaction((sp) => createPlanInTx(sp as DbTransaction, companyId, one, user)),
-        );
+        const saved = await tx.transaction(async (sp): Promise<ExecutePlanResult> => {
+          const spTx = sp as DbTransaction;
+          const made = await createPlanInTx(spTx, companyId, one, user);
+          const isBuyPart =
+            made.planType === 'direct_purchase' && made.bomMasterId && made.bomChildCode;
+          if (!input.raiseBuyPartPrs || !isBuyPart) return { plan: made };
+          await assertStillBuyPart(spTx, companyId, made.bomMasterId!, made.bomChildCode!);
+          const rows = await spTx
+            .select()
+            .from(plans)
+            .where(and(eq(plans.id, made.id), eq(plans.companyId, companyId)))
+            .limit(1);
+          return executeDirectPurchase(spTx, rows[0]!, user);
+        });
+        out.push(saved.plan);
+        if (saved.primaryPrCode) prCodes.push(saved.primaryPrCode);
       } catch (e) {
         const isRefusal =
           e instanceof ValidationError || e instanceof ConflictError || e instanceof NotFoundError;
@@ -1047,7 +1125,7 @@ export async function createPlansBatch(
       }));
       throw badInput ? new ValidationError(message, details) : new ConflictError(message, details);
     }
-    return { plans: out };
+    return { plans: out, prCodes };
   });
 }
 
@@ -2762,6 +2840,7 @@ async function executeDirectPurchase(
       itemName: plan.itemNameText ?? null,
       qty: plan.planQty,
       estCost: plan.dpCost ?? '0',
+      requiredDate: plan.plannedEndDate ?? null,
       sourceSoLineId: plan.soLineId ?? null,
       remarks: `Auto from plan ${plan.code} (direct_purchase)`,
       createdBy: user.id,
